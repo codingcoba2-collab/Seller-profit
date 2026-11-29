@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { StorageService } from '../services/storage';
 import { CurrentUser, PeriodFilter } from '../types';
 import { formatRupiah, formatNumber, formatDateIndo, getTodayString } from '../utils/formatters';
@@ -27,6 +27,14 @@ export const LabaRugiView: React.FC<LabaRugiViewProps> = ({
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('monthly');
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString());
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const unsub = StorageService.subscribe(() => {
+      setRefreshTick(t => t + 1);
+    });
+    return () => unsub();
+  }, [currentUser.storeId]);
 
   const store = StorageService.getStoreById(currentUser.storeId);
   const inventory = StorageService.getInventory(currentUser.storeId);
@@ -123,7 +131,7 @@ export const LabaRugiView: React.FC<LabaRugiViewProps> = ({
       omzetBersih,
       labaKotor,
     };
-  }, [inventory, sales, returns, store, period, selectedDate, currentUser.storeId]);
+  }, [inventory, sales, returns, store, period, selectedDate, currentUser.storeId, refreshTick]);
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-4 py-3 sm:py-4 space-y-3.5 sm:space-y-4 text-white font-sans">

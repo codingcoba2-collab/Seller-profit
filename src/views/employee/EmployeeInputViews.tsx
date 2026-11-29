@@ -398,6 +398,10 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const [saleOmzet, setSaleOmzet] = useState<number>(0);
   const [salePcs, setSalePcs] = useState<number>(0);
   const [salePackages, setSalePackages] = useState<number>(0);
+  const [saleSatuanPcs, setSaleSatuanPcs] = useState<number>(0);
+  const [saleSatuanPackages, setSaleSatuanPackages] = useState<number>(0);
+  const [saleBundlingPcs, setSaleBundlingPcs] = useState<number>(0);
+  const [saleBundlingPackages, setSaleBundlingPackages] = useState<number>(0);
   const [saleHours, setSaleHours] = useState<number>(2);
   const [saleHostIds, setSaleHostIds] = useState<string[]>(
     currentUser.roles?.includes('host') ? [currentUser.id] : []
@@ -409,23 +413,67 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const [saleCoin, setSaleCoin] = useState<number>(0);
   const [saleNotes, setSaleNotes] = useState('');
 
+  const scaleSaleCampuran = (firstVal: number, secondVal: number, newTotal: number): [number, number] => {
+    const safeTotal = Math.max(0, Math.round(newTotal || 0));
+    if (safeTotal === 0) return [0, 0];
+    const currentSum = Math.max(0, firstVal) + Math.max(0, secondVal);
+    if (currentSum <= 0) {
+      const firstHalf = Math.ceil(safeTotal / 2);
+      return [firstHalf, Math.max(0, safeTotal - firstHalf)];
+    }
+    const nextFirst = Math.min(safeTotal, Math.max(0, Math.round((Math.max(0, firstVal) / currentSum) * safeTotal)));
+    return [nextFirst, Math.max(0, safeTotal - nextFirst)];
+  };
+
   useEffect(() => {
     if (editingSale) {
       setSaleDate(editingSale.date || getTodayString());
       setSaleType(editingSale.salesType === 'non_live' ? 'non_live' : 'live');
-      setSaleChannel((editingSale.salesChannel as SalesChannel) || 'tiktok');
-      setSaleFormat(editingSale.saleFormat || 'bundling');
+      const normChannel = StorageService.normalizeChannelKey(
+        editingSale.salesChannel || editingSale.channelName || 'tiktok'
+      );
+      setSaleChannel((normChannel as SalesChannel) || 'tiktok');
+      const nextFmt = editingSale.saleFormat || 'bundling';
+      setSaleFormat(nextFmt);
+      const nextPcs = editingSale.pcsSold || 0;
+      const nextPkgs = editingSale.packagesSold || 0;
       setSaleOmzet(editingSale.omzet || 0);
-      setSalePcs(editingSale.pcsSold || 0);
-      setSalePackages(editingSale.packagesSold || 0);
+      setSalePcs(nextPcs);
+      setSalePackages(nextPkgs);
+
+      let initSatPcs = editingSale.satuanPcs || 0;
+      let initBundPcs = editingSale.bundlingPcs || 0;
+      if (nextFmt === 'campuran' && initSatPcs + initBundPcs === 0 && nextPcs > 0) {
+        [initSatPcs, initBundPcs] = scaleSaleCampuran(0, 0, nextPcs);
+      }
+      let initSatPkgs = editingSale.satuanPackages || 0;
+      let initBundPkgs = editingSale.bundlingPackages || 0;
+      if (nextFmt === 'campuran' && initSatPkgs + initBundPkgs === 0 && nextPkgs > 0) {
+        [initSatPkgs, initBundPkgs] = scaleSaleCampuran(0, 0, nextPkgs);
+      }
+      setSaleSatuanPcs(initSatPcs);
+      setSaleSatuanPackages(initSatPkgs);
+      setSaleBundlingPcs(initBundPcs);
+      setSaleBundlingPackages(initBundPkgs);
+
       setSaleHours(editingSale.hoursWorked || 2);
-      setSaleHostIds(editingSale.hostIds || []);
-      setSaleAdminIds(editingSale.adminIds || (editingSale.adminId ? [editingSale.adminId] : []));
+      const rawHostIds = Array.from(new Set<string>((editingSale.hostIds || []).filter((id): id is string => Boolean(id))));
+      const validMatchedHostIds = employees.length > 0
+        ? rawHostIds.filter((id) => employees.some((e) => e.id === id))
+        : rawHostIds;
+      const fallbackNameHostIds = (editingSale.hostNames || [])
+        .map((name) => employees.find((e) => e.name.trim().toLowerCase() === (name || '').trim().toLowerCase())?.id)
+        .filter((id): id is string => Boolean(id));
+      const reconciledHostIds = Array.from(
+        new Set<string>(validMatchedHostIds.length > 0 ? validMatchedHostIds : (fallbackNameHostIds.length > 0 ? fallbackNameHostIds : rawHostIds))
+      );
+      setSaleHostIds(reconciledHostIds);
+      setSaleAdminIds(Array.from(new Set<string>((editingSale.adminIds || (editingSale.adminId ? [editingSale.adminId] : [])).filter((id): id is string => Boolean(id)))));
       setSaleAds(editingSale.adsUsed || 0);
       setSaleCoin(editingSale.coinUsed || 0);
       setSaleNotes(editingSale.notes || '');
     }
-  }, [editingSale]);
+  }, [editingSale, employees]);
 
   const hostEmployees = employees.filter(
     (e) => e.roles?.includes('host') || e.roles?.includes('training')
@@ -448,12 +496,67 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     }
 
     const cleanLabel = StorageService.getCleanChannelName(saleChannel);
-    const hostNames = saleHostIds
+    const uniqueHostIds: string[] = Array.from(
+      new Set<string>(
+        saleHostIds.filter((id): id is string => Boolean(id) && (employees.length === 0 || employees.some((e) => e.id === id)))
+      )
+    );
+    const uniqueAdminIds: string[] = Array.from(
+      new Set<string>(saleAdminIds.filter((id): id is string => Boolean(id)))
+    );
+    const hostNames = uniqueHostIds
       .map((id) => employees.find((e) => e.id === id)?.name)
       .filter(Boolean) as string[];
-    const adminNames = saleAdminIds
+    const adminNames = uniqueAdminIds
       .map((id) => employees.find((e) => e.id === id)?.name)
       .filter(Boolean) as string[];
+
+    const effectivePackages = salePackages > 0 ? salePackages : salePcs;
+    const effectiveFormat: SaleFormat = saleType === 'live' ? saleFormat : 'satuan';
+
+    let finalSatuanPcs = 0;
+    let finalSatuanPkgs = 0;
+    let finalSatuanOmzet = 0;
+    let finalBundlingPcs = 0;
+    let finalBundlingPkgs = 0;
+    let finalBundlingOmzet = 0;
+
+    if (saleType === 'live') {
+      if (effectiveFormat === 'satuan') {
+        finalSatuanPcs = salePcs;
+        finalSatuanPkgs = effectivePackages;
+        finalSatuanOmzet = saleOmzet;
+      } else if (effectiveFormat === 'bundling') {
+        finalBundlingPcs = salePcs;
+        finalBundlingPkgs = effectivePackages;
+        finalBundlingOmzet = saleOmzet;
+      } else {
+        const [resSatPcs, resBundPcs] =
+          saleSatuanPcs + saleBundlingPcs === salePcs
+            ? [saleSatuanPcs, saleBundlingPcs]
+            : scaleSaleCampuran(saleSatuanPcs, saleBundlingPcs, salePcs);
+        const [resSatPkgs, resBundPkgs] =
+          saleSatuanPackages + saleBundlingPackages === effectivePackages
+            ? [saleSatuanPackages, saleBundlingPackages]
+            : scaleSaleCampuran(saleSatuanPackages, saleBundlingPackages, effectivePackages);
+
+        finalSatuanPcs = resSatPcs;
+        finalBundlingPcs = resBundPcs;
+        finalSatuanPkgs = resSatPkgs;
+        finalBundlingPkgs = resBundPkgs;
+
+        const sumPkgs = resSatPkgs + resBundPkgs;
+        const sumPcs = resSatPcs + resBundPcs;
+        const satuanRatio =
+          sumPkgs > 0
+            ? resSatPkgs / sumPkgs
+            : sumPcs > 0
+            ? resSatPcs / sumPcs
+            : 0;
+        finalSatuanOmzet = Math.round(satuanRatio * saleOmzet);
+        finalBundlingOmzet = Math.max(0, saleOmzet - finalSatuanOmzet);
+      }
+    }
 
     const record: SalesRecord = {
       id: editingSale ? editingSale.id : (saleType === 'live' ? 'sale-' : 'sale-nonlive-') + Date.now(),
@@ -463,17 +566,23 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       salesChannel: saleChannel,
       channelName: cleanLabel,
       category: editingSale?.category || 'pakaian_jadi',
-      saleFormat: saleType === 'live' ? saleFormat : 'satuan',
-      hostIds: saleType === 'live' ? saleHostIds : [],
+      saleFormat: effectiveFormat,
+      satuanPcs: finalSatuanPcs,
+      satuanPackages: finalSatuanPkgs,
+      satuanOmzet: finalSatuanOmzet,
+      bundlingPcs: finalBundlingPcs,
+      bundlingPackages: finalBundlingPkgs,
+      bundlingOmzet: finalBundlingOmzet,
+      hostIds: saleType === 'live' ? uniqueHostIds : [],
       hostNames: saleType === 'live' ? hostNames : [],
-      adminIds: saleAdminIds,
+      adminIds: uniqueAdminIds,
       adminNames,
-      adminId: saleAdminIds[0] || '',
+      adminId: uniqueAdminIds[0] || '',
       adminName: adminNames[0] || '',
       omzet: saleOmzet,
       pcsSold: salePcs,
-      packagesSold: salePackages > 0 ? salePackages : salePcs,
-      hoursWorked: saleType === 'live' ? saleHours : undefined,
+      packagesSold: effectivePackages,
+      hoursWorked: saleType === 'live' ? saleHours : 0,
       adsUsed: saleAds,
       coinUsed: saleType === 'live' ? saleCoin : 0,
       notes: saleNotes.trim(),
@@ -499,6 +608,10 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         setSaleOmzet(0);
         setSalePcs(0);
         setSalePackages(0);
+        setSaleSatuanPcs(0);
+        setSaleSatuanPackages(0);
+        setSaleBundlingPcs(0);
+        setSaleBundlingPackages(0);
         setSaleAds(0);
         setSaleCoin(0);
         setSaleNotes('');
@@ -1557,6 +1670,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 onChange={(val) => {
                   setSalePcs(val);
                   if (salePackages === 0) setSalePackages(val);
+                  if (saleType === 'live' && saleFormat === 'campuran' && saleSatuanPcs + saleBundlingPcs !== val) {
+                    const [nextSat, nextBund] = scaleSaleCampuran(saleSatuanPcs, saleBundlingPcs, val);
+                    setSaleSatuanPcs(nextSat);
+                    setSaleBundlingPcs(nextBund);
+                  }
                 }}
                 suffix="pcs"
                 placeholder="0"
@@ -1569,7 +1687,14 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Jumlah Paket / Order</label>
               <CommaNumberInput
                 value={salePackages}
-                onChange={setSalePackages}
+                onChange={(val) => {
+                  setSalePackages(val);
+                  if (saleType === 'live' && saleFormat === 'campuran' && saleSatuanPackages + saleBundlingPackages !== val) {
+                    const [nextSat, nextBund] = scaleSaleCampuran(saleSatuanPackages, saleBundlingPackages, val);
+                    setSaleSatuanPackages(nextSat);
+                    setSaleBundlingPackages(nextBund);
+                  }
+                }}
                 suffix="pkt"
                 placeholder="0"
                 className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
@@ -1578,36 +1703,120 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           </div>
 
           {saleType === 'live' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Format Penjualan</label>
-                <select
-                  value={saleFormat}
-                  onChange={(e) => setSaleFormat(e.target.value as SaleFormat)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
-                >
-                  <option value="bundling">Bundling (Paket)</option>
-                  <option value="satuan">Satuan (Pcs)</option>
-                  <option value="campuran">Campuran</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Durasi Live (Jam)</label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min={0.5}
-                    max={24}
-                    step={0.5}
-                    value={saleHours}
-                    onChange={(e) => setSaleHours(parseFloat(e.target.value) || 0)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold font-mono-num pr-12"
-                  />
-                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-medium">
-                    jam
-                  </span>
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Format Penjualan</label>
+                  <select
+                    value={saleFormat}
+                    onChange={(e) => {
+                      const nextFmt = e.target.value as SaleFormat;
+                      setSaleFormat(nextFmt);
+                      if (nextFmt === 'campuran') {
+                        if (saleSatuanPcs === 0 && saleBundlingPcs === 0 && salePcs > 0) {
+                          const [sP, bP] = scaleSaleCampuran(0, 0, salePcs);
+                          setSaleSatuanPcs(sP);
+                          setSaleBundlingPcs(bP);
+                        }
+                        if (saleSatuanPackages === 0 && saleBundlingPackages === 0 && salePackages > 0) {
+                          const [sPk, bPk] = scaleSaleCampuran(0, 0, salePackages);
+                          setSaleSatuanPackages(sPk);
+                          setSaleBundlingPackages(bPk);
+                        }
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                  >
+                    <option value="bundling">Bundling (Paket)</option>
+                    <option value="satuan">Satuan (Pcs)</option>
+                    <option value="campuran">Campuran</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Durasi Live (Jam)</label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={24}
+                      step={0.5}
+                      value={saleHours}
+                      onChange={(e) => setSaleHours(parseFloat(e.target.value) || 0)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold font-mono-num pr-12"
+                    />
+                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-medium">
+                      jam
+                    </span>
+                  </div>
                 </div>
               </div>
+
+              {saleFormat === 'campuran' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-slate-700">Porsi Satuan</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-1">Pcs Satuan</label>
+                        <CommaNumberInput
+                          value={saleSatuanPcs}
+                          onChange={(val) => {
+                            setSaleSatuanPcs(val);
+                            setSalePcs(val + saleBundlingPcs);
+                          }}
+                          suffix="pcs"
+                          placeholder="0"
+                          className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-1">Paket Satuan</label>
+                        <CommaNumberInput
+                          value={saleSatuanPackages}
+                          onChange={(val) => {
+                            setSaleSatuanPackages(val);
+                            setSalePackages(val + saleBundlingPackages);
+                          }}
+                          suffix="pkt"
+                          placeholder="0"
+                          className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-slate-700">Porsi Bundling</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-1">Pcs Bundling</label>
+                        <CommaNumberInput
+                          value={saleBundlingPcs}
+                          onChange={(val) => {
+                            setSaleBundlingPcs(val);
+                            setSalePcs(saleSatuanPcs + val);
+                          }}
+                          suffix="pcs"
+                          placeholder="0"
+                          className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-500 mb-1">Paket Bundling</label>
+                        <CommaNumberInput
+                          value={saleBundlingPackages}
+                          onChange={(val) => {
+                            setSaleBundlingPackages(val);
+                            setSalePackages(saleSatuanPackages + val);
+                          }}
+                          suffix="pkt"
+                          placeholder="0"
+                          className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

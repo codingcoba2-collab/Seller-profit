@@ -26,6 +26,50 @@ export interface SingleSaleIncentiveResult {
   desc: string;
 }
 
+export function formatDecimalQty(val: number): string {
+  const rounded = Math.round((val || 0) * 100) / 100;
+  if (Number.isInteger(rounded)) {
+    return rounded.toLocaleString('id-ID');
+  }
+  return rounded.toLocaleString('id-ID', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function resolveSaleHostCount(
+  sale: Partial<SalesRecord>,
+  allEmployees?: Employee[]
+): number {
+  const dedupNames: string[] = [];
+  const seenNameLower = new Set<string>();
+  (sale.hostNames || []).forEach((n) => {
+    const clean = (n || '').trim();
+    const low = clean.toLowerCase();
+    if (!clean || low === 'host' || seenNameLower.has(low)) return;
+    seenNameLower.add(low);
+    dedupNames.push(clean);
+  });
+
+  const uniqueIds = Array.from(
+    new Set((sale.hostIds || []).map((id) => (id || '').trim()).filter(Boolean))
+  );
+
+  if (allEmployees && allEmployees.length > 0) {
+    const empMap = new Map(allEmployees.map((e) => [e.id, e]));
+    const matchedIds = uniqueIds.filter((id) => empMap.has(id));
+    if (matchedIds.length > 0 || dedupNames.length > 0) {
+      return Math.max(1, matchedIds.length, dedupNames.length);
+    }
+  }
+
+  if (dedupNames.length > 0 && uniqueIds.length > 0) {
+    return Math.max(1, Math.min(uniqueIds.length, dedupNames.length));
+  }
+
+  return Math.max(1, uniqueIds.length || dedupNames.length || 1);
+}
+
 /**
  * Menghitung insentif Host untuk satu transaksi / sesi live secara presisi
  * Mengikuti konfigurasi pegawai di menu Pendaftaran Pegawai:
@@ -37,7 +81,7 @@ export interface SingleSaleIncentiveResult {
 export function calculateHostIncentiveForSale(
   sale: Partial<SalesRecord>,
   employee: Employee,
-  options?: { isTierAchieved?: boolean }
+  options?: { isTierAchieved?: boolean; employees?: Employee[] }
 ): SingleSaleIncentiveResult {
   const hostCfg = employee.incentiveConfigs?.host;
   const trainingCfg = employee.roles?.includes('training') ? employee.incentiveConfigs?.training : undefined;
@@ -71,12 +115,7 @@ export function calculateHostIncentiveForSale(
   }
 
   // Hitung pembagian jika ada lebih dari 1 host bertugas bersamaan
-  const hostCount = Math.max(
-    1,
-    (sale.hostIds && sale.hostIds.length > 0)
-      ? sale.hostIds.length
-      : (sale.hostNames && sale.hostNames.length > 0 ? sale.hostNames.length : 1)
-  );
+  const hostCount = resolveSaleHostCount(sale, options?.employees);
 
   const totalPcs = (sale.pcsSold || 0) / hostCount;
   const totalPkgs = (sale.packagesSold || 0) / hostCount;
@@ -96,12 +135,37 @@ export function calculateHostIncentiveForSale(
     bPkgs = totalPkgs;
     bOmzet = totalOmzet;
   } else if (saleFormat === 'campuran') {
-    sPcs = (sale.satuanPcs || 0) / hostCount;
-    sPkgs = (sale.satuanPackages || 0) / hostCount;
-    sOmzet = (sale.satuanOmzet || 0) / hostCount;
-    bPcs = (sale.bundlingPcs || 0) / hostCount;
-    bPkgs = (sale.bundlingPackages || 0) / hostCount;
-    bOmzet = (sale.bundlingOmzet || 0) / hostCount;
+    const rawSPcs = (sale.satuanPcs || 0) / hostCount;
+    const rawSPkgs = (sale.satuanPackages || 0) / hostCount;
+    const rawSOmzet = (sale.satuanOmzet || 0) / hostCount;
+    const rawBPcs = (sale.bundlingPcs || 0) / hostCount;
+    const rawBPkgs = (sale.bundlingPackages || 0) / hostCount;
+    const rawBOmzet = (sale.bundlingOmzet || 0) / hostCount;
+
+    const hasExplicitBreakdown =
+      rawSPcs > 0 || rawSPkgs > 0 || rawSOmzet > 0 ||
+      rawBPcs > 0 || rawBPkgs > 0 || rawBOmzet > 0;
+
+    if (!hasExplicitBreakdown && (totalPcs > 0 || totalPkgs > 0 || totalOmzet > 0)) {
+      sPcs = totalPcs;
+      sPkgs = totalPkgs;
+      sOmzet = totalOmzet;
+    } else {
+      sPcs = rawSPcs;
+      sPkgs = rawSPkgs;
+      bPcs = rawBPcs;
+      bPkgs = rawBPkgs;
+      if (rawSOmzet > 0 || rawBOmzet > 0) {
+        sOmzet = rawSOmzet;
+        bOmzet = rawBOmzet;
+      } else if (totalOmzet > 0) {
+        const sumPkgs = sPkgs + bPkgs;
+        const sumPcs = sPcs + bPcs;
+        const ratio = sumPkgs > 0 ? sPkgs / sumPkgs : (sumPcs > 0 ? sPcs / sumPcs : 0);
+        sOmzet = totalOmzet * ratio;
+        bOmzet = Math.max(0, totalOmzet - sOmzet);
+      }
+    }
   } else {
     // Default 'satuan'
     sPcs = totalPcs;
@@ -202,7 +266,8 @@ export function calculateHostIncentiveForSale(
  */
 export function calculateHostPeriodIncentives(
   sales: SalesRecord[],
-  employee: Employee
+  employee: Employee,
+  allEmployees?: Employee[]
 ): {
   totalIncentive: number;
   breakdown: { desc: string; amount: number }[];
@@ -226,9 +291,10 @@ export function calculateHostPeriodIncentives(
   }
 
   // Filter sales di mana pegawai ini bertugas sebagai host
+  const empNameLower = (employee.name || '').trim().toLowerCase();
   const mySales = sales.filter(s =>
     s.hostIds?.includes(employee.id) ||
-    s.hostNames?.some(hn => hn.toLowerCase().includes(employee.name.toLowerCase()))
+    (empNameLower.length > 0 && s.hostNames?.some(hn => (hn || '').trim().toLowerCase() === empNameLower))
   );
 
   let totalPackages = 0;
@@ -242,12 +308,7 @@ export function calculateHostPeriodIncentives(
   let hostBundlingOmzet = 0;
 
   mySales.forEach(s => {
-    const hostCount = Math.max(
-      1,
-      s.hostIds && s.hostIds.length > 0
-        ? s.hostIds.length
-        : (s.hostNames && s.hostNames.length > 0 ? s.hostNames.length : 1)
-    );
+    const hostCount = resolveSaleHostCount(s, allEmployees);
 
     const pcs = (s.pcsSold || 0) / hostCount;
     const pkgs = (s.packagesSold || 0) / hostCount;
@@ -262,12 +323,38 @@ export function calculateHostPeriodIncentives(
       hostBundlingPkgs += pkgs;
       hostBundlingOmzet += omzet;
     } else if (fmt === 'campuran') {
-      hostSatuanPcs += (s.satuanPcs || 0) / hostCount;
-      hostSatuanPkgs += (s.satuanPackages || 0) / hostCount;
-      hostSatuanOmzet += (s.satuanOmzet || 0) / hostCount;
-      hostBundlingPcs += (s.bundlingPcs || 0) / hostCount;
-      hostBundlingPkgs += (s.bundlingPackages || 0) / hostCount;
-      hostBundlingOmzet += (s.bundlingOmzet || 0) / hostCount;
+      const rawSPcs = (s.satuanPcs || 0) / hostCount;
+      const rawSPkgs = (s.satuanPackages || 0) / hostCount;
+      const rawSOmzet = (s.satuanOmzet || 0) / hostCount;
+      const rawBPcs = (s.bundlingPcs || 0) / hostCount;
+      const rawBPkgs = (s.bundlingPackages || 0) / hostCount;
+      const rawBOmzet = (s.bundlingOmzet || 0) / hostCount;
+
+      const hasExplicitBreakdown =
+        rawSPcs > 0 || rawSPkgs > 0 || rawSOmzet > 0 ||
+        rawBPcs > 0 || rawBPkgs > 0 || rawBOmzet > 0;
+
+      if (!hasExplicitBreakdown && (pcs > 0 || pkgs > 0 || omzet > 0)) {
+        hostSatuanPcs += pcs;
+        hostSatuanPkgs += pkgs;
+        hostSatuanOmzet += omzet;
+      } else {
+        hostSatuanPcs += rawSPcs;
+        hostSatuanPkgs += rawSPkgs;
+        hostBundlingPcs += rawBPcs;
+        hostBundlingPkgs += rawBPkgs;
+        if (rawSOmzet > 0 || rawBOmzet > 0) {
+          hostSatuanOmzet += rawSOmzet;
+          hostBundlingOmzet += rawBOmzet;
+        } else if (omzet > 0) {
+          const sumPkgs = rawSPkgs + rawBPkgs;
+          const sumPcs = rawSPcs + rawBPcs;
+          const ratio = sumPkgs > 0 ? rawSPkgs / sumPkgs : (sumPcs > 0 ? rawSPcs / sumPcs : 0);
+          const derivedSatuanOmzet = omzet * ratio;
+          hostSatuanOmzet += derivedSatuanOmzet;
+          hostBundlingOmzet += Math.max(0, omzet - derivedSatuanOmzet);
+        }
+      }
     } else {
       // Satuan
       hostSatuanPcs += pcs;
@@ -299,19 +386,19 @@ export function calculateHostPeriodIncentives(
         const basePcs = Math.max(0, hostSatuanPcs - excessPcs);
         satuanAmount = Math.round((basePcs * satuanRate) + (excessPcs * satuanTierRate));
         breakdown.push({
-          desc: `🏷️ Penjualan Satuan (${basePcs} pcs x ${formatRupiah(satuanRate)} + ${excessPcs} pcs tier x ${formatRupiah(satuanTierRate)})`,
+          desc: `🏷️ Penjualan Satuan (${formatDecimalQty(basePcs)} pcs x ${formatRupiah(satuanRate)} + ${formatDecimalQty(excessPcs)} pcs tier x ${formatRupiah(satuanTierRate)})`,
           amount: satuanAmount,
         });
       } else if (isTierAchieved && tierMode === 'all_units') {
         satuanAmount = Math.round(hostSatuanPcs * satuanTierRate);
         breakdown.push({
-          desc: `✨ Penjualan Satuan Target Tier (≥ ${threshold} paket): ${Math.round(hostSatuanPcs)} pcs x ${formatRupiah(satuanTierRate)}`,
+          desc: `✨ Penjualan Satuan Target Tier (≥ ${threshold} paket): ${formatDecimalQty(hostSatuanPcs)} pcs x ${formatRupiah(satuanTierRate)}`,
           amount: satuanAmount,
         });
       } else {
         satuanAmount = Math.round(hostSatuanPcs * satuanRate);
         breakdown.push({
-          desc: `🏷️ Penjualan Satuan Live: ${Math.round(hostSatuanPcs)} pcs x ${formatRupiah(satuanRate)}`,
+          desc: `🏷️ Penjualan Satuan Live: ${formatDecimalQty(hostSatuanPcs)} pcs x ${formatRupiah(satuanRate)}`,
           amount: satuanAmount,
         });
       }
@@ -322,19 +409,19 @@ export function calculateHostPeriodIncentives(
         const basePkgs = Math.max(0, hostSatuanPkgs - excessPkgs);
         satuanAmount = Math.round((basePkgs * satuanRate) + (excessPkgs * satuanTierRate));
         breakdown.push({
-          desc: `🏷️ Penjualan Satuan (${basePkgs} paket x ${formatRupiah(satuanRate)} + ${excessPkgs} paket tier x ${formatRupiah(satuanTierRate)})`,
+          desc: `🏷️ Penjualan Satuan (${formatDecimalQty(basePkgs)} paket x ${formatRupiah(satuanRate)} + ${formatDecimalQty(excessPkgs)} paket tier x ${formatRupiah(satuanTierRate)})`,
           amount: satuanAmount,
         });
       } else if (isTierAchieved && tierMode === 'all_units') {
         satuanAmount = Math.round(hostSatuanPkgs * satuanTierRate);
         breakdown.push({
-          desc: `✨ Penjualan Satuan Target Tier (≥ ${threshold} paket): ${Math.round(hostSatuanPkgs)} paket x ${formatRupiah(satuanTierRate)}`,
+          desc: `✨ Penjualan Satuan Target Tier (≥ ${threshold} paket): ${formatDecimalQty(hostSatuanPkgs)} paket x ${formatRupiah(satuanTierRate)}`,
           amount: satuanAmount,
         });
       } else {
         satuanAmount = Math.round(hostSatuanPkgs * satuanRate);
         breakdown.push({
-          desc: `🏷️ Penjualan Satuan Live: ${Math.round(hostSatuanPkgs)} paket x ${formatRupiah(satuanRate)}`,
+          desc: `🏷️ Penjualan Satuan Live: ${formatDecimalQty(hostSatuanPkgs)} paket x ${formatRupiah(satuanRate)}`,
           amount: satuanAmount,
         });
       }
@@ -364,19 +451,19 @@ export function calculateHostPeriodIncentives(
         const basePkgs = Math.max(0, hostBundlingPkgs - excessPkgs);
         bundlingAmount = Math.round((basePkgs * bundlingRate) + (excessPkgs * bundlingTierRate));
         breakdown.push({
-          desc: `📦 Penjualan Bundling (${basePkgs} paket x ${formatRupiah(bundlingRate)} + ${excessPkgs} paket tier x ${formatRupiah(bundlingTierRate)})`,
+          desc: `📦 Penjualan Bundling (${formatDecimalQty(basePkgs)} paket x ${formatRupiah(bundlingRate)} + ${formatDecimalQty(excessPkgs)} paket tier x ${formatRupiah(bundlingTierRate)})`,
           amount: bundlingAmount,
         });
       } else if (isTierAchieved && tierMode === 'all_units') {
         bundlingAmount = Math.round(hostBundlingPkgs * bundlingTierRate);
         breakdown.push({
-          desc: `✨ Penjualan Bundling Target Tier (≥ ${threshold} paket): ${Math.round(hostBundlingPkgs)} paket x ${formatRupiah(bundlingTierRate)}`,
+          desc: `✨ Penjualan Bundling Target Tier (≥ ${threshold} paket): ${formatDecimalQty(hostBundlingPkgs)} paket x ${formatRupiah(bundlingTierRate)}`,
           amount: bundlingAmount,
         });
       } else {
         bundlingAmount = Math.round(hostBundlingPkgs * bundlingRate);
         breakdown.push({
-          desc: `📦 Penjualan Bundling Live: ${Math.round(hostBundlingPkgs)} paket x ${formatRupiah(bundlingRate)}`,
+          desc: `📦 Penjualan Bundling Live: ${formatDecimalQty(hostBundlingPkgs)} paket x ${formatRupiah(bundlingRate)}`,
           amount: bundlingAmount,
         });
       }
@@ -387,19 +474,19 @@ export function calculateHostPeriodIncentives(
         const basePcs = Math.max(0, hostBundlingPcs - excessPcs);
         bundlingAmount = Math.round((basePcs * bundlingRate) + (excessPcs * bundlingTierRate));
         breakdown.push({
-          desc: `📦 Penjualan Bundling (${basePcs} pcs x ${formatRupiah(bundlingRate)} + ${excessPcs} pcs tier x ${formatRupiah(bundlingTierRate)})`,
+          desc: `📦 Penjualan Bundling (${formatDecimalQty(basePcs)} pcs x ${formatRupiah(bundlingRate)} + ${formatDecimalQty(excessPcs)} pcs tier x ${formatRupiah(bundlingTierRate)})`,
           amount: bundlingAmount,
         });
       } else if (isTierAchieved && tierMode === 'all_units') {
         bundlingAmount = Math.round(hostBundlingPcs * bundlingTierRate);
         breakdown.push({
-          desc: `✨ Penjualan Bundling Target Tier (≥ ${threshold} paket): ${Math.round(hostBundlingPcs)} pcs x ${formatRupiah(bundlingTierRate)}`,
+          desc: `✨ Penjualan Bundling Target Tier (≥ ${threshold} paket): ${formatDecimalQty(hostBundlingPcs)} pcs x ${formatRupiah(bundlingTierRate)}`,
           amount: bundlingAmount,
         });
       } else {
         bundlingAmount = Math.round(hostBundlingPcs * bundlingRate);
         breakdown.push({
-          desc: `📦 Penjualan Bundling Live: ${Math.round(hostBundlingPcs)} pcs x ${formatRupiah(bundlingRate)}`,
+          desc: `📦 Penjualan Bundling Live: ${formatDecimalQty(hostBundlingPcs)} pcs x ${formatRupiah(bundlingRate)}`,
           amount: bundlingAmount,
         });
       }
@@ -541,11 +628,11 @@ function isSaleMatchedToEmployee(s: SalesRecord, emp: Employee): boolean {
   const empNameLower = (emp.name || '').trim().toLowerCase();
   return Boolean(
     s.hostIds?.includes(emp.id) ||
-      s.hostNames?.some((hn) => hn.toLowerCase().includes(empNameLower)) ||
+      (empNameLower.length > 0 && s.hostNames?.some((hn) => (hn || '').trim().toLowerCase() === empNameLower)) ||
       s.adminIds?.includes(emp.id) ||
       s.adminId === emp.id ||
-      s.adminNames?.some((an) => an.toLowerCase().includes(empNameLower)) ||
-      (s.adminName && s.adminName.toLowerCase().includes(empNameLower))
+      (empNameLower.length > 0 && s.adminNames?.some((an) => (an || '').trim().toLowerCase() === empNameLower)) ||
+      (empNameLower.length > 0 && s.adminName && s.adminName.trim().toLowerCase() === empNameLower)
   );
 }
 
@@ -553,7 +640,7 @@ function isSaleHostMatchedToEmployee(s: SalesRecord, emp: Employee): boolean {
   const empNameLower = (emp.name || '').trim().toLowerCase();
   return Boolean(
     s.hostIds?.includes(emp.id) ||
-      s.hostNames?.some((hn) => hn.toLowerCase().includes(empNameLower))
+      (empNameLower.length > 0 && s.hostNames?.some((hn) => (hn || '').trim().toLowerCase() === empNameLower))
   );
 }
 
@@ -562,8 +649,8 @@ function isSaleAdminMatchedToEmployee(s: SalesRecord, emp: Employee): boolean {
   return Boolean(
     s.adminIds?.includes(emp.id) ||
       s.adminId === emp.id ||
-      s.adminNames?.some((an) => an.toLowerCase().includes(empNameLower)) ||
-      (s.adminName && s.adminName.toLowerCase().includes(empNameLower))
+      (empNameLower.length > 0 && s.adminNames?.some((an) => (an || '').trim().toLowerCase() === empNameLower)) ||
+      (empNameLower.length > 0 && s.adminName && s.adminName.trim().toLowerCase() === empNameLower)
   );
 }
 
@@ -576,7 +663,8 @@ function computeEmployeeSingleSliceRoleIncentives(
   empHoursWorked: number,
   hasAnyActivity: boolean,
   requireActivityForFixed: boolean,
-  excludedRoles: UserRole[] = []
+  excludedRoles: UserRole[] = [],
+  allEmployees?: Employee[]
 ): {
   lines: StoreIncentiveBreakdownLine[];
   empTotalPackages: number;
@@ -595,7 +683,7 @@ function computeEmployeeSingleSliceRoleIncentives(
     if (!config || config.type === 'none') return;
 
     if (role === 'host') {
-      const hostRes = calculateHostPeriodIncentives(empSales, emp);
+      const hostRes = calculateHostPeriodIncentives(empSales, emp, allEmployees);
       empTotalPackages += hostRes.totalPackages;
       empTotalPcs += hostRes.totalPcs;
       hostRes.breakdown.forEach((b) => {
@@ -989,16 +1077,7 @@ export function evaluateStoreIncentivesForPeriod(
       } else if (tType === 'per_pcs_sold' || tType === 'per_package_sold') {
         empSales.forEach((s) => {
           const isHost = isSaleHostMatchedToEmployee(s, emp);
-          const shareCount = isHost
-            ? Math.max(
-                1,
-                s.hostIds && s.hostIds.length > 0
-                  ? s.hostIds.length
-                  : s.hostNames && s.hostNames.length > 0
-                  ? s.hostNames.length
-                  : 1
-              )
-            : 1;
+          const shareCount = isHost ? resolveSaleHostCount(s, allEmployees) : 1;
           const units =
             tType === 'per_pcs_sold'
               ? (s.pcsSold || 0) / shareCount
@@ -1120,7 +1199,8 @@ export function evaluateStoreIncentivesForPeriod(
           empHoursWorked,
           hasAnyActivity,
           requireFixedActivity,
-          ['training']
+          ['training'],
+          allEmployees
         );
         empResult.empTotalPackages += sliced.empTotalPackages;
         empResult.empTotalPcs += sliced.empTotalPcs;
@@ -1185,7 +1265,8 @@ export function evaluateStoreIncentivesForPeriod(
             Math.round((empHoursWorked * b.weight / totalW) * 100) / 100,
             hasAnyActivity,
             requireFixedActivity,
-            ['training']
+            ['training'],
+            allEmployees
           );
           empResult.empTotalPackages += sliced.empTotalPackages;
           empResult.empTotalPcs += sliced.empTotalPcs;
@@ -1231,7 +1312,8 @@ export function evaluateStoreIncentivesForPeriod(
       empHoursWorked,
       hasAnyActivity,
       requireFixedActivity,
-      ['training']
+      ['training'],
+      allEmployees
     );
 
     empResult.empTotalPackages += sliced.empTotalPackages;

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { StorageService } from '../services/storage';
 import { registerSubViewBackHandler } from '../services/navigation';
-import { Employee, AttendanceRecord, SalesRecord, BallInventory, CurrentUser, PeriodFilter, UserRole, CashflowRecord } from '../types';
+import { Employee, AttendanceRecord, SalesRecord, BallInventory, CurrentUser, PeriodFilter, UserRole, CashflowRecord, SteamSortirRecord } from '../types';
 import { formatRupiah, formatNumber, formatDateIndo, getTodayString, roleLabels, roleBadgeColors, formatAttendanceRole, formatTrainingSummary } from '../utils/formatters';
 import { calculateSingleEmployeeSalary } from '../utils/employeeSalary';
 import { CommaNumberInput } from '../components/CommaNumberInput';
@@ -55,6 +55,7 @@ export const GajiView: React.FC<GajiViewProps> = ({
   const [allSales, setAllSales] = useState<SalesRecord[]>([]);
   const [allInventory, setAllInventory] = useState<BallInventory[]>([]);
   const [cashflows, setCashflows] = useState<CashflowRecord[]>([]);
+  const [steamSortirLogs, setSteamSortirLogs] = useState<SteamSortirRecord[]>([]);
   const [period, setPeriod] = useState<PeriodFilter>('monthly');
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString());
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
@@ -115,6 +116,9 @@ export const GajiView: React.FC<GajiViewProps> = ({
 
     const cfList = StorageService.getCashflow(currentUser.storeId);
     setCashflows(cfList);
+
+    const steamList = StorageService.getSteamSortir(currentUser.storeId);
+    setSteamSortirLogs(steamList);
   };
 
   const isEmployeeUnlocked = (emp: Employee): boolean => {
@@ -145,6 +149,22 @@ export const GajiView: React.FC<GajiViewProps> = ({
 
   useEffect(() => {
     loadData();
+    const unsubscribe = StorageService.subscribe((collection) => {
+      if (
+        collection === 'sales' ||
+        collection === 'employees' ||
+        collection === 'attendance' ||
+        collection === 'inventory' ||
+        collection === 'cashflow' ||
+        collection === 'steam_sortir' ||
+        collection === 'stores' ||
+        collection === 'stores_and_employees' ||
+        collection === 'all'
+      ) {
+        loadData();
+      }
+    });
+    return () => unsubscribe();
   }, [currentUser.storeId, currentUser.id, currentUser.isOwner, currentUser.username]);
 
   // Filter helper based on date
@@ -171,7 +191,6 @@ export const GajiView: React.FC<GajiViewProps> = ({
 
   // Calculate salary for each employee + Cashflow Payment status + Unpaid Carryover
   const calculatedSalaryData = useMemo(() => {
-    const steamSortirLogs = StorageService.getSteamSortir(currentUser.storeId);
     const targetMonth = period === 'monthly' ? selectedDate.slice(0, 7) : undefined;
 
     return employees.map(emp => {
@@ -190,7 +209,7 @@ export const GajiView: React.FC<GajiViewProps> = ({
         ...summary,
       };
     });
-  }, [employees, allAttendance, allSales, allInventory, cashflows, period, selectedDate, currentUser.storeId]);
+  }, [employees, allAttendance, allSales, allInventory, cashflows, steamSortirLogs, period, selectedDate, currentUser.storeId]);
 
   // Handle Quick Pay for Owner
   const handleOpenQuickPay = (

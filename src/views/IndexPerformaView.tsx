@@ -43,14 +43,21 @@ export const IndexPerformaView: React.FC<IndexPerformaViewProps> = ({
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
   const [evaluatingEmployeeName, setEvaluatingEmployeeName] = useState<string>('');
   const [cachedEvaluations, setCachedEvaluations] = useState<Record<string, AIEmployeeEvaluation>>({});
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const attendance = StorageService.getAttendance(currentUser.storeId);
   const sales = StorageService.getSales(currentUser.storeId);
   const returns = StorageService.getReturns(currentUser.storeId);
 
   useEffect(() => {
-    const list = StorageService.getEmployees(currentUser.storeId);
-    setEmployees(list);
+    const load = () => {
+      const list = StorageService.getEmployees(currentUser.storeId);
+      setEmployees(list);
+      setRefreshTick(t => t + 1);
+    };
+    load();
+    const unsub = StorageService.subscribe(() => load());
+    return () => unsub();
   }, [currentUser.storeId]);
 
   // Performance calculation formula
@@ -119,7 +126,7 @@ export const IndexPerformaView: React.FC<IndexPerformaViewProps> = ({
         grade,
       };
     }).sort((a, b) => b.indexScore - a.indexScore);
-  }, [employees, attendance, sales]);
+  }, [employees, attendance, sales, refreshTick]);
 
   // Overall Statistics Metrics
   const statsOverview = useMemo(() => {

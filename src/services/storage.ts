@@ -634,11 +634,11 @@ export class StorageService {
   }
 
   // Sync a single record to cloud firestore safely without undefined errors
-  public static async syncToCloud(collectionName: string, docId: string, data: any): Promise<boolean> {
+  public static async syncToCloud(collectionName: string, docId: string, data: any, merge: boolean = true): Promise<boolean> {
     if (!db) return false;
     try {
       const cleanData = this.cleanForFirestore(data);
-      await setDoc(doc(db, collectionName, docId), cleanData, { merge: true });
+      await setDoc(doc(db, collectionName, docId), cleanData, { merge });
       FirestoreTelemetry.recordWrites(1, collectionName, `Tulis ${collectionName} (${docId})`);
       return true;
     } catch (e) {
@@ -1739,7 +1739,7 @@ export class StorageService {
       all = all.filter(s => !deletedIds.has(s.id));
       all.unshift(sale);
       this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
-      this.syncToCloud('sales', sale.id, sale);
+      this.syncToCloud('sales', sale.id, sale, false);
       this.notifyListeners('sales');
       return true;
     } catch (e) {
@@ -1756,10 +1756,12 @@ export class StorageService {
       const idx = all.findIndex(s => s.id === sale.id);
       if (idx !== -1) {
         all[idx] = sale;
-        this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
-        this.syncToCloud('sales', sale.id, sale);
-        this.notifyListeners('sales');
+      } else {
+        all.unshift(sale);
       }
+      this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
+      this.syncToCloud('sales', sale.id, sale, false);
+      this.notifyListeners('sales');
       return true;
     } catch (e) {
       console.error('Error in updateSale:', e);

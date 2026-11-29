@@ -4,6 +4,7 @@ import {
   AttendanceRecord,
   BallInventory,
   CurrentUser,
+  Employee,
   SalesChannel,
   SalesRecord,
   SteamSortirRecord,
@@ -20,6 +21,7 @@ import {
 } from '../../utils/formatters';
 import { EmployeeConfirmModal } from './EmployeeConfirmModal';
 import { resolveCurrentEmployeeProfile } from '../../utils/employeeSalary';
+import { formatDecimalQty, resolveSaleHostCount } from '../../utils/incentiveCalculator';
 import {
   EmployeeModuleTab,
   getEmployeePermissions,
@@ -114,6 +116,7 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
   const [salesList, setSalesList] = useState<SalesRecord[]>(() => StorageService.getSales(storeId));
   const [inventoryList, setInventoryList] = useState<BallInventory[]>(() => StorageService.getInventory(storeId));
   const [measurementList, setMeasurementList] = useState<SteamSortirRecord[]>(() => StorageService.getSteamSortir(storeId));
+  const [employees, setEmployees] = useState<Employee[]>(() => StorageService.getEmployees(storeId));
   const [stockSummary, setStockSummary] = useState(() => StorageService.calculateStock(storeId));
 
   useEffect(() => {
@@ -122,6 +125,7 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
       setSalesList(StorageService.getSales(storeId));
       setInventoryList(StorageService.getInventory(storeId));
       setMeasurementList(StorageService.getSteamSortir(storeId));
+      setEmployees(StorageService.getEmployees(storeId));
       setStockSummary(StorageService.calculateStock(storeId));
     };
     const unsub = StorageService.subscribe(refresh);
@@ -206,6 +210,21 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
   const salesTotalOmzet = filteredSales.reduce((sum, s) => sum + (s.omzet || 0), 0);
   const salesTotalPcs = filteredSales.reduce((sum, s) => sum + (s.pcsSold || 0), 0);
   const salesTotalPackages = filteredSales.reduce((sum, s) => sum + (s.packagesSold || 0), 0);
+  const salesHostShareInfo = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || filteredSales.length === 0) return { hasSplit: false, sharePcs: salesTotalPcs };
+    const matchedByHost = filteredSales.some((s) =>
+      (s.hostNames || []).some((hn) => (hn || '').toLowerCase().includes(q))
+    );
+    if (!matchedByHost) return { hasSplit: false, sharePcs: salesTotalPcs };
+    let hasSplit = false;
+    const sharePcs = filteredSales.reduce((sum, s) => {
+      const hostCount = resolveSaleHostCount(s, employees);
+      if (hostCount > 1) hasSplit = true;
+      return sum + (s.pcsSold || 0) / hostCount;
+    }, 0);
+    return { hasSplit, sharePcs };
+  }, [filteredSales, searchQuery, employees, salesTotalPcs]);
 
   const monthlySalesSummary = useMemo(() => {
     if (!permissions.canViewSalesData) return [];
@@ -516,6 +535,11 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
               <div className="text-base sm:text-xl font-bold text-blue-600 font-mono-num mt-0.5 whitespace-nowrap">
                 {formatNumber(salesTotalPcs)} pcs
               </div>
+              {salesHostShareInfo.hasSplit && salesHostShareInfo.sharePcs !== salesTotalPcs && (
+                <div className="text-[10px] font-semibold text-amber-700 mt-1">
+                  Porsi host (bagi rata multi-host): {formatDecimalQty(salesHostShareInfo.sharePcs)} pcs
+                </div>
+              )}
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4">
               <div className="text-[11px] font-medium text-slate-500">Total Paket</div>
@@ -598,9 +622,16 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                   filteredSales.map((sale) => {
                     const cleanName = StorageService.getCleanChannelName(sale.salesChannel || sale.channelName);
                     const chLabel = salesChannelLabels[sale.salesChannel as SalesChannel]?.label || cleanName;
-                    const hostDisplay =
+                    const resolvedHostNames =
                       sale.hostNames && sale.hostNames.length > 0
-                        ? sale.hostNames.join(', ')
+                        ? sale.hostNames
+                        : (sale.hostIds || [])
+                            .map((id) => employees.find((e) => e.id === id)?.name)
+                            .filter(Boolean) as string[];
+                    const hostCount = sale.salesType === 'non_live' ? 1 : resolveSaleHostCount(sale, employees);
+                    const hostDisplay =
+                      resolvedHostNames.length > 0
+                        ? resolvedHostNames.join(', ')
                         : sale.salesType === 'non_live'
                         ? 'Non-Live'
                         : '-';
@@ -614,7 +645,12 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                           {formatShortDate(sale.date)}
                         </td>
                         <td className="py-2 px-1.5 sm:px-3 font-semibold text-slate-900 truncate" title={hostDisplay}>
-                          {hostDisplay}
+                          <div>{hostDisplay}</div>
+                          {hostCount > 1 && (
+                            <div className="text-[8px] font-semibold text-amber-700">
+                              ÷{hostCount} host ({formatDecimalQty((sale.pcsSold || 0) / hostCount)} pcs/org)
+                            </div>
+                          )}
                         </td>
                         <td className="py-2 px-1.5 sm:px-3 font-semibold text-blue-600 font-mono-num whitespace-nowrap">
                           {formatNumber(sale.pcsSold)} pcs
@@ -1172,12 +1208,25 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                     </span>
                   </div>
                 )}
-                {detailSale.hostNames && detailSale.hostNames.length > 0 && (
-                  <div className="py-2 flex justify-between">
-                    <span className="text-slate-500">Host Live</span>
-                    <span className="font-semibold text-slate-900">{detailSale.hostNames.join(', ')}</span>
-                  </div>
-                )}
+                {detailSale.hostNames && detailSale.hostNames.length > 0 && (() => {
+                  const detailHostCount = resolveSaleHostCount(detailSale, employees);
+                  return (
+                    <div className="py-2 space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Host Live</span>
+                        <span className="font-semibold text-slate-900">{detailSale.hostNames.join(', ')}</span>
+                      </div>
+                      {detailHostCount > 1 && (
+                        <div className="flex justify-between text-[11px] text-amber-700">
+                          <span>Porsi per Host ({detailHostCount} host)</span>
+                          <span className="font-semibold font-mono-num">
+                            {formatDecimalQty((detailSale.pcsSold || 0) / detailHostCount)} pcs
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 {detailSale.notes && (
                   <div className="py-2">
                     <span className="text-slate-500 block mb-1">Catatan</span>

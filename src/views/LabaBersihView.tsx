@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { StorageService } from '../services/storage';
 import { CurrentUser, PeriodFilter } from '../types';
 import { formatRupiah, formatNumber, formatDateIndo, getTodayString } from '../utils/formatters';
@@ -26,6 +26,14 @@ export const LabaBersihView: React.FC<LabaBersihViewProps> = ({
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('monthly');
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString());
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const unsub = StorageService.subscribe(() => {
+      setRefreshTick(t => t + 1);
+    });
+    return () => unsub();
+  }, [currentUser.storeId]);
 
   const store = StorageService.getStoreById(currentUser.storeId);
   const inventory = StorageService.getInventory(currentUser.storeId);
@@ -163,11 +171,11 @@ export const LabaBersihView: React.FC<LabaBersihViewProps> = ({
       modalBarangTerjual,
       profitMargin,
     };
-  }, [inventory, sales, returns, cashflows, attendance, employees, store, period, selectedDate, currentUser.storeId]);
+  }, [inventory, sales, returns, cashflows, attendance, employees, store, period, selectedDate, currentUser.storeId, refreshTick]);
 
   const roi = useMemo(() => {
     return StorageService.calculateReturnOnInvestment(currentUser.storeId, period === 'all' ? undefined : filterByPeriod);
-  }, [currentUser.storeId, inventory, sales, returns, cashflows, store, period, selectedDate]);
+  }, [currentUser.storeId, inventory, sales, returns, cashflows, store, period, selectedDate, refreshTick]);
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-4 py-3 sm:py-4 space-y-3.5 sm:space-y-4 text-white font-sans">

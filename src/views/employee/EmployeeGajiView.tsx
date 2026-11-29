@@ -3,6 +3,7 @@ import { StorageService } from '../../services/storage';
 import {
   AttendanceRecord,
   CurrentUser,
+  Employee,
   SalesRecord,
   SteamSortirRecord,
 } from '../../types';
@@ -10,6 +11,7 @@ import {
   calculateSingleEmployeeSalary,
   resolveCurrentEmployeeProfile,
 } from '../../utils/employeeSalary';
+import { resolveSaleHostCount } from '../../utils/incentiveCalculator';
 import {
   formatAttendanceRole,
   formatDateIndo,
@@ -51,6 +53,7 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
   const [attendance, setAttendance] = useState<AttendanceRecord[]>(() => StorageService.getAttendance(storeId));
   const [sales, setSales] = useState<SalesRecord[]>(() => StorageService.getSales(storeId));
   const [measurements, setMeasurements] = useState<SteamSortirRecord[]>(() => StorageService.getSteamSortir(storeId));
+  const [storeEmployees, setStoreEmployees] = useState<Employee[]>(() => StorageService.getEmployees(storeId));
   const [refreshTick, setRefreshTick] = useState(0);
   const [previewProof, setPreviewProof] = useState<string | null>(null);
   const [selectedTrainee, setSelectedTrainee] = useState<string>('all');
@@ -60,13 +63,14 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
       setAttendance(StorageService.getAttendance(storeId));
       setSales(StorageService.getSales(storeId));
       setMeasurements(StorageService.getSteamSortir(storeId));
+      setStoreEmployees(StorageService.getEmployees(storeId));
       setRefreshTick((t) => t + 1);
     };
     const unsub = StorageService.subscribe(refresh);
     return () => unsub();
   }, [storeId]);
 
-  const employee = useMemo(() => resolveCurrentEmployeeProfile(currentUser), [currentUser]);
+  const employee = useMemo(() => resolveCurrentEmployeeProfile(currentUser), [currentUser, refreshTick]);
 
   const shiftMonth = (delta: number) => {
     const [y, m] = selectedMonth.split('-').map(Number);
@@ -144,16 +148,7 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
           const isHostMatch =
             s.hostIds?.includes(employee.id) ||
             s.hostNames?.some((hn) => hn.trim().toLowerCase() === empNameLower);
-          const hostCount = isHostMatch
-            ? Math.max(
-                1,
-                s.hostIds && s.hostIds.length > 0
-                  ? s.hostIds.length
-                  : s.hostNames && s.hostNames.length > 0
-                  ? s.hostNames.length
-                  : 1
-              )
-            : 1;
+          const hostCount = isHostMatch ? resolveSaleHostCount(s, storeEmployees) : 1;
           return sum + (s.pcsSold || 0) / hostCount;
         }, 0)
       );
