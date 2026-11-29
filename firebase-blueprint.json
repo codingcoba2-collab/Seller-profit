@@ -27,7 +27,10 @@
         "roles": { "type": "array" },
         "salaryType": { "type": "string" },
         "salaryRate": { "type": "number" },
-        "incentiveConfigs": { "type": "object" }
+        "incentiveConfigs": { "type": "object" },
+        "trainingTraineeName": { "type": "string" },
+        "trainingTraineeNames": { "type": "array" },
+        "trainingTrainerName": { "type": "string" }
       },
       "required": ["id", "storeId", "name", "username", "password"]
     },
@@ -63,6 +66,7 @@
         "status": { "type": "string" },
         "hoursWorked": { "type": "number" },
         "trainingTraineeName": { "type": "string" },
+        "trainingTraineeNames": { "type": "array" },
         "trainingTrainerId": { "type": "string" },
         "trainingTrainerName": { "type": "string" },
         "recordedById": { "type": "string" },
@@ -129,7 +133,8 @@
         "category": { "type": "string" },
         "pillar": { "type": "string" },
         "amount": { "type": "number" },
-        "description": { "type": "string" }
+        "description": { "type": "string" },
+        "trainingTraineeName": { "type": "string" }
       },
       "required": ["id", "storeId", "date", "type", "amount"]
     },

@@ -73,6 +73,7 @@ export interface Employee {
   monthlyOmzetBonusRule?: MonthlyOmzetBonusRule;
   // Default info jika pegawai bertipe role training
   trainingTraineeName?: string;
+  trainingTraineeNames?: string[];
   trainingTrainerName?: string;
   isActive: boolean;
   createdAt: string;
@@ -220,6 +221,7 @@ export interface AttendanceRecord {
   salaryType: SalaryType;
   hoursWorked: number; // if hourly, e.g. 4.5 hours; if daily: 1 shift
   trainingTraineeName?: string; // Nama calon pegawai yang ditraining
+  trainingTraineeNames?: string[]; // Daftar nama calon pegawai jika lebih dari 1
   trainingTrainerId?: string; // ID penanggung jawab / trainer (atas nama siapa)
   trainingTrainerName?: string; // Nama penanggung jawab / trainer (atas nama siapa yang trainingnya)
   notes?: string;
@@ -322,6 +324,7 @@ export interface CashflowRecord {
   pillar?: CashflowPillar; // Pos Arus Kas: 'operasional' | 'investasi' | 'pendanaan'
   employeeId?: string; // ID pegawai jika kategori gaji_pegawai
   employeeName?: string; // Nama pegawai jika kategori gaji_pegawai
+  trainingTraineeName?: string; // Nama calon pegawai training jika dibayar spesifik per calon
   periodMonth?: string; // Periode bulan gaji (misal: "2026-09" atau "September 2026")
   paymentType?: 'gaji_insentif' | 'kasbon'; // Opsi pembayaran gaji & insentif vs kasbon
   proofImageUrl?: string; // Foto bukti transfer / struk pembayaran gaji (base64)

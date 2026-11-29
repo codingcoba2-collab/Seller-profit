@@ -16,6 +16,7 @@ import {
   Sparkles,
   ArrowRight,
   ClipboardList,
+  Plus,
   PlusCircle,
   ChevronRight,
   Users,
@@ -99,7 +100,9 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
   const [selectedRolesList, setSelectedRolesList] = useState<UserRole[]>([]);
   const [hoursWorked, setHoursWorked] = useState<number>(4);
   const [notes, setNotes] = useState('');
-  const [trainingTraineeName, setTrainingTraineeName] = useState('');
+  const [trainingTrainees, setTrainingTrainees] = useState<{ name: string; hours: number }[]>([
+    { name: '', hours: 4 },
+  ]);
   const [trainingTrainerId, setTrainingTrainerId] = useState('');
   const [trainingTrainerName, setTrainingTrainerName] = useState('');
 
@@ -115,9 +118,12 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
       setSelectedEmpId(matched.id);
       setSelectedRole(matched.roles.join(','));
       setSelectedRolesList(matched.roles);
-      setHoursWorked(matched.salaryType === 'hourly' ? 4 : 1);
+      const baseHrs = matched.salaryType === 'hourly' ? 4 : 1;
+      setHoursWorked(baseHrs);
       if (matched.roles.includes('training')) {
-        setTrainingTraineeName(matched.trainingTraineeName || '');
+        const firstDefault =
+          matched.trainingTraineeNames?.[0] || matched.trainingTraineeName || '';
+        setTrainingTrainees([{ name: firstDefault, hours: baseHrs }]);
         setTrainingTrainerName(matched.trainingTrainerName || matched.name || '');
         setTrainingTrainerId('');
       }
@@ -150,13 +156,16 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     if (emp) {
       setSelectedRole(emp.roles.join(','));
       setSelectedRolesList(emp.roles);
-      setHoursWorked(emp.salaryType === 'hourly' ? 4 : 1);
+      const baseHrs = emp.salaryType === 'hourly' ? 4 : 1;
+      setHoursWorked(baseHrs);
       if (emp.roles.includes('training')) {
-        setTrainingTraineeName(emp.trainingTraineeName || '');
+        const firstDefault =
+          emp.trainingTraineeNames?.[0] || emp.trainingTraineeName || '';
+        setTrainingTrainees([{ name: firstDefault, hours: baseHrs }]);
         setTrainingTrainerName(emp.trainingTrainerName || emp.name || '');
         setTrainingTrainerId('');
       } else {
-        setTrainingTraineeName('');
+        setTrainingTrainees([{ name: '', hours: baseHrs }]);
         setTrainingTrainerName('');
         setTrainingTrainerId('');
       }
@@ -174,8 +183,11 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     } else {
       nextRoles = [...selectedRolesList, role];
       if (role === 'training' && currentEmp) {
-        if (!trainingTraineeName && currentEmp.trainingTraineeName) {
-          setTrainingTraineeName(currentEmp.trainingTraineeName);
+        const hasAnyName = trainingTrainees.some(t => t.name.trim() !== '');
+        const firstDefault =
+          currentEmp.trainingTraineeNames?.[0] || currentEmp.trainingTraineeName || '';
+        if (!hasAnyName && firstDefault) {
+          setTrainingTrainees([{ name: firstDefault, hours: hoursWorked || 4 }]);
         }
         if (!trainingTrainerName) {
           setTrainingTrainerName(currentEmp.trainingTrainerName || currentEmp.name || '');
@@ -186,6 +198,31 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     setSelectedRole(nextRoles.join(','));
   };
 
+  const handleAddTraineeRow = () => {
+    setTrainingTrainees(prev => [...prev, { name: '', hours: hoursWorked || 4 }]);
+  };
+
+  const handleUpdateTraineeRow = (idx: number, patch: Partial<{ name: string; hours: number }>) => {
+    setTrainingTrainees(prev => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
+  };
+
+  const handleRemoveTraineeRow = (idx: number) => {
+    setTrainingTrainees(prev => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
+  };
+
+  const handleQuickPickTrainee = (pickName: string) => {
+    setTrainingTrainees(prev => {
+      const emptyIdx = prev.findIndex(item => !item.name.trim());
+      if (emptyIdx !== -1) {
+        return prev.map((item, i) => (i === emptyIdx ? { ...item, name: pickName } : item));
+      }
+      if (prev.some(item => item.name.trim().toLowerCase() === pickName.toLowerCase())) {
+        return prev;
+      }
+      return [...prev, { name: pickName, hours: hoursWorked || 4 }];
+    });
+  };
+
   const handleStartEdit = (att: AttendanceRecord) => {
     setEditingId(att.id);
     setDate(att.date);
@@ -193,9 +230,16 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     setSelectedRole(att.role);
     const splitRoles = (att.role || '').split(',').map(r => r.trim()).filter(Boolean) as UserRole[];
     setSelectedRolesList(splitRoles.length > 0 ? splitRoles : ['host']);
-    setHoursWorked(att.hoursWorked || (att.salaryType === 'hourly' ? 4 : 1));
+    const editHrs = att.hoursWorked || (att.salaryType === 'hourly' ? 4 : 1);
+    setHoursWorked(editHrs);
     setNotes(att.notes || '');
-    setTrainingTraineeName(att.trainingTraineeName || '');
+    const editNames =
+      att.trainingTraineeNames && att.trainingTraineeNames.length > 0
+        ? att.trainingTraineeNames
+        : att.trainingTraineeName
+          ? [att.trainingTraineeName]
+          : [''];
+    setTrainingTrainees(editNames.map(n => ({ name: n, hours: editHrs })));
     setTrainingTrainerId(att.trainingTrainerId || '');
     setTrainingTrainerName(att.trainingTrainerName || '');
     setInputStep(1);
@@ -206,7 +250,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     setEditingId(null);
     setDate(getTodayString());
     setNotes('');
-    setTrainingTraineeName('');
+    setTrainingTrainees([{ name: '', hours: 4 }]);
     setTrainingTrainerId('');
     setTrainingTrainerName('');
     setInputStep(1);
@@ -220,8 +264,12 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     }
 
     const isTraining = selectedRolesList.includes('training');
-    if (isTraining && !trainingTraineeName.trim()) {
-      onNotify('Nama calon pegawai yang ditraining wajib diisi!', 'error');
+    const cleanTrainees = trainingTrainees
+      .map(t => ({ name: t.name.trim(), hours: Math.max(0.5, t.hours || hoursWorked || 1) }))
+      .filter(t => t.name !== '');
+
+    if (isTraining && cleanTrainees.length === 0) {
+      onNotify('Minimal satu nama calon pegawai yang ditraining wajib diisi!', 'error');
       return;
     }
     if (isTraining && !trainingTrainerName.trim()) {
@@ -230,39 +278,76 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     }
 
     const finalRoleStr = selectedRolesList.length > 0 ? selectedRolesList.join(',') : selectedRole;
+    const baseTimestamp = Date.now();
+    const editingOrig = editingId ? attendanceList.find(a => a.id === editingId) : undefined;
 
-    const record: AttendanceRecord = {
-      id: editingId || 'att-' + Date.now(),
-      storeId: currentUser.storeId,
-      date,
-      employeeId: currentEmp.id,
-      employeeName: currentEmp.name,
-      role: finalRoleStr,
-      rolesExecuted: selectedRolesList,
-      salaryType: currentEmp.salaryType,
-      hoursWorked: currentEmp.salaryType === 'hourly' ? (hoursWorked || 0) : 1,
-      notes,
-      recordedById: currentUser.id,
-      recordedBy: currentUser.name,
-      ...(isTraining
-        ? {
-            trainingTraineeName: trainingTraineeName.trim(),
-            trainingTrainerName: trainingTrainerName.trim(),
-            ...(trainingTrainerId ? { trainingTrainerId } : {}),
-          }
-        : {}),
-      createdAt: new Date().toISOString(),
-    };
+    const recordsToSave: AttendanceRecord[] = isTraining
+      ? cleanTrainees.map((trainee, idx) => ({
+          id:
+            editingId && idx === 0
+              ? editingId
+              : `att-${baseTimestamp}${cleanTrainees.length > 1 ? `-${idx}` : ''}`,
+          storeId: currentUser.storeId,
+          date,
+          employeeId: currentEmp.id,
+          employeeName: currentEmp.name,
+          role: finalRoleStr,
+          rolesExecuted: selectedRolesList,
+          salaryType: currentEmp.salaryType,
+          hoursWorked:
+            currentEmp.salaryType === 'hourly'
+              ? cleanTrainees.length > 1
+                ? trainee.hours
+                : Math.max(0.5, hoursWorked || 1)
+              : 1,
+          notes,
+          recordedById: editingOrig?.recordedById || currentUser.id,
+          recordedBy: editingOrig?.recordedBy || currentUser.name,
+          trainingTraineeName: trainee.name,
+          trainingTrainerName: trainingTrainerName.trim(),
+          ...(trainingTrainerId ? { trainingTrainerId } : {}),
+          createdAt:
+            editingId && idx === 0 && editingOrig
+              ? editingOrig.createdAt
+              : new Date(baseTimestamp + idx).toISOString(),
+        }))
+      : [
+          {
+            id: editingId || 'att-' + baseTimestamp,
+            storeId: currentUser.storeId,
+            date,
+            employeeId: currentEmp.id,
+            employeeName: currentEmp.name,
+            role: finalRoleStr,
+            rolesExecuted: selectedRolesList,
+            salaryType: currentEmp.salaryType,
+            hoursWorked: currentEmp.salaryType === 'hourly' ? (hoursWorked || 0) : 1,
+            notes,
+            recordedById: editingOrig?.recordedById || currentUser.id,
+            recordedBy: editingOrig?.recordedBy || currentUser.name,
+            createdAt: editingId && editingOrig ? editingOrig.createdAt : new Date().toISOString(),
+          },
+        ];
+
+    const summaryNames = isTraining ? cleanTrainees.map(t => t.name).join(', ') : currentEmp.name;
 
     const executeSave = () => {
       setConfirmModal(prev => ({ ...prev, isOpen: false }));
       try {
         if (editingId) {
-          StorageService.updateAttendance(record);
+          StorageService.updateAttendance(recordsToSave[0]);
+          for (let i = 1; i < recordsToSave.length; i++) {
+            StorageService.addAttendance(recordsToSave[i]);
+          }
           onNotify('Perubahan data kehadiran berhasil disimpan!', 'success');
         } else {
-          StorageService.addAttendance(record);
-          onNotify('Presensi kehadiran berhasil dicatat!', 'success');
+          recordsToSave.forEach(rec => StorageService.addAttendance(rec));
+          onNotify(
+            recordsToSave.length > 1
+              ? `${recordsToSave.length} presensi calon pegawai berhasil dicatat!`
+              : 'Presensi kehadiran berhasil dicatat!',
+            'success'
+          );
         }
 
         loadData();
@@ -278,8 +363,10 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
       isOpen: true,
       title: editingId ? 'Konfirmasi Simpan Perubahan Presensi' : 'Konfirmasi Simpan Presensi',
       message: editingId
-        ? `Apakah Anda yakin ingin menyimpan perubahan presensi untuk ${currentEmp.name}?`
-        : `Apakah Anda yakin ingin mencatat presensi untuk ${currentEmp.name} pada tanggal ${date}?`,
+        ? `Apakah Anda yakin ingin menyimpan perubahan presensi untuk ${isTraining ? summaryNames : currentEmp.name}?`
+        : isTraining && cleanTrainees.length > 1
+          ? `Catat presensi untuk ${cleanTrainees.length} calon pegawai (${summaryNames}) pada tanggal ${date}? Masing-masing akan terhitung sesuai nama calon pegawai di slip gaji.`
+          : `Apakah Anda yakin ingin mencatat presensi untuk ${isTraining ? `${summaryNames} (via ${currentEmp.name})` : currentEmp.name} pada tanggal ${date}?`,
       type: editingId ? 'edit' : 'create',
       confirmText: editingId ? 'Ya, Simpan Perubahan' : 'Ya, Catat Presensi',
       onConfirm: executeSave,
@@ -627,23 +714,92 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
 
                     {selectedRolesList.includes('training') && (
                       <div className="mt-3 p-3.5 rounded-2xl bg-orange-500/10 border border-orange-500/30 space-y-3">
-                        <div className="text-xs font-black text-orange-300 flex items-center gap-1.5">
-                          <span>🎓 Data Sesi Training</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-xs font-black text-orange-300 flex items-center gap-1.5">
+                            <span>🎓 Data Sesi Training (1 Akun Bisa Banyak Calon)</span>
+                          </div>
+                          {trainingTrainees.length > 1 && (
+                            <span className="text-[10px] font-bold text-orange-300 bg-orange-500/20 px-2 py-0.5 rounded-md border border-orange-500/30">
+                              {trainingTrainees.length} Calon Pegawai
+                            </span>
+                          )}
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+
+                        {currentEmp.trainingTraineeNames && currentEmp.trainingTraineeNames.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] text-zinc-400">Pilih cepat:</span>
+                            {currentEmp.trainingTraineeNames.map(savedName => (
+                              <button
+                                key={savedName}
+                                type="button"
+                                onClick={() => handleQuickPickTrainee(savedName)}
+                                className="px-2 py-1 rounded-lg bg-[#0b0c10] border border-orange-500/30 hover:border-orange-400 text-[10.5px] font-bold text-orange-300 cursor-pointer transition"
+                              >
+                                + {savedName}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                          <div className="space-y-2">
+                            <label className="block text-[11px] font-bold text-zinc-300">
                               Nama Calon Pegawai yang Ditraining <span className="text-[#FE2C55]">*</span>
                             </label>
-                            <input
-                              type="text"
-                              required
-                              value={trainingTraineeName}
-                              onChange={e => setTrainingTraineeName(e.target.value)}
-                              placeholder="Contoh: Rina (Calon Host)"
-                              className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white focus:border-orange-400"
-                            />
+                            <div className="space-y-2">
+                              {trainingTrainees.map((entry, idx) => (
+                                <div key={idx} className="flex items-center gap-2">
+                                  <input
+                                    type="text"
+                                    required={idx === 0}
+                                    value={entry.name}
+                                    onChange={e => handleUpdateTraineeRow(idx, { name: e.target.value })}
+                                    placeholder={`Calon pegawai ke-${idx + 1} (misal: Rina)`}
+                                    className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white focus:border-orange-400"
+                                  />
+                                  {trainingTrainees.length > 1 && currentEmp.salaryType === 'hourly' && (
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <input
+                                        type="number"
+                                        step="0.5"
+                                        min="0.5"
+                                        max="24"
+                                        value={entry.hours}
+                                        onChange={e =>
+                                          handleUpdateTraineeRow(idx, {
+                                            hours: parseFloat(e.target.value) || 0,
+                                          })
+                                        }
+                                        className="w-14 px-2 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white font-semibold text-center focus:border-orange-400"
+                                      />
+                                      <span className="text-[10px] text-zinc-400">jam</span>
+                                    </div>
+                                  )}
+                                  {trainingTrainees.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveTraineeRow(idx)}
+                                      className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 cursor-pointer shrink-0"
+                                      title="Hapus calon pegawai"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* Tombol + tepat di bawah Nama Calon Pegawai */}
+                            <button
+                              type="button"
+                              onClick={handleAddTraineeRow}
+                              className="w-full py-2 px-3 rounded-xl border border-dashed border-orange-400/60 bg-orange-500/10 hover:bg-orange-500/20 text-orange-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                            >
+                              <Plus className="w-4 h-4" />
+                              <span>Tambah Nama Calon Pegawai</span>
+                            </button>
                           </div>
+
                           <div>
                             <label className="block text-[11px] font-bold text-zinc-300 mb-1">
                               Atas Nama Siapa yang Trainingnya (Trainer / Pendamping) <span className="text-[#FE2C55]">*</span>
@@ -709,7 +865,9 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Durasi Kerja (Jam)
+                      {selectedRolesList.includes('training') && trainingTrainees.length > 1
+                        ? 'Durasi Default (Jam / Calon)'
+                        : 'Durasi Kerja (Jam)'}
                     </label>
                     <div className="relative">
                       <input
@@ -718,7 +876,13 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                         min="0.5"
                         max="24"
                         value={hoursWorked}
-                        onChange={e => setHoursWorked(parseFloat(e.target.value) || 0)}
+                        onChange={e => {
+                          const nextHrs = parseFloat(e.target.value) || 0;
+                          setHoursWorked(nextHrs);
+                          if (trainingTrainees.length === 1) {
+                            setTrainingTrainees([{ ...trainingTrainees[0], hours: nextHrs }]);
+                          }
+                        }}
                         className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
                       />
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500">jam</span>

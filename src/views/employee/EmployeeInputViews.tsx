@@ -39,8 +39,10 @@ import {
   Flame,
   Package,
   PackageOpen,
+  Plus,
   Ruler,
   Scissors,
+  Trash2,
   TrendingUp,
 } from 'lucide-react';
 
@@ -134,9 +136,17 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const [attRoles, setAttRoles] = useState<UserRole[]>(allowedWorkRolesForSelf);
   const [attHours, setAttHours] = useState<number>(defaultEmp?.salaryType === 'hourly' ? 4 : 1);
   const [attNotes, setAttNotes] = useState('');
-  const [attTrainingTraineeName, setAttTrainingTraineeName] = useState(
-    defaultEmp?.roles?.includes('training') ? defaultEmp.trainingTraineeName || '' : ''
-  );
+  const [attTrainingTrainees, setAttTrainingTrainees] = useState<{ name: string; hours: number }[]>(() => {
+    const initialList = defaultEmp?.roles?.includes('training')
+      ? defaultEmp.trainingTraineeNames && defaultEmp.trainingTraineeNames.length > 0
+        ? defaultEmp.trainingTraineeNames
+        : defaultEmp.trainingTraineeName
+          ? [defaultEmp.trainingTraineeName]
+          : ['']
+      : [''];
+    const baseHrs = defaultEmp?.salaryType === 'hourly' ? 4 : 1;
+    return initialList.slice(0, 1).map((n) => ({ name: n, hours: baseHrs }));
+  });
   const [attTrainingTrainerId, setAttTrainingTrainerId] = useState('');
   const [attTrainingTrainerName, setAttTrainingTrainerName] = useState(
     defaultEmp?.roles?.includes('training') ? defaultEmp.trainingTrainerName || defaultEmp.name || '' : ''
@@ -178,9 +188,16 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         ? parsedRoles.filter((r) => selfSelectableRoles.includes(r))
         : parsedRoles;
       setAttRoles(validParsed.length > 0 ? validParsed : allowedWorkRolesForSelf);
-      setAttHours(editingAttendance.hoursWorked || 4);
+      const editHrs = editingAttendance.hoursWorked || 4;
+      setAttHours(editHrs);
       setAttNotes(editingAttendance.notes || '');
-      setAttTrainingTraineeName(editingAttendance.trainingTraineeName || '');
+      const editNames =
+        editingAttendance.trainingTraineeNames && editingAttendance.trainingTraineeNames.length > 0
+          ? editingAttendance.trainingTraineeNames
+          : editingAttendance.trainingTraineeName
+            ? [editingAttendance.trainingTraineeName]
+            : [''];
+      setAttTrainingTrainees(editNames.map((n) => ({ name: n, hours: editHrs })));
       setAttTrainingTrainerId(editingAttendance.trainingTrainerId || '');
       setAttTrainingTrainerName(editingAttendance.trainingTrainerName || '');
     }
@@ -206,14 +223,46 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     } else {
       setAttRoles([...attRoles, role]);
       if (role === 'training') {
-        if (!attTrainingTraineeName && selectedAttEmp?.trainingTraineeName) {
-          setAttTrainingTraineeName(selectedAttEmp.trainingTraineeName);
+        const hasAnyName = attTrainingTrainees.some((t) => t.name.trim() !== '');
+        if (!hasAnyName) {
+          const defaultName =
+            selectedAttEmp?.trainingTraineeNames?.[0] || selectedAttEmp?.trainingTraineeName || '';
+          if (defaultName) {
+            setAttTrainingTrainees([{ name: defaultName, hours: attHours || 4 }]);
+          }
         }
         if (!attTrainingTrainerName) {
           setAttTrainingTrainerName(selectedAttEmp?.trainingTrainerName || selectedAttEmp?.name || currentUser.name || '');
         }
       }
     }
+  };
+
+  const handleAddTraineeRow = () => {
+    setAttTrainingTrainees((prev) => [...prev, { name: '', hours: attHours || 4 }]);
+  };
+
+  const handleUpdateTraineeRow = (idx: number, patch: Partial<{ name: string; hours: number }>) => {
+    setAttTrainingTrainees((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+    );
+  };
+
+  const handleRemoveTraineeRow = (idx: number) => {
+    setAttTrainingTrainees((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
+  };
+
+  const handleQuickPickTrainee = (pickName: string) => {
+    setAttTrainingTrainees((prev) => {
+      const emptyIdx = prev.findIndex((item) => !item.name.trim());
+      if (emptyIdx !== -1) {
+        return prev.map((item, i) => (i === emptyIdx ? { ...item, name: pickName } : item));
+      }
+      if (prev.some((item) => item.name.trim().toLowerCase() === pickName.toLowerCase())) {
+        return prev;
+      }
+      return [...prev, { name: pickName, hours: attHours || 4 }];
+    });
   };
 
   const handleSaveAttendance = (e: React.FormEvent) => {
@@ -233,8 +282,12 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     }
 
     const isTraining = attRoles.includes('training');
-    if (isTraining && !attTrainingTraineeName.trim()) {
-      onNotify('Nama calon pegawai yang ditraining wajib diisi.', 'error');
+    const cleanTrainees = attTrainingTrainees
+      .map((t) => ({ name: t.name.trim(), hours: Math.max(0.5, t.hours || attHours || 1) }))
+      .filter((t) => t.name !== '');
+
+    if (isTraining && cleanTrainees.length === 0) {
+      onNotify('Minimal satu nama calon pegawai yang ditraining wajib diisi.', 'error');
       return;
     }
     if (isTraining && !attTrainingTrainerName.trim()) {
@@ -245,45 +298,84 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     const targetEmp = permissions.canOnlySelfAttendance ? myEmployee : selectedAttEmp;
     const empName = targetEmp?.name || currentUser.name;
     const empSalaryType = targetEmp?.salaryType || 'hourly';
-    const record: AttendanceRecord = {
-      id: editingAttendance ? editingAttendance.id : 'att-' + Date.now(),
-      storeId,
-      date: attDate,
-      employeeId: targetEmp?.id || currentUser.id,
-      employeeName: empName,
-      role: attRoles.join(','),
-      rolesExecuted: attRoles,
-      salaryType: empSalaryType,
-      hoursWorked: empSalaryType === 'hourly' ? Math.max(0.5, attHours || 1) : 1,
-      notes: attNotes.trim(),
-      recordedById: editingAttendance?.recordedById || currentUser.id,
-      recordedBy: editingAttendance?.recordedBy || currentUser.name,
-      ...(isTraining
-        ? {
-            trainingTraineeName: attTrainingTraineeName.trim(),
-            trainingTrainerName: attTrainingTrainerName.trim(),
-            ...(attTrainingTrainerId ? { trainingTrainerId: attTrainingTrainerId } : {}),
-          }
-        : {}),
-      createdAt: editingAttendance ? editingAttendance.createdAt : new Date().toISOString(),
-    };
+    const baseTimestamp = Date.now();
+
+    const recordsToSave: AttendanceRecord[] = isTraining
+      ? cleanTrainees.map((trainee, idx) => ({
+          id:
+            editingAttendance && idx === 0
+              ? editingAttendance.id
+              : `att-${baseTimestamp}${cleanTrainees.length > 1 ? `-${idx}` : ''}`,
+          storeId,
+          date: attDate,
+          employeeId: targetEmp?.id || currentUser.id,
+          employeeName: empName,
+          role: attRoles.join(','),
+          rolesExecuted: attRoles,
+          salaryType: empSalaryType,
+          hoursWorked:
+            empSalaryType === 'hourly'
+              ? cleanTrainees.length > 1
+                ? trainee.hours
+                : Math.max(0.5, attHours || 1)
+              : 1,
+          notes: attNotes.trim(),
+          recordedById: editingAttendance?.recordedById || currentUser.id,
+          recordedBy: editingAttendance?.recordedBy || currentUser.name,
+          trainingTraineeName: trainee.name,
+          trainingTrainerName: attTrainingTrainerName.trim(),
+          ...(attTrainingTrainerId ? { trainingTrainerId: attTrainingTrainerId } : {}),
+          createdAt:
+            editingAttendance && idx === 0
+              ? editingAttendance.createdAt
+              : new Date(baseTimestamp + idx).toISOString(),
+        }))
+      : [
+          {
+            id: editingAttendance ? editingAttendance.id : 'att-' + baseTimestamp,
+            storeId,
+            date: attDate,
+            employeeId: targetEmp?.id || currentUser.id,
+            employeeName: empName,
+            role: attRoles.join(','),
+            rolesExecuted: attRoles,
+            salaryType: empSalaryType,
+            hoursWorked: empSalaryType === 'hourly' ? Math.max(0.5, attHours || 1) : 1,
+            notes: attNotes.trim(),
+            recordedById: editingAttendance?.recordedById || currentUser.id,
+            recordedBy: editingAttendance?.recordedBy || currentUser.name,
+            createdAt: editingAttendance ? editingAttendance.createdAt : new Date().toISOString(),
+          },
+        ];
+
+    const summaryNames = isTraining ? cleanTrainees.map((t) => t.name).join(', ') : empName;
 
     setConfirmState({
       isOpen: true,
       title: editingAttendance ? 'Simpan Perubahan Kehadiran' : 'Simpan Data Kehadiran',
-      message: `${editingAttendance ? 'Perbarui' : 'Catat'} kehadiran untuk ${empName} pada tanggal ${formatDateIndo(attDate)}?`,
+      message: isTraining && cleanTrainees.length > 1
+        ? `Catat kehadiran untuk ${cleanTrainees.length} calon pegawai (${summaryNames}) pada tanggal ${formatDateIndo(attDate)}? Masing-masing akan terhitung di tampilan gaji sesuai namanya.`
+        : `${editingAttendance ? 'Perbarui' : 'Catat'} kehadiran untuk ${isTraining ? `${summaryNames} (via ${empName})` : empName} pada tanggal ${formatDateIndo(attDate)}?`,
       onConfirm: () => {
         setConfirmState((prev) => ({ ...prev, isOpen: false }));
         if (editingAttendance) {
-          StorageService.updateAttendance(record);
+          StorageService.updateAttendance(recordsToSave[0]);
+          for (let i = 1; i < recordsToSave.length; i++) {
+            StorageService.addAttendance(recordsToSave[i]);
+          }
           onNotify('Data kehadiran berhasil diperbarui.', 'success');
         } else {
-          StorageService.addAttendance(record);
-          onNotify('Kehadiran berhasil dicatat.', 'success');
+          recordsToSave.forEach((rec) => StorageService.addAttendance(rec));
+          onNotify(
+            recordsToSave.length > 1
+              ? `${recordsToSave.length} data kehadiran calon pegawai berhasil dicatat.`
+              : 'Kehadiran berhasil dicatat.',
+            'success'
+          );
         }
         onClearEditing();
         setAttNotes('');
-        setAttTrainingTraineeName('');
+        setAttTrainingTrainees([{ name: '', hours: attHours || 4 }]);
         setAttTrainingTrainerId('');
         setAttTrainingTrainerName('');
         onDoneNavigateToData('kehadiran');
@@ -1096,11 +1188,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       if (workRoles.length > 0) setAttRoles(workRoles);
                       setAttHours(found.salaryType === 'hourly' ? 4 : 1);
                       if (found.roles.includes('training')) {
-                        setAttTrainingTraineeName(found.trainingTraineeName || '');
+                        const firstDefault =
+                          found.trainingTraineeNames?.[0] || found.trainingTraineeName || '';
+                        setAttTrainingTrainees([{ name: firstDefault, hours: found.salaryType === 'hourly' ? 4 : 1 }]);
                         setAttTrainingTrainerName(found.trainingTrainerName || found.name || '');
                         setAttTrainingTrainerId('');
                       } else {
-                        setAttTrainingTraineeName('');
+                        setAttTrainingTrainees([{ name: '', hours: 4 }]);
                         setAttTrainingTrainerName('');
                         setAttTrainingTrainerId('');
                       }
@@ -1146,25 +1240,95 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
             {attRoles.includes('training') && (
               <div className="mt-3 p-4 rounded-xl bg-orange-50/80 border border-orange-200 space-y-3">
-                <div className="text-xs font-bold text-orange-800">
-                  Data Sesi Training
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-orange-800">
+                    Data Sesi Training (Bisa Banyak Calon dalam 1 Akun)
+                  </div>
+                  {attTrainingTrainees.length > 1 && (
+                    <span className="text-[11px] font-semibold text-orange-700 bg-orange-100 px-2 py-0.5 rounded-md">
+                      {attTrainingTrainees.length} Calon Pegawai
+                    </span>
+                  )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+
+                {selectedAttEmp?.trainingTraineeNames && selectedAttEmp.trainingTraineeNames.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-slate-500">Pilih cepat:</span>
+                    {selectedAttEmp.trainingTraineeNames.map((savedName) => (
+                      <button
+                        key={savedName}
+                        type="button"
+                        onClick={() => handleQuickPickTrainee(savedName)}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-orange-200 hover:border-orange-400 text-[11px] font-semibold text-orange-800 cursor-pointer transition-colors"
+                      >
+                        + {savedName}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-slate-700">
                       Nama Calon Pegawai yang Ditraining <span className="text-rose-600">*</span>
                     </label>
-                    <input
-                      type="text"
-                      required
-                      value={attTrainingTraineeName}
-                      onChange={(e) => setAttTrainingTraineeName(e.target.value)}
-                      placeholder="Contoh: Rina (Calon Host)"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
-                    />
+                    <div className="space-y-2">
+                      {attTrainingTrainees.map((entry, idx) => (
+                        <div key={idx} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            required={idx === 0}
+                            value={entry.name}
+                            onChange={(e) => handleUpdateTraineeRow(idx, { name: e.target.value })}
+                            placeholder={`Nama calon pegawai ke-${idx + 1} (misal: Rina)`}
+                            className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                          />
+                          {attTrainingTrainees.length > 1 && selectedAttEmp?.salaryType !== 'daily' && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <input
+                                type="number"
+                                min={0.5}
+                                max={24}
+                                step={0.5}
+                                value={entry.hours}
+                                onChange={(e) =>
+                                  handleUpdateTraineeRow(idx, {
+                                    hours: parseFloat(e.target.value) || 0,
+                                  })
+                                }
+                                title="Durasi jam kerja calon pegawai ini"
+                                className="w-16 px-2 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold font-mono-num text-center"
+                              />
+                              <span className="text-[11px] text-slate-500">jam</span>
+                            </div>
+                          )}
+                          {attTrainingTrainees.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveTraineeRow(idx)}
+                              className="p-2 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer shrink-0"
+                              title="Hapus baris calon pegawai"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Tombol + tepat di bawah Nama Calon Pegawai */}
+                    <button
+                      type="button"
+                      onClick={handleAddTraineeRow}
+                      className="w-full py-2 px-3 rounded-xl border border-dashed border-orange-400 bg-white hover:bg-orange-100/70 text-orange-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Tambah Nama Calon Pegawai</span>
+                    </button>
                   </div>
+
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                       Atas Nama Siapa yang Trainingnya (Trainer / Pendamping) <span className="text-rose-600">*</span>
                     </label>
                     <div className="space-y-1.5">
@@ -1224,7 +1388,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {selectedAttEmp?.salaryType === 'daily' ? 'Jumlah Shift (Harian)' : 'Durasi Kerja (Jam)'}
+                {selectedAttEmp?.salaryType === 'daily'
+                  ? 'Jumlah Shift (Harian)'
+                  : attRoles.includes('training') && attTrainingTrainees.length > 1
+                    ? 'Durasi Default (Jam / Calon)'
+                    : 'Durasi Kerja (Jam)'}
               </label>
               {selectedAttEmp?.salaryType === 'daily' ? (
                 <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-700">
@@ -1237,7 +1405,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                   max={24}
                   step={0.5}
                   value={attHours}
-                  onChange={(e) => setAttHours(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => {
+                    const nextHrs = parseFloat(e.target.value) || 0;
+                    setAttHours(nextHrs);
+                    if (attTrainingTrainees.length === 1) {
+                      setAttTrainingTrainees([{ ...attTrainingTrainees[0], hours: nextHrs }]);
+                    }
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold font-mono-num"
                   required
                 />

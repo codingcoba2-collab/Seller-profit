@@ -153,9 +153,11 @@ export const formatAttendanceRole = (roleStr: string | undefined): string => {
 
 export const formatTrainingSummary = (att: {
   trainingTraineeName?: string;
+  trainingTraineeNames?: string[];
   trainingTrainerName?: string;
 }): string | null => {
-  const trainee = (att.trainingTraineeName || '').trim();
+  const list = (att.trainingTraineeNames || []).map(n => n.trim()).filter(Boolean);
+  const trainee = list.length > 0 ? list.join(', ') : (att.trainingTraineeName || '').trim();
   const trainer = (att.trainingTrainerName || '').trim();
   if (!trainee && !trainer) return null;
   if (trainee && trainer) return `Calon: ${trainee} • a.n. ${trainer}`;

@@ -25,6 +25,29 @@ export interface MonthlyCarryoverEntry {
   unpaidEnd: number;
 }
 
+export interface TraineeSalaryBreakdown {
+  traineeName: string;
+  isUntagged?: boolean;
+  trainerNames: string[];
+  attendanceCount: number;
+  totalHours: number;
+  totalDays: number;
+  totalBaseSalary: number;
+  totalIncentive: number;
+  currentPeriodSalary: number;
+  previousUnpaidCarryover: number;
+  carryoverBreakdown: MonthlyCarryoverEntry[];
+  totalGrandSalary: number;
+  totalPaid: number;
+  totalGajiPaid: number;
+  totalKasbon: number;
+  hasKasbon: boolean;
+  remainingUnpaid: number;
+  paymentStatus: 'paid' | 'partial' | 'unpaid' | 'kasbon_exceeded';
+  payments: CashflowRecord[];
+  attendanceRecords: AttendanceRecord[];
+}
+
 export interface EmployeeSalarySummary {
   employee: Employee;
   totalBaseSalary: number;
@@ -38,6 +61,7 @@ export interface EmployeeSalarySummary {
   attendanceCount: number;
   attendanceRecords: AttendanceRecord[];
   incentiveBreakdowns: EmployeeSalaryBreakdownItem[];
+  traineeBreakdowns: TraineeSalaryBreakdown[];
   totalPaid: number;
   totalGajiPaid: number;
   totalKasbon: number;
@@ -487,6 +511,260 @@ export function calculatePreviousMonthsUnpaidCarryover(
   };
 }
 
+function extractTraineeNamesFromAttendance(att: AttendanceRecord): string[] {
+  const fromArray = (att.trainingTraineeNames || []).map((n) => n.trim()).filter(Boolean);
+  if (fromArray.length > 0) return fromArray;
+  const single = (att.trainingTraineeName || '').trim();
+  if (!single) return [];
+  return [single];
+}
+
+function doesPaymentMatchTrainee(cf: CashflowRecord, traineeKey: string): boolean {
+  const explicit = (cf.trainingTraineeName || '').trim().toLowerCase();
+  if (explicit) return explicit === traineeKey;
+  const desc = (cf.description || '').toLowerCase();
+  return (
+    desc.includes(`- ${traineeKey} (`) ||
+    desc.includes(`- ${traineeKey}`) ||
+    desc.includes(`[${traineeKey}]`)
+  );
+}
+
+function buildTraineeBreakdowns(
+  storeId: string,
+  emp: Employee,
+  allAttendance: AttendanceRecord[],
+  filterByPeriod: (dateStr: string) => boolean,
+  targetMonth?: string
+): TraineeSalaryBreakdown[] {
+  const empNameLower = (emp.name || '').trim().toLowerCase();
+  const empAttendanceAll = allAttendance.filter(
+    (a) => a.employeeId === emp.id || a.employeeName?.trim().toLowerCase() === empNameLower
+  );
+
+  const allCashflows = StorageService.getCashflow(storeId);
+  const empCashflowsAll = allCashflows.filter(
+    (c) =>
+      c.type === 'outflow' &&
+      (c.category === 'gaji' || c.category === 'gaji_pegawai' || c.category === 'kasbon') &&
+      (c.employeeId === emp.id || (!c.employeeId && c.description?.toLowerCase().includes(emp.id.toLowerCase())))
+  );
+
+  const displayNameByKey = new Map<string, string>();
+  let hasAnyNamedTrainee = false;
+  let hasUntaggedAttendance = false;
+
+  empAttendanceAll.forEach((att) => {
+    const names = extractTraineeNamesFromAttendance(att);
+    if (names.length > 0) {
+      hasAnyNamedTrainee = true;
+      names.forEach((n) => {
+        const key = n.toLowerCase();
+        if (!displayNameByKey.has(key)) displayNameByKey.set(key, n);
+      });
+    } else if (filterByPeriod(att.date)) {
+      hasUntaggedAttendance = true;
+    }
+  });
+
+  empCashflowsAll.forEach((cf) => {
+    const explicit = (cf.trainingTraineeName || '').trim();
+    if (explicit) {
+      hasAnyNamedTrainee = true;
+      const key = explicit.toLowerCase();
+      if (!displayNameByKey.has(key)) displayNameByKey.set(key, explicit);
+    }
+  });
+
+  if (!hasAnyNamedTrainee) {
+    return [];
+  }
+
+  const keysToEvaluate = Array.from(displayNameByKey.keys());
+  if (hasUntaggedAttendance) {
+    keysToEvaluate.push('__untagged__');
+  }
+
+  const isKasbonRecord = (c: CashflowRecord) =>
+    c.paymentType === 'kasbon' || (c.description && c.description.toLowerCase().includes('kasbon'));
+
+  const evalAttendanceSlice = (records: AttendanceRecord[], traineeKey: string) => {
+    let baseSalary = 0;
+    let totalHours = 0;
+    let totalDays = 0;
+    const matchedRecords: AttendanceRecord[] = [];
+    const trainerSet = new Set<string>();
+
+    records.forEach((att) => {
+      const names = extractTraineeNamesFromAttendance(att);
+      if (traineeKey === '__untagged__') {
+        if (names.length > 0) return;
+        matchedRecords.push(att);
+        if (att.salaryType === 'hourly') {
+          const hrs = att.hoursWorked || 0;
+          totalHours += hrs;
+          baseSalary += hrs * (emp.salaryRate || 0);
+        } else {
+          totalDays += 1;
+          baseSalary += emp.salaryRate || 0;
+        }
+        return;
+      }
+
+      const matchCount = names.filter((n) => n.toLowerCase() === traineeKey).length;
+      if (matchCount === 0) return;
+      const share = matchCount / names.length;
+      matchedRecords.push(att);
+      if (att.trainingTrainerName?.trim()) {
+        trainerSet.add(att.trainingTrainerName.trim());
+      }
+      if (att.salaryType === 'hourly') {
+        const hrs = (att.hoursWorked || 0) * share;
+        totalHours += hrs;
+        baseSalary += Math.round(hrs * (emp.salaryRate || 0));
+      } else {
+        totalDays += share;
+        baseSalary += Math.round((emp.salaryRate || 0) * share);
+      }
+    });
+
+    return {
+      matchedRecords,
+      baseSalary,
+      totalHours: Math.round(totalHours * 100) / 100,
+      totalDays: Math.round(totalDays * 100) / 100,
+      trainerNames: Array.from(trainerSet),
+    };
+  };
+
+  const results: TraineeSalaryBreakdown[] = [];
+
+  keysToEvaluate.forEach((key) => {
+    const isUntagged = key === '__untagged__';
+    const displayName = isUntagged ? 'Umum / Tanpa Nama Calon' : displayNameByKey.get(key) || key;
+
+    const periodAtt = empAttendanceAll.filter((a) => filterByPeriod(a.date));
+    const slice = evalAttendanceSlice(periodAtt, key);
+
+    // Carryover per trainee for targetMonth
+    let previousUnpaidCarryover = 0;
+    let carryoverBreakdown: MonthlyCarryoverEntry[] = [];
+
+    if (targetMonth && /^\d{4}-\d{2}$/.test(targetMonth) && !isUntagged) {
+      const pastMonthSet = new Set<string>();
+      empAttendanceAll.forEach((a) => {
+        if (!a.date || a.date.length < 7) return;
+        const ym = a.date.slice(0, 7);
+        if (ym < targetMonth && extractTraineeNamesFromAttendance(a).some((n) => n.toLowerCase() === key)) {
+          pastMonthSet.add(ym);
+        }
+      });
+      empCashflowsAll.forEach((c) => {
+        if (!c.date || c.date.length < 7) return;
+        const ym = c.date.slice(0, 7);
+        if (ym < targetMonth && doesPaymentMatchTrainee(c, key)) {
+          pastMonthSet.add(ym);
+        }
+      });
+
+      const sortedPastMonths = Array.from(pastMonthSet).sort((a, b) => a.localeCompare(b));
+      let running = 0;
+      const history: MonthlyCarryoverEntry[] = [];
+
+      sortedPastMonths.forEach((ym) => {
+        const mAtt = empAttendanceAll.filter((a) => a.date && a.date.slice(0, 7) === ym);
+        const mSlice = evalAttendanceSlice(mAtt, key);
+        const mEarned = mSlice.baseSalary;
+        const mPaid = empCashflowsAll
+          .filter((c) => c.date && c.date.slice(0, 7) === ym && doesPaymentMatchTrainee(c, key))
+          .reduce((acc, c) => acc + (c.amount || 0), 0);
+        const unpaidEnd = Math.max(0, running + mEarned - mPaid);
+        if (mEarned > 0 || mPaid > 0 || running > 0) {
+          history.push({
+            month: ym,
+            earned: mEarned,
+            paid: mPaid,
+            carryoverIn: running,
+            unpaidEnd,
+          });
+        }
+        running = unpaidEnd;
+      });
+
+      if (running > 0) {
+        let lastSettledIdx = -1;
+        for (let i = history.length - 1; i >= 0; i--) {
+          if (history[i].unpaidEnd === 0) {
+            lastSettledIdx = i;
+            break;
+          }
+        }
+        previousUnpaidCarryover = running;
+        carryoverBreakdown = history.slice(lastSettledIdx + 1);
+      }
+    }
+
+    const periodPayments = empCashflowsAll.filter((c) => {
+      if (!filterByPeriod(c.date)) return false;
+      if (isUntagged) return !(c.trainingTraineeName || '').trim();
+      return doesPaymentMatchTrainee(c, key);
+    });
+
+    // Skip trainees with zero activity in current period and zero carryover and zero payments
+    if (
+      slice.matchedRecords.length === 0 &&
+      previousUnpaidCarryover === 0 &&
+      periodPayments.length === 0
+    ) {
+      return;
+    }
+
+    const totalKasbon = periodPayments
+      .filter((c) => isKasbonRecord(c))
+      .reduce((acc, c) => acc + (c.amount || 0), 0);
+    const totalGajiPaid = periodPayments
+      .filter((c) => !isKasbonRecord(c))
+      .reduce((acc, c) => acc + (c.amount || 0), 0);
+    const totalPaid = totalGajiPaid + totalKasbon;
+    const currentPeriodSalary = slice.baseSalary;
+    const totalGrandSalary = currentPeriodSalary + previousUnpaidCarryover;
+    const remainingUnpaid = totalGrandSalary - totalPaid;
+
+    let paymentStatus: 'paid' | 'partial' | 'unpaid' | 'kasbon_exceeded' = 'unpaid';
+    if (remainingUnpaid < 0) paymentStatus = 'kasbon_exceeded';
+    else if (remainingUnpaid === 0 && (totalGrandSalary > 0 || totalPaid > 0)) paymentStatus = 'paid';
+    else if (totalPaid > 0) paymentStatus = 'partial';
+
+    results.push({
+      traineeName: displayName,
+      isUntagged,
+      trainerNames: slice.trainerNames,
+      attendanceCount: slice.matchedRecords.length,
+      totalHours: slice.totalHours,
+      totalDays: slice.totalDays,
+      totalBaseSalary: slice.baseSalary,
+      totalIncentive: 0,
+      currentPeriodSalary,
+      previousUnpaidCarryover,
+      carryoverBreakdown,
+      totalGrandSalary,
+      totalPaid,
+      totalGajiPaid,
+      totalKasbon,
+      hasKasbon: totalKasbon > 0,
+      remainingUnpaid,
+      paymentStatus,
+      payments: periodPayments,
+      attendanceRecords: slice.matchedRecords,
+    });
+  });
+
+  return results.sort((a, b) => {
+    if (Boolean(a.isUntagged) !== Boolean(b.isUntagged)) return a.isUntagged ? 1 : -1;
+    return a.traineeName.localeCompare(b.traineeName);
+  });
+}
+
 export function calculateSingleEmployeeSalary(
   storeId: string,
   emp: Employee,
@@ -527,6 +805,14 @@ export function calculateSingleEmployeeSalary(
     filterByPeriod
   );
 
+  const traineeBreakdowns = buildTraineeBreakdowns(
+    storeId,
+    emp,
+    allAttendance,
+    filterByPeriod,
+    options?.targetMonth
+  );
+
   return {
     employee: emp,
     totalBaseSalary: periodResult.totalBaseSalary,
@@ -540,6 +826,7 @@ export function calculateSingleEmployeeSalary(
     attendanceCount: periodResult.empAttendance.length,
     attendanceRecords: periodResult.empAttendance,
     incentiveBreakdowns: periodResult.incentiveBreakdowns,
+    traineeBreakdowns,
     totalPaid: paymentSummary.totalPaid,
     totalGajiPaid: paymentSummary.totalGajiPaid,
     totalKasbon: paymentSummary.totalKasbon,

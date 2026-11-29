@@ -15,6 +15,7 @@ import {
   ArrowRight, 
   ChevronRight, 
   UserPlus, 
+  Plus,
   Search, 
   ShieldCheck, 
   Sparkles,
@@ -87,7 +88,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
   const [selectedRoles, setSelectedRoles] = useState<UserRole[]>(['host']);
   const [salaryType, setSalaryType] = useState<SalaryType>('hourly');
   const [salaryRate, setSalaryRate] = useState<number>(30000);
-  const [trainingTraineeName, setTrainingTraineeName] = useState('');
+  const [trainingTraineeNames, setTrainingTraineeNames] = useState<string[]>(['']);
   const [trainingTrainerName, setTrainingTrainerName] = useState('');
 
   // Modal Buatkan Password Baru untuk Pegawai (saat pegawai minta password baru)
@@ -262,7 +263,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       training: { type: 'none', rate: 0, description: 'Insentif / honor pendampingan training' },
       owner: { type: 'none', rate: 0, description: 'Tanpa insentif tambahan' },
     });
-    setTrainingTraineeName('');
+    setTrainingTraineeNames(['']);
     setTrainingTrainerName('');
     setMultiRoleActive(false);
     setMultiRoleThreshold(100);
@@ -291,7 +292,13 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
     setSelectedRoles(emp.roles);
     setSalaryType(emp.salaryType);
     setSalaryRate(emp.salaryRate);
-    setTrainingTraineeName(emp.trainingTraineeName || '');
+    const savedNames =
+      emp.trainingTraineeNames && emp.trainingTraineeNames.length > 0
+        ? emp.trainingTraineeNames
+        : emp.trainingTraineeName
+          ? emp.trainingTraineeName.split(',').map(s => s.trim()).filter(Boolean)
+          : [''];
+    setTrainingTraineeNames(savedNames.length > 0 ? savedNames : ['']);
     setTrainingTrainerName(emp.trainingTrainerName || '');
     if (emp.incentiveConfigs) {
       setIncentiveMap(prev => ({
@@ -409,6 +416,10 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       }
     }
 
+    const cleanTraineeList: string[] = Array.from(
+      new Set<string>(trainingTraineeNames.map(s => s.trim()).filter(Boolean))
+    );
+
     const empData: Employee = {
       id: editingId || 'emp-' + Date.now(),
       storeId: currentUser.storeId,
@@ -419,8 +430,11 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       salaryType,
       salaryRate,
       isActive: true,
-      ...(selectedRoles.includes('training') && trainingTraineeName.trim()
-        ? { trainingTraineeName: trainingTraineeName.trim() }
+      ...(selectedRoles.includes('training') && cleanTraineeList.length > 0
+        ? {
+            trainingTraineeName: cleanTraineeList.join(', '),
+            trainingTraineeNames: cleanTraineeList,
+          }
         : {}),
       ...(selectedRoles.includes('training') && trainingTrainerName.trim()
         ? { trainingTrainerName: trainingTrainerName.trim() }
@@ -610,9 +624,13 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                           </span>
                         )}
 
-                        {emp.roles.includes('training') && (emp.trainingTraineeName || emp.trainingTrainerName) && (
+                        {emp.roles.includes('training') && (emp.trainingTraineeNames?.length || emp.trainingTraineeName || emp.trainingTrainerName) && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30">
-                            🎓 {emp.trainingTraineeName ? `Calon: ${emp.trainingTraineeName}` : 'Training'}
+                            🎓 {emp.trainingTraineeNames?.length
+                              ? `Calon: ${emp.trainingTraineeNames.join(', ')}`
+                              : emp.trainingTraineeName
+                                ? `Calon: ${emp.trainingTraineeName}`
+                                : 'Training'}
                             {emp.trainingTrainerName ? ` • a.n. ${emp.trainingTrainerName}` : ''}
                           </span>
                         )}
@@ -865,18 +883,48 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                         Akan otomatis terisi saat mencatat presensi role Training dan muncul di rincian. Bisa diubah per shift saat presensi.
                       </p>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                      <div className="space-y-2">
+                        <label className="block text-[11px] font-bold text-zinc-300">
                           Nama Calon Pegawai yang Ditraining
                         </label>
-                        <input
-                          type="text"
-                          value={trainingTraineeName}
-                          onChange={e => setTrainingTraineeName(e.target.value)}
-                          placeholder="Contoh: Rina (Calon Host)"
-                          className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white focus:border-orange-400"
-                        />
+                        <div className="space-y-2">
+                          {trainingTraineeNames.map((tName, idx) => (
+                            <div key={idx} className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={tName}
+                                onChange={e =>
+                                  setTrainingTraineeNames(prev =>
+                                    prev.map((v, i) => (i === idx ? e.target.value : v))
+                                  )
+                                }
+                                placeholder={`Nama calon pegawai ke-${idx + 1} (misal: Rina)`}
+                                className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white focus:border-orange-400"
+                              />
+                              {trainingTraineeNames.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTrainingTraineeNames(prev => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 cursor-pointer shrink-0"
+                                  title="Hapus baris calon pegawai"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTrainingTraineeNames(prev => [...prev, ''])}
+                          className="w-full py-2 px-3 rounded-xl border border-dashed border-orange-400/60 bg-orange-500/10 hover:bg-orange-500/20 text-orange-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Tambah Nama Calon Pegawai</span>
+                        </button>
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-zinc-300 mb-1">

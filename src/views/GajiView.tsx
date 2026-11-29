@@ -58,11 +58,13 @@ export const GajiView: React.FC<GajiViewProps> = ({
   const [period, setPeriod] = useState<PeriodFilter>('monthly');
   const [selectedDate, setSelectedDate] = useState<string>(getTodayString());
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
+  const [selectedTraineeName, setSelectedTraineeName] = useState<string | null>(null);
   const [selectedEmpForDetail, setSelectedEmpForDetail] = useState<Employee | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
   // Quick Pay Modal State (for Owner)
-  const [quickPayEmp, setQuickPayEmp] = useState<{ emp: Employee; unpaidAmount: number } | null>(null);
+  const [quickPayEmp, setQuickPayEmp] = useState<{ emp: Employee; unpaidAmount: number; traineeName?: string } | null>(null);
+  const [payTraineeName, setPayTraineeName] = useState<string>('');
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payDate, setPayDate] = useState(getTodayString());
   const [payType, setPayType] = useState<'gaji_insentif' | 'kasbon'>('gaji_insentif');
@@ -132,6 +134,7 @@ export const GajiView: React.FC<GajiViewProps> = ({
     if (selectedEmployeeId) {
       registerSubViewBackHandler(() => {
         setSelectedEmployeeId(null);
+        setSelectedTraineeName(null);
         return true;
       });
     } else {
@@ -190,15 +193,23 @@ export const GajiView: React.FC<GajiViewProps> = ({
   }, [employees, allAttendance, allSales, allInventory, cashflows, period, selectedDate, currentUser.storeId]);
 
   // Handle Quick Pay for Owner
-  const handleOpenQuickPay = (emp: Employee, unpaid: number, initialType: 'gaji_insentif' | 'kasbon' = 'gaji_insentif') => {
-    setQuickPayEmp({ emp, unpaidAmount: unpaid });
+  const handleOpenQuickPay = (
+    emp: Employee,
+    unpaid: number,
+    initialType: 'gaji_insentif' | 'kasbon' = 'gaji_insentif',
+    traineeName?: string
+  ) => {
+    const cleanTrainee = traineeName?.trim() || '';
+    const targetLabel = cleanTrainee ? `${cleanTrainee} (${emp.name})` : emp.name;
+    setQuickPayEmp({ emp, unpaidAmount: unpaid, traineeName: cleanTrainee || undefined });
+    setPayTraineeName(cleanTrainee);
     setPayType(initialType);
     if (initialType === 'gaji_insentif') {
       setPayAmount(unpaid > 0 ? unpaid : 0);
-      setPayDescription(`Pembayaran Gaji & Insentif - ${emp.name}`);
+      setPayDescription(`Pembayaran Gaji & Insentif - ${targetLabel}`);
     } else {
       setPayAmount(0);
-      setPayDescription(`Kasbon - ${emp.name}`);
+      setPayDescription(`Kasbon - ${targetLabel}`);
     }
     setPayDate(getTodayString());
     setPayProofImage('');
@@ -207,13 +218,16 @@ export const GajiView: React.FC<GajiViewProps> = ({
   const handlePayTypeChange = (newType: 'gaji_insentif' | 'kasbon') => {
     setPayType(newType);
     if (!quickPayEmp) return;
+    const targetLabel = payTraineeName
+      ? `${payTraineeName} (${quickPayEmp.emp.name})`
+      : quickPayEmp.emp.name;
     if (newType === 'gaji_insentif') {
       if (payAmount === 0 && quickPayEmp.unpaidAmount > 0) {
         setPayAmount(quickPayEmp.unpaidAmount);
       }
-      setPayDescription(`Pembayaran Gaji & Insentif - ${quickPayEmp.emp.name}`);
+      setPayDescription(`Pembayaran Gaji & Insentif - ${targetLabel}`);
     } else {
-      setPayDescription(`Kasbon - ${quickPayEmp.emp.name}`);
+      setPayDescription(`Kasbon - ${targetLabel}`);
     }
   };
 
@@ -242,9 +256,13 @@ export const GajiView: React.FC<GajiViewProps> = ({
       return;
     }
 
-    const defaultDesc = payType === 'kasbon' 
-      ? `Kasbon - ${quickPayEmp.emp.name}` 
-      : `Pembayaran Gaji & Insentif - ${quickPayEmp.emp.name}`;
+    const cleanTrainee = payTraineeName.trim();
+    const targetLabel = cleanTrainee
+      ? `${cleanTrainee} (${quickPayEmp.emp.name})`
+      : quickPayEmp.emp.name;
+    const defaultDesc = payType === 'kasbon'
+      ? `Kasbon - ${targetLabel}`
+      : `Pembayaran Gaji & Insentif - ${targetLabel}`;
 
     const newCashflow: CashflowRecord = {
       id: 'cf-' + Date.now(),
@@ -257,6 +275,7 @@ export const GajiView: React.FC<GajiViewProps> = ({
       description: payDescription || defaultDesc,
       employeeId: quickPayEmp.emp.id,
       employeeName: quickPayEmp.emp.name,
+      ...(cleanTrainee ? { trainingTraineeName: cleanTrainee } : {}),
       periodMonth: payDate.slice(0, 7),
       proofImageUrl: payProofImage || undefined,
       createdAt: new Date().toISOString(),
@@ -265,36 +284,39 @@ export const GajiView: React.FC<GajiViewProps> = ({
     setConfirmModal({
       isOpen: true,
       title: payType === 'kasbon' ? 'Konfirmasi Catat Kasbon' : 'Konfirmasi Bayar Gaji',
-      message: `Apakah Anda yakin ingin memproses ${payType === 'kasbon' ? 'kasbon' : 'pembayaran gaji'} sebesar ${formatRupiah(payAmount)} untuk ${quickPayEmp.emp.name}?`,
+      message: `Apakah Anda yakin ingin memproses ${payType === 'kasbon' ? 'kasbon' : 'pembayaran gaji'} sebesar ${formatRupiah(payAmount)} untuk ${targetLabel}?`,
       type: 'save',
       confirmText: payType === 'kasbon' ? 'Ya, Catat Kasbon' : 'Ya, Bayar Gaji',
       onConfirm: () => {
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        
+
         if (payType === 'kasbon') {
-          // Point 2: ketika ada kasbon uang masuk ke tagihan (+) & keluar di riwayat kas
           StorageService.createKasbonRecord({
             storeId: currentUser.storeId,
             date: payDate,
             amount: payAmount,
             employeeId: quickPayEmp.emp.id,
             employeeName: quickPayEmp.emp.name,
+            trainingTraineeName: cleanTrainee || undefined,
             notes: payDescription,
             proofImageUrl: payProofImage || undefined,
           });
         } else {
-          // Gaji & Insentif
           const empSalaryInfo = calculatedSalaryData.find(d => d.emp.id === quickPayEmp.emp.id);
-          const kasbonAmount = empSalaryInfo?.totalKasbon || 0;
+          const traineeInfo = cleanTrainee
+            ? empSalaryInfo?.traineeBreakdowns.find(t => t.traineeName === cleanTrainee)
+            : undefined;
+          const kasbonAmount = traineeInfo ? traineeInfo.totalKasbon : (empSalaryInfo?.totalKasbon || 0);
+          const grandTotal = traineeInfo ? traineeInfo.totalGrandSalary : (empSalaryInfo?.totalGrandSalary || (payAmount + kasbonAmount));
 
           if (kasbonAmount > 0) {
-            // Point 6: ketika gajian masuk (+) kasbon ke pengeluaran masuk (-) total gajian dan masukan (-) kasbon
             StorageService.processSalaryPaymentWithKasbon({
               storeId: currentUser.storeId,
               date: payDate,
               employeeId: quickPayEmp.emp.id,
               employeeName: quickPayEmp.emp.name,
-              totalGajian: empSalaryInfo?.totalGrandSalary || (payAmount + kasbonAmount),
+              trainingTraineeName: cleanTrainee || undefined,
+              totalGajian: grandTotal,
               kasbonDeduction: kasbonAmount,
               notes: payDescription,
               proofImageUrl: payProofImage || undefined,
@@ -305,10 +327,11 @@ export const GajiView: React.FC<GajiViewProps> = ({
         }
 
         const successMsg = payType === 'kasbon'
-          ? `Kasbon sebesar ${formatRupiah(payAmount)} untuk ${quickPayEmp.emp.name} berhasil dicatat & masuk ke Buku Tagihan!`
-          : `Pembayaran gaji sebesar ${formatRupiah(payAmount)} untuk ${quickPayEmp.emp.name} berhasil diproses!`;
+          ? `Kasbon sebesar ${formatRupiah(payAmount)} untuk ${targetLabel} berhasil dicatat & masuk ke Buku Tagihan!`
+          : `Pembayaran gaji sebesar ${formatRupiah(payAmount)} untuk ${targetLabel} berhasil diproses!`;
         onNotify?.(successMsg, 'success');
         setQuickPayEmp(null);
+        setPayTraineeName('');
         loadData();
       },
     });
@@ -357,12 +380,106 @@ export const GajiView: React.FC<GajiViewProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-              {calculatedSalaryData.map(item => {
+              {calculatedSalaryData.flatMap(item => {
                 const unlocked = isEmployeeUnlocked(item.emp);
+                const namedTrainees = item.traineeBreakdowns.filter(t => !t.isUntagged);
+
+                if (namedTrainees.length > 0) {
+                  const traineeCards = namedTrainees.map(t => {
+                    if (!unlocked) {
+                      return (
+                        <div
+                          key={`${item.emp.id}__${t.traineeName}`}
+                          onClick={() => {
+                            SoundFx.playChatNotificationSound(false);
+                            onNotify?.(`Terkunci: Bukan akun Anda.`, 'info');
+                          }}
+                          className="spatial-card relative overflow-hidden p-3.5 sm:p-4 rounded-2xl bg-[#10121a] border border-white/5 opacity-55 cursor-not-allowed select-none flex items-center justify-between group shadow-sm"
+                        >
+                          <NeonCorners variant="side-left" color="magenta" size="sm" />
+                          <div className="flex items-center gap-2.5 min-w-0 relative z-10">
+                            <div className="w-8 h-8 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-zinc-500 shrink-0">
+                              <Lock className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <span className="font-bold text-zinc-400 text-xs sm:text-sm truncate block">
+                                {t.traineeName}
+                              </span>
+                              <span className="text-[10px] text-zinc-500 truncate block">
+                                Training • {item.emp.name}
+                              </span>
+                            </div>
+                          </div>
+                          <Lock className="w-3.5 h-3.5 text-zinc-600 shrink-0 ml-1.5 relative z-10" />
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={`${item.emp.id}__${t.traineeName}`}
+                        onClick={() => {
+                          SoundFx.playRobotButtonClick();
+                          setSelectedEmployeeId(item.emp.id);
+                          setSelectedTraineeName(t.traineeName);
+                        }}
+                        className="spatial-card relative overflow-hidden p-3.5 sm:p-4 rounded-2xl bg-[#161823] border border-orange-500/25 hover:border-orange-400 hover:shadow-[0_0_20px_rgba(251,146,60,0.22)] cursor-pointer active:scale-97 transition-all flex items-center justify-between group shadow-md"
+                      >
+                        <NeonCorners variant="side-left" color="cyan" size="sm" />
+                        <div className="flex items-center gap-2.5 min-w-0 relative z-10">
+                          <div className="w-8 h-8 rounded-xl bg-orange-500/10 border border-orange-400/40 flex items-center justify-center text-orange-300 font-black text-xs shrink-0 group-hover:scale-105 transition-all shadow-xs">
+                            {t.traineeName.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <span className="font-bold text-white text-xs sm:text-sm truncate block group-hover:text-orange-300 transition-colors">
+                              {t.traineeName}
+                            </span>
+                            <span className="text-[10px] text-orange-300/80 font-semibold truncate block">
+                              {formatRupiah(t.totalGrandSalary)} · {item.emp.name}
+                            </span>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-orange-300 group-hover:translate-x-0.5 transition-all shrink-0 ml-1.5 relative z-10" />
+                      </div>
+                    );
+                  });
+
+                  if (unlocked && (namedTrainees.length > 1 || item.traineeBreakdowns.some(t => t.isUntagged))) {
+                    traineeCards.push(
+                      <div
+                        key={`${item.emp.id}__rekap`}
+                        onClick={() => {
+                          SoundFx.playRobotButtonClick();
+                          setSelectedEmployeeId(item.emp.id);
+                          setSelectedTraineeName(null);
+                        }}
+                        className="spatial-card relative overflow-hidden p-3.5 sm:p-4 rounded-2xl bg-[#161823] border border-white/10 hover:border-[#25F4EE]/60 cursor-pointer active:scale-97 transition-all flex items-center justify-between group shadow-md"
+                      >
+                        <NeonCorners variant="side-left" color="cyan" size="sm" />
+                        <div className="flex items-center gap-2.5 min-w-0 relative z-10">
+                          <div className="w-8 h-8 rounded-xl bg-[#0b0c10] border border-[#25F4EE]/30 flex items-center justify-center text-[#25F4EE] font-black text-xs shrink-0">
+                            <Users className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="font-bold text-white text-xs sm:text-sm truncate block group-hover:text-[#25F4EE] transition-colors">
+                              Rekap: {item.emp.name}
+                            </span>
+                            <span className="text-[10px] text-[#25F4EE]/80 font-semibold truncate block">
+                              Total {namedTrainees.length} Calon · {formatRupiah(item.totalGrandSalary)}
+                            </span>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-[#25F4EE] group-hover:translate-x-0.5 transition-all shrink-0 ml-1.5 relative z-10" />
+                      </div>
+                    );
+                  }
+
+                  return traineeCards;
+                }
 
                 // KONDISI TERKUNCI (Bukan namanya dan bukan owner)
                 if (!unlocked) {
-                  return (
+                  return [
                     <div
                       key={item.emp.id}
                       id={`card-emp-locked-${item.emp.id}`}
@@ -383,17 +500,18 @@ export const GajiView: React.FC<GajiViewProps> = ({
                       </div>
                       <Lock className="w-3.5 h-3.5 text-zinc-600 shrink-0 ml-1.5 relative z-10" />
                     </div>
-                  );
+                  ];
                 }
 
                 // KONDISI TERBUKA (Milik user sendiri atau user adalah Owner)
-                return (
+                return [
                   <div
                     key={item.emp.id}
                     id={`card-emp-unlocked-${item.emp.id}`}
                     onClick={() => {
                       SoundFx.playRobotButtonClick();
                       setSelectedEmployeeId(item.emp.id);
+                      setSelectedTraineeName(null);
                     }}
                     className="spatial-card relative overflow-hidden p-3.5 sm:p-4 rounded-2xl bg-[#161823] border border-white/10 hover:border-[#25F4EE]/60 hover:shadow-[0_0_20px_rgba(37,244,238,0.22)] cursor-pointer active:scale-97 transition-all flex items-center justify-between group shadow-md"
                   >
@@ -408,7 +526,7 @@ export const GajiView: React.FC<GajiViewProps> = ({
                     </div>
                     <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-[#25F4EE] group-hover:translate-x-0.5 transition-all shrink-0 ml-1.5 relative z-10" />
                   </div>
-                );
+                ];
               })}
             </div>
           )}
@@ -423,7 +541,10 @@ export const GajiView: React.FC<GajiViewProps> = ({
                 <NeonCorners variant="side-left" color="cyan" size="sm" />
                 <p className="text-zinc-400 text-xs">Pegawai tidak ditemukan.</p>
                 <button
-                  onClick={() => setSelectedEmployeeId(null)}
+                  onClick={() => {
+                    setSelectedEmployeeId(null);
+                    setSelectedTraineeName(null);
+                  }}
                   className="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold"
                 >
                   Kembali ke Daftar Pegawai
@@ -432,11 +553,66 @@ export const GajiView: React.FC<GajiViewProps> = ({
             );
           }
 
+          const hasTrainees = selectedItem.traineeBreakdowns.some(t => !t.isUntagged);
+          const activeTrainee = selectedTraineeName
+            ? selectedItem.traineeBreakdowns.find(t => t.traineeName === selectedTraineeName) || null
+            : null;
+          const viewData = activeTrainee || selectedItem;
+
           return (
             <div className="space-y-3.5 sm:space-y-4 max-w-2xl mx-auto">
-              {/* Kartu Rincian Gaji Pegawai Terpilih (Sesuai Gambar User) */}
+              {/* Bar Pilih Calon Pegawai jika Training punya banyak calon */}
+              {hasTrainees && (
+                <div className="p-3.5 rounded-2xl bg-[#161823] border border-orange-500/30 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-orange-300">
+                      🎓 Pilih Tampilan Gaji Sesuai Nama Calon Pegawai
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedEmployeeId(null);
+                        setSelectedTraineeName(null);
+                      }}
+                      className="text-[11px] font-bold text-zinc-400 hover:text-white flex items-center gap-1 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3 h-3" />
+                      <span>Daftar</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTraineeName(null)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+                        !activeTrainee
+                          ? 'bg-orange-500 text-black'
+                          : 'bg-[#0b0c10] text-zinc-300 border border-white/10 hover:border-orange-400/50'
+                      }`}
+                    >
+                      Semua Akun ({formatRupiah(selectedItem.totalGrandSalary)})
+                    </button>
+                    {selectedItem.traineeBreakdowns.map(t => (
+                      <button
+                        key={t.traineeName}
+                        type="button"
+                        onClick={() => setSelectedTraineeName(t.traineeName)}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+                          activeTrainee?.traineeName === t.traineeName
+                            ? 'bg-orange-500 text-black'
+                            : 'bg-[#0b0c10] text-orange-300 border border-orange-500/30 hover:border-orange-400'
+                        }`}
+                      >
+                        {t.traineeName} · {formatRupiah(t.totalGrandSalary)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Kartu Rincian Gaji Pegawai / Calon Terpilih */}
               <div
-                key={selectedItem.emp.id}
+                key={`${selectedItem.emp.id}-${activeTrainee?.traineeName || 'all'}`}
                 className="spatial-card relative overflow-hidden bg-[#161823] rounded-3xl border border-white/15 shadow-2xl p-6 flex flex-col justify-between space-y-4 hover:border-white/20 transition"
               >
                 <NeonCorners variant="side-left" color="cyan" size="md" />
@@ -445,33 +621,42 @@ export const GajiView: React.FC<GajiViewProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="font-black text-white text-base sm:text-lg">
-                        {selectedItem.emp.name}
+                        {activeTrainee ? activeTrainee.traineeName : selectedItem.emp.name}
                       </h3>
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {selectedItem.emp.roles.map(r => (
-                          <span
-                            key={r}
-                            className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#0b0c10] text-[#25F4EE] border border-[#25F4EE]/30"
-                          >
-                            {roleLabels[r]}
-                          </span>
-                        ))}
-                      </div>
+                      {activeTrainee ? (
+                        <div className="text-[11px] text-orange-300 font-semibold mt-0.5">
+                          Calon Pegawai Training • Akun: {selectedItem.emp.name}
+                          {activeTrainee.trainerNames.length > 0
+                            ? ` • a.n. ${activeTrainee.trainerNames.join(', ')}`
+                            : ''}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {selectedItem.emp.roles.map(r => (
+                            <span
+                              key={r}
+                              className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#0b0c10] text-[#25F4EE] border border-[#25F4EE]/30"
+                            >
+                              {roleLabels[r]}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Status Pembayaran Badge */}
                     <div className="text-right">
-                      {selectedItem.paymentStatus === 'kasbon_exceeded' ? (
+                      {viewData.paymentStatus === 'kasbon_exceeded' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-rose-500/20 text-rose-400 border border-rose-500/40 animate-pulse">
                           <AlertCircle className="w-3 h-3 text-rose-400" />
-                          <span>Kasbon Minus ({formatRupiah(selectedItem.remainingUnpaid)})</span>
+                          <span>Kasbon Minus ({formatRupiah(viewData.remainingUnpaid)})</span>
                         </span>
-                      ) : selectedItem.paymentStatus === 'paid' ? (
+                      ) : viewData.paymentStatus === 'paid' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                           <CheckCircle2 className="w-3 h-3" />
                           <span>Lunas</span>
                         </span>
-                      ) : selectedItem.paymentStatus === 'partial' ? (
+                      ) : viewData.paymentStatus === 'partial' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-500/15 text-amber-400 border border-amber-500/30">
                           <Clock3 className="w-3 h-3" />
                           <span>Sebagian</span>
@@ -485,14 +670,50 @@ export const GajiView: React.FC<GajiViewProps> = ({
                     </div>
                   </div>
 
+                  {/* Breakdown per Calon Pegawai saat melihat Rekap Semua Akun */}
+                  {!activeTrainee && hasTrainees && (
+                    <div className="mt-4 p-3 rounded-2xl bg-[#0b0c10] border border-orange-500/25 space-y-2">
+                      <div className="text-[11px] font-bold text-orange-300">
+                        🎓 Gaji Masing-Masing Calon Pegawai:
+                      </div>
+                      <div className="space-y-1.5">
+                        {selectedItem.traineeBreakdowns.map(t => (
+                          <button
+                            key={t.traineeName}
+                            type="button"
+                            onClick={() => setSelectedTraineeName(t.traineeName)}
+                            className="w-full p-2.5 rounded-xl bg-[#161823] hover:bg-white/5 border border-white/10 hover:border-orange-400/50 flex items-center justify-between gap-2 text-left transition cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white truncate">{t.traineeName}</div>
+                              <div className="text-[10px] text-zinc-400">
+                                {t.attendanceCount} shift ·{' '}
+                                {selectedItem.emp.salaryType === 'hourly' ? `${t.totalHours} jam` : `${t.totalDays} hari`}
+                                {t.trainerNames.length > 0 ? ` · a.n. ${t.trainerNames.join(', ')}` : ''}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="text-xs font-black text-[#25F4EE]">
+                                {formatRupiah(t.totalGrandSalary)}
+                              </div>
+                              <div className={`text-[10px] font-semibold ${t.remainingUnpaid > 0 ? 'text-amber-300' : 'text-emerald-400'}`}>
+                                {t.remainingUnpaid > 0 ? `Sisa ${formatRupiah(t.remainingUnpaid)}` : 'Lunas'}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Gaji Breakdown Cards */}
                   <div className="mt-4 space-y-2 text-xs">
                     <div className="p-3 rounded-2xl bg-[#0b0c10] border border-white/5 flex items-center justify-between">
                       <span className="text-zinc-400">
-                        Gaji Pokok ({selectedItem.emp.salaryType === 'hourly' ? `${selectedItem.totalHours} jam` : `${selectedItem.totalDays} hari`}):
+                        Gaji Pokok ({selectedItem.emp.salaryType === 'hourly' ? `${viewData.totalHours} jam` : `${viewData.totalDays} hari`}):
                       </span>
                       <strong className="text-white font-bold">
-                        {formatRupiah(selectedItem.totalBaseSalary)}
+                        {formatRupiah(viewData.totalBaseSalary)}
                       </strong>
                     </div>
 
@@ -501,23 +722,23 @@ export const GajiView: React.FC<GajiViewProps> = ({
                         Total Insentif:
                       </span>
                       <strong className="text-emerald-400 font-bold">
-                        {formatRupiah(selectedItem.totalIncentive)}
+                        {formatRupiah(viewData.totalIncentive)}
                       </strong>
                     </div>
 
-                    {selectedItem.previousUnpaidCarryover > 0 && (
+                    {viewData.previousUnpaidCarryover > 0 && (
                       <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-1">
                         <div className="flex items-center justify-between">
                           <span className="text-amber-300 font-bold">
                             Sisa Gaji Bulan Lalu (Belum Terbayar):
                           </span>
                           <strong className="text-amber-300 font-black">
-                            + {formatRupiah(selectedItem.previousUnpaidCarryover)}
+                            + {formatRupiah(viewData.previousUnpaidCarryover)}
                           </strong>
                         </div>
-                        {selectedItem.carryoverBreakdown.length > 0 && (
+                        {viewData.carryoverBreakdown.length > 0 && (
                           <div className="text-[10.5px] text-amber-200/80 flex flex-wrap gap-x-3 gap-y-0.5 pt-0.5">
-                            {selectedItem.carryoverBreakdown.map((c) => (
+                            {viewData.carryoverBreakdown.map((c) => (
                               <span key={c.month}>
                                 • {formatShortMonth(c.month)}: sisa {formatRupiah(c.unpaidEnd)}
                               </span>
@@ -531,59 +752,59 @@ export const GajiView: React.FC<GajiViewProps> = ({
                     <div className="p-3 rounded-2xl bg-[#0b0c10] border border-white/10 space-y-1.5">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-zinc-400">
-                          {selectedItem.previousUnpaidCarryover > 0
+                          {viewData.previousUnpaidCarryover > 0
                             ? 'Total Hak Gaji (Bulan Ini + Sisa Lalu):'
                             : 'Total Hak Gaji:'}
                         </span>
-                        <strong className="text-white">{formatRupiah(selectedItem.totalGrandSalary)}</strong>
+                        <strong className="text-white">{formatRupiah(viewData.totalGrandSalary)}</strong>
                       </div>
 
-                      {selectedItem.totalGajiPaid > 0 && (
+                      {viewData.totalGajiPaid > 0 && (
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="text-emerald-400 font-medium">Terbayar (Gaji):</span>
-                          <strong className="text-emerald-400 font-bold">{formatRupiah(selectedItem.totalGajiPaid)}</strong>
+                          <strong className="text-emerald-400 font-bold">{formatRupiah(viewData.totalGajiPaid)}</strong>
                         </div>
                       )}
 
-                      {selectedItem.hasKasbon && (
+                      {viewData.hasKasbon && (
                         <div className="flex items-center justify-between text-[11px] text-amber-400">
                           <span className="font-medium flex items-center gap-1">
                             <span>💳 Kasbon Pegawai:</span>
                           </span>
-                          <strong className="font-bold">{formatRupiah(selectedItem.totalKasbon)}</strong>
+                          <strong className="font-bold">{formatRupiah(viewData.totalKasbon)}</strong>
                         </div>
                       )}
 
                       <div className="flex items-center justify-between text-[11px] pt-1 border-t border-white/5">
-                        <span className={selectedItem.remainingUnpaid < 0 ? 'text-rose-400 font-bold' : selectedItem.remainingUnpaid > 0 ? 'text-[#FE2C55] font-bold' : 'text-zinc-400'}>
-                          {selectedItem.remainingUnpaid < 0 ? 'Sisa Gaji (Kasbon Melebihi):' : 'Sisa Belum Terbayar:'}
+                        <span className={viewData.remainingUnpaid < 0 ? 'text-rose-400 font-bold' : viewData.remainingUnpaid > 0 ? 'text-[#FE2C55] font-bold' : 'text-zinc-400'}>
+                          {viewData.remainingUnpaid < 0 ? 'Sisa Gaji (Kasbon Melebihi):' : 'Sisa Belum Terbayar:'}
                         </span>
-                        <strong className={selectedItem.remainingUnpaid < 0 ? 'text-rose-400 font-black' : selectedItem.remainingUnpaid > 0 ? 'text-[#FE2C55] font-black' : 'text-emerald-400 font-bold'}>
-                          {formatRupiah(selectedItem.remainingUnpaid)} {selectedItem.remainingUnpaid < 0 ? '(Minus)' : ''}
+                        <strong className={viewData.remainingUnpaid < 0 ? 'text-rose-400 font-black' : viewData.remainingUnpaid > 0 ? 'text-[#FE2C55] font-black' : 'text-emerald-400 font-bold'}>
+                          {formatRupiah(viewData.remainingUnpaid)} {viewData.remainingUnpaid < 0 ? '(Minus)' : ''}
                         </strong>
                       </div>
                     </div>
 
                     {/* Keterangan Kasbon di bawah ringkasan jika memang ada kasbon */}
-                    {selectedItem.hasKasbon && (
+                    {viewData.hasKasbon && (
                       <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 space-y-0.5">
                         <div className="flex items-center gap-1 font-bold text-amber-400">
                           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Keterangan Kasbon: {formatRupiah(selectedItem.totalKasbon)}</span>
+                          <span>Keterangan Kasbon: {formatRupiah(viewData.totalKasbon)}</span>
                         </div>
                         <p className="text-[10.5px] text-zinc-300 leading-snug">
-                          {selectedItem.remainingUnpaid < 0
-                            ? `Kasbon melebihi sisa gaji belum dibayar (${formatRupiah(selectedItem.remainingUnpaid)}). Total gaji bersih menjadi minus.`
-                            : `Total gaji bersih setelah dikurangi kasbon: ${formatRupiah(selectedItem.remainingUnpaid)}.`}
+                          {viewData.remainingUnpaid < 0
+                            ? `Kasbon melebihi sisa gaji belum dibayar (${formatRupiah(viewData.remainingUnpaid)}). Total gaji bersih menjadi minus.`
+                            : `Total gaji bersih setelah dikurangi kasbon: ${formatRupiah(viewData.remainingUnpaid)}.`}
                         </p>
                       </div>
                     )}
 
                     {/* Bukti foto transfer terlampir */}
-                    {selectedItem.payments.some(p => p.proofImageUrl) && (
+                    {viewData.payments.some(p => p.proofImageUrl) && (
                       <div className="flex items-center gap-1.5 text-[10px] text-[#25F4EE] font-bold">
                         <ImageIcon className="w-3.5 h-3.5" />
-                        <span>{selectedItem.payments.filter(p => p.proofImageUrl).length} Bukti Foto Transfer Terlampir</span>
+                        <span>{viewData.payments.filter(p => p.proofImageUrl).length} Bukti Foto Transfer Terlampir</span>
                       </div>
                     )}
                   </div>
@@ -593,10 +814,10 @@ export const GajiView: React.FC<GajiViewProps> = ({
                 <div className="pt-3 border-t border-white/10 space-y-2">
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs font-semibold text-zinc-400">
-                      {selectedItem.hasKasbon ? 'Total Gaji Bersih (Sisa):' : 'Total Gaji Bersih:'}
+                      {viewData.hasKasbon ? 'Total Gaji Bersih (Sisa):' : 'Total Gaji Bersih:'}
                     </span>
-                    <span className={`text-xl sm:text-2xl font-black ${selectedItem.remainingUnpaid < 0 ? 'text-rose-400' : 'text-[#25F4EE]'}`}>
-                      {formatRupiah(selectedItem.hasKasbon ? selectedItem.remainingUnpaid : selectedItem.totalGrandSalary)}
+                    <span className={`text-xl sm:text-2xl font-black ${viewData.remainingUnpaid < 0 ? 'text-rose-400' : 'text-[#25F4EE]'}`}>
+                      {formatRupiah(viewData.hasKasbon ? viewData.remainingUnpaid : viewData.totalGrandSalary)}
                     </span>
                   </div>
 
@@ -612,7 +833,14 @@ export const GajiView: React.FC<GajiViewProps> = ({
 
                     {currentUser.isOwner && (
                       <button
-                        onClick={() => handleOpenQuickPay(selectedItem.emp, selectedItem.remainingUnpaid > 0 ? selectedItem.remainingUnpaid : 0)}
+                        onClick={() =>
+                          handleOpenQuickPay(
+                            selectedItem.emp,
+                            viewData.remainingUnpaid > 0 ? viewData.remainingUnpaid : 0,
+                            'gaji_insentif',
+                            activeTrainee?.traineeName
+                          )
+                        }
                         className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[#FE2C55]/15 hover:bg-[#FE2C55]/25 text-[#FE2C55] hover:text-white font-bold text-xs border border-[#FE2C55]/30 transition cursor-pointer active:scale-95"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -629,8 +857,18 @@ export const GajiView: React.FC<GajiViewProps> = ({
 
       {/* Slip Gaji Modal Detail */}
       {selectedEmpForDetail && (() => {
-        const detailData = calculatedSalaryData.find(d => d.emp.id === selectedEmpForDetail.id);
-        if (!detailData) return null;
+        const empData = calculatedSalaryData.find(d => d.emp.id === selectedEmpForDetail.id);
+        if (!empData) return null;
+        const activeDetailTrainee = selectedTraineeName
+          ? empData.traineeBreakdowns.find(t => t.traineeName === selectedTraineeName) || null
+          : null;
+        const detailData = activeDetailTrainee
+          ? {
+              ...empData,
+              ...activeDetailTrainee,
+              incentiveBreakdowns: [],
+            }
+          : empData;
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
@@ -643,7 +881,11 @@ export const GajiView: React.FC<GajiViewProps> = ({
                   </div>
                   <div>
                     <h3 className="font-black text-white text-base">Slip Gaji &amp; Rincian Pembayaran</h3>
-                    <p className="text-xs text-zinc-400">{selectedEmpForDetail.name}</p>
+                    <p className="text-xs text-zinc-400">
+                      {activeDetailTrainee
+                        ? `${activeDetailTrainee.traineeName} (Akun: ${selectedEmpForDetail.name})`
+                        : selectedEmpForDetail.name}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -658,8 +900,20 @@ export const GajiView: React.FC<GajiViewProps> = ({
               <div className="space-y-4 text-xs">
                 <div className="grid grid-cols-2 gap-3 p-3.5 rounded-2xl bg-[#0b0c10] border border-white/5">
                   <div>
-                    <span className="text-[10px] text-zinc-400 block">Nama Pegawai:</span>
-                    <strong className="text-white text-xs">{selectedEmpForDetail.name}</strong>
+                    <span className="text-[10px] text-zinc-400 block">
+                      {activeDetailTrainee ? 'Nama Calon Pegawai:' : 'Nama Pegawai:'}
+                    </span>
+                    <strong className="text-white text-xs">
+                      {activeDetailTrainee ? activeDetailTrainee.traineeName : selectedEmpForDetail.name}
+                    </strong>
+                    {activeDetailTrainee && (
+                      <span className="block text-[10px] text-orange-300 mt-0.5">
+                        Akun: {selectedEmpForDetail.name}
+                        {activeDetailTrainee.trainerNames.length > 0
+                          ? ` • a.n. ${activeDetailTrainee.trainerNames.join(', ')}`
+                          : ''}
+                      </span>
+                    )}
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 block">Role:</span>
@@ -802,7 +1056,12 @@ export const GajiView: React.FC<GajiViewProps> = ({
                       <button
                         onClick={() => {
                           setSelectedEmpForDetail(null);
-                          handleOpenQuickPay(selectedEmpForDetail, detailData.remainingUnpaid > 0 ? detailData.remainingUnpaid : 0);
+                          handleOpenQuickPay(
+                            selectedEmpForDetail,
+                            detailData.remainingUnpaid > 0 ? detailData.remainingUnpaid : 0,
+                            'gaji_insentif',
+                            activeDetailTrainee?.traineeName
+                          );
                         }}
                         className="text-[11px] font-bold text-[#25F4EE] hover:underline flex items-center gap-1 cursor-pointer"
                       >
@@ -814,7 +1073,7 @@ export const GajiView: React.FC<GajiViewProps> = ({
 
                   {detailData.payments.length === 0 ? (
                     <div className="p-3 bg-[#0b0c10] rounded-xl border border-white/5 text-center text-zinc-500 text-[11px]">
-                      Belum ada mutasi kas pengeluaran gaji atau kasbon untuk pegawai ini di periode tersebut.
+                      Belum ada mutasi kas pengeluaran gaji atau kasbon untuk {activeDetailTrainee ? activeDetailTrainee.traineeName : 'pegawai ini'} di periode tersebut.
                     </div>
                   ) : (
                     <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -916,7 +1175,7 @@ export const GajiView: React.FC<GajiViewProps> = ({
                       </div>
                       <p className="text-[11px] text-zinc-300 leading-relaxed">
                         Tercatat penarikan kasbon sebesar <strong>{formatRupiah(detailData.totalKasbon)}</strong> di periode ini.
-                        {detailData.remainingUnpaid < 0 
+                        {detailData.remainingUnpaid < 0
                           ? ` Karena kasbon melebihi sisa hak gaji, total gaji bersih menjadi minus (${formatRupiah(detailData.remainingUnpaid)}) dan tercatat sebagai tanggungan kasbon karyawan ke kas toko.`
                           : ` Total gaji bersih yang akan diterima setelah dipotong kasbon adalah ${formatRupiah(detailData.remainingUnpaid)}.`}
                       </p>
@@ -946,9 +1205,12 @@ export const GajiView: React.FC<GajiViewProps> = ({
       })()}
 
       {/* Quick Pay Modal for Owner */}
-      {quickPayEmp && (
+      {quickPayEmp && (() => {
+        const empSalaryData = calculatedSalaryData.find(d => d.emp.id === quickPayEmp.emp.id);
+        const namedTrainees = empSalaryData?.traineeBreakdowns.filter(t => !t.isUntagged) || [];
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-          <div className="w-full max-w-lg rounded-3xl bg-[#161823] p-6 sm:p-7 shadow-2xl border border-white/20 space-y-4 text-white">
+          <div className="w-full max-w-lg rounded-3xl bg-[#161823] p-6 sm:p-7 shadow-2xl border border-white/20 space-y-4 text-white max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-xl bg-[#0b0c10] text-[#FE2C55]">
@@ -956,7 +1218,9 @@ export const GajiView: React.FC<GajiViewProps> = ({
                 </div>
                 <div>
                   <h3 className="font-black text-white text-base">Catat Pembayaran Gaji / Kasbon</h3>
-                  <p className="text-xs text-zinc-400">{quickPayEmp.emp.name}</p>
+                  <p className="text-xs text-zinc-400">
+                    {payTraineeName ? `${payTraineeName} (${quickPayEmp.emp.name})` : quickPayEmp.emp.name}
+                  </p>
                 </div>
               </div>
               <button
@@ -968,6 +1232,43 @@ export const GajiView: React.FC<GajiViewProps> = ({
             </div>
 
             <form onSubmit={handleSubmitQuickPay} className="space-y-4 text-xs">
+              {namedTrainees.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-orange-300 mb-1.5">
+                    Untuk Calon Pegawai Training
+                  </label>
+                  <select
+                    value={payTraineeName}
+                    onChange={e => {
+                      const nextName = e.target.value;
+                      setPayTraineeName(nextName);
+                      const picked = namedTrainees.find(t => t.traineeName === nextName);
+                      const nextUnpaid = picked
+                        ? Math.max(0, picked.remainingUnpaid)
+                        : Math.max(0, empSalaryData?.remainingUnpaid || 0);
+                      setQuickPayEmp(prev => (prev ? { ...prev, unpaidAmount: nextUnpaid, traineeName: nextName || undefined } : prev));
+                      if (payType === 'gaji_insentif') {
+                        setPayAmount(nextUnpaid);
+                        setPayDescription(
+                          `Pembayaran Gaji & Insentif - ${nextName ? `${nextName} (${quickPayEmp.emp.name})` : quickPayEmp.emp.name}`
+                        );
+                      } else {
+                        setPayDescription(
+                          `Kasbon - ${nextName ? `${nextName} (${quickPayEmp.emp.name})` : quickPayEmp.emp.name}`
+                        );
+                      }
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#0b0c10] border border-orange-500/40 text-white font-semibold focus:border-orange-400"
+                  >
+                    <option value="">Semua Akun ({quickPayEmp.emp.name})</option>
+                    {namedTrainees.map(t => (
+                      <option key={t.traineeName} value={t.traineeName}>
+                        {t.traineeName} (Sisa: {formatRupiah(Math.max(0, t.remainingUnpaid))})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {/* Opsi Keterangan / Jenis Pembayaran: 2 Pilihan */}
               <div>
                 <label className="block text-xs font-bold text-zinc-300 mb-2">
@@ -1146,7 +1447,8 @@ export const GajiView: React.FC<GajiViewProps> = ({
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Modal Preview Bukti Foto Penuh */}
       {previewPhotoUrl && (

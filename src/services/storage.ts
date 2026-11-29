@@ -2513,12 +2513,16 @@ export class StorageService {
     amount: number;
     employeeId: string;
     employeeName: string;
+    trainingTraineeName?: string;
     notes?: string;
     proofImageUrl?: string;
     recordToCashflow?: boolean;
   }): { tagihan: TagihanRecord; cashflow?: CashflowRecord } {
     const timestamp = Date.now();
     const id = `kb-${timestamp}`;
+    const displayLabel = params.trainingTraineeName
+      ? `${params.trainingTraineeName} (${params.employeeName})`
+      : params.employeeName;
 
     let cfRecord: CashflowRecord | undefined;
     if (params.recordToCashflow !== false) {
@@ -2530,9 +2534,10 @@ export class StorageService {
         amount: params.amount,
         category: 'gaji_pegawai',
         paymentType: 'kasbon',
-        description: `Kasbon - ${params.employeeName}${params.notes ? ` (${params.notes})` : ''}`,
+        description: `Kasbon - ${displayLabel}${params.notes ? ` (${params.notes})` : ''}`,
         employeeId: params.employeeId,
         employeeName: params.employeeName,
+        ...(params.trainingTraineeName ? { trainingTraineeName: params.trainingTraineeName } : {}),
         periodMonth: params.date.slice(0, 7),
         proofImageUrl: params.proofImageUrl,
         createdAt: new Date().toISOString(),
@@ -2545,7 +2550,7 @@ export class StorageService {
       storeId: params.storeId,
       date: params.date,
       type: 'kasbon',
-      title: `Kasbon - ${params.employeeName}`,
+      title: `Kasbon - ${displayLabel}`,
       employeeId: params.employeeId,
       employeeName: params.employeeName,
       initialAmount: params.amount,
@@ -2664,6 +2669,7 @@ export class StorageService {
     date: string;
     employeeId: string;
     employeeName: string;
+    trainingTraineeName?: string;
     totalGajian: number; // total hak gaji kotor
     kasbonDeduction: number; // kasbon yang dipotong
     periodMonth?: string;
@@ -2671,6 +2677,9 @@ export class StorageService {
     proofImageUrl?: string;
   }): { gajiOutflow: CashflowRecord; kasbonAdjustment?: CashflowRecord } {
     const timestamp = Date.now();
+    const displayLabel = params.trainingTraineeName
+      ? `${params.trainingTraineeName} (${params.employeeName})`
+      : params.employeeName;
 
     // Masuk (-) total gajian ke pengeluaran
     const gajiOutflow: CashflowRecord = {
@@ -2681,9 +2690,10 @@ export class StorageService {
       amount: params.totalGajian,
       category: 'gaji_pegawai',
       paymentType: 'gaji_insentif',
-      description: `Gaji Pegawai - ${params.employeeName}${params.notes ? ` (${params.notes})` : ''}`,
+      description: `Gaji Pegawai - ${displayLabel}${params.notes ? ` (${params.notes})` : ''}`,
       employeeId: params.employeeId,
       employeeName: params.employeeName,
+      ...(params.trainingTraineeName ? { trainingTraineeName: params.trainingTraineeName } : {}),
       periodMonth: params.periodMonth || params.date.slice(0, 7),
       proofImageUrl: params.proofImageUrl,
       createdAt: new Date().toISOString(),
@@ -2700,9 +2710,10 @@ export class StorageService {
         type: 'inflow', // (+) penyesuaian kasbon
         amount: params.kasbonDeduction,
         category: 'gaji_pegawai',
-        description: `Potongan Pelunasan Kasbon Gaji - ${params.employeeName}`,
+        description: `Potongan Pelunasan Kasbon Gaji - ${displayLabel}`,
         employeeId: params.employeeId,
         employeeName: params.employeeName,
+        ...(params.trainingTraineeName ? { trainingTraineeName: params.trainingTraineeName } : {}),
         periodMonth: params.periodMonth || params.date.slice(0, 7),
         createdAt: new Date().toISOString(),
       };
