@@ -13,6 +13,7 @@ import {
   evaluateStoreIncentivesForPeriod,
   findTrainerEmployeeForTraining,
 } from './incentiveCalculator';
+import { getInvalidAttendanceIdsForSalary } from './attendanceAudit';
 
 export interface EmployeeSalaryBreakdownItem {
   role: UserRole | 'multi_role' | 'monthly_bonus' | 'trainer';
@@ -49,6 +50,7 @@ export interface TraineeSalaryBreakdown {
   paymentStatus: 'paid' | 'partial' | 'unpaid' | 'kasbon_exceeded';
   payments: CashflowRecord[];
   attendanceRecords: AttendanceRecord[];
+  invalidAttendanceIds: string[];
 }
 
 export interface EmployeeSalarySummary {
@@ -63,6 +65,7 @@ export interface EmployeeSalarySummary {
   totalGrandSalary: number;
   attendanceCount: number;
   attendanceRecords: AttendanceRecord[];
+  invalidAttendanceIds: string[];
   incentiveBreakdowns: EmployeeSalaryBreakdownItem[];
   traineeBreakdowns: TraineeSalaryBreakdown[];
   transferredOutToTrainer?: boolean;
@@ -111,16 +114,32 @@ function evaluatePeriodEarnings(
 ) {
   const empNameLower = (emp.name || '').trim().toLowerCase();
 
+  const storeEmployees = StorageService.getEmployees(storeId);
+  const employeesPool = storeEmployees.some((e) => e.id === emp.id)
+    ? storeEmployees
+    : [emp, ...storeEmployees];
+
+  const invalidAttIdSet = getInvalidAttendanceIdsForSalary({
+    attendance: allAttendance,
+    sales: allSales,
+    employees: employeesPool,
+  });
+
   const periodAttendance = allAttendance.filter((a) => filterByPeriod(a.date));
+  const validPeriodAttendance = periodAttendance.filter((a) => !invalidAttIdSet.has(a.id));
   const empAttendance = periodAttendance.filter(
     (a) => a.employeeId === emp.id || a.employeeName?.trim().toLowerCase() === empNameLower
   );
+  const validEmpAttendance = empAttendance.filter((a) => !invalidAttIdSet.has(a.id));
+  const invalidAttendanceIds = empAttendance
+    .filter((a) => invalidAttIdSet.has(a.id))
+    .map((a) => a.id);
 
   let totalBaseSalary = 0;
   let totalHours = 0;
   let totalDays = 0;
 
-  empAttendance.forEach((att) => {
+  validEmpAttendance.forEach((att) => {
     if (att.salaryType === 'hourly') {
       const hrs = att.hoursWorked || 0;
       totalHours += hrs;
@@ -151,16 +170,11 @@ function evaluatePeriodEarnings(
       log.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower))
   );
 
-  const hasAnyEmployeeActivity = empAttendance.length > 0 || hasSalesMatch || hasSortirSteamMatch;
-
-  const storeEmployees = StorageService.getEmployees(storeId);
-  const employeesPool = storeEmployees.some((e) => e.id === emp.id)
-    ? storeEmployees
-    : [emp, ...storeEmployees];
+  const hasAnyEmployeeActivity = validEmpAttendance.length > 0 || hasSalesMatch || hasSortirSteamMatch;
 
   const incentiveMap = evaluateStoreIncentivesForPeriod(
     employeesPool,
-    periodAttendance,
+    validPeriodAttendance,
     periodSales,
     periodSteamSortir,
     { requireActivityForFixedAndStoreBonus }
@@ -273,6 +287,8 @@ function evaluatePeriodEarnings(
   ) {
     return {
       empAttendance,
+      validAttendanceCount: validEmpAttendance.length,
+      invalidAttendanceIds,
       totalBaseSalary: 0,
       totalHours: 0,
       totalDays: 0,
@@ -286,6 +302,8 @@ function evaluatePeriodEarnings(
 
   return {
     empAttendance,
+    validAttendanceCount: validEmpAttendance.length,
+    invalidAttendanceIds,
     totalBaseSalary,
     totalHours,
     totalDays,
@@ -490,6 +508,7 @@ function buildTraineeBreakdowns(
   storeId: string,
   emp: Employee,
   allAttendance: AttendanceRecord[],
+  allSales: SalesRecord[],
   filterByPeriod: (dateStr: string) => boolean,
   targetMonth?: string
 ): TraineeSalaryBreakdown[] {
@@ -497,6 +516,15 @@ function buildTraineeBreakdowns(
   const empAttendanceAll = allAttendance.filter(
     (a) => a.employeeId === emp.id || a.employeeName?.trim().toLowerCase() === empNameLower
   );
+  const storeEmployees = StorageService.getEmployees(storeId);
+  const employeesPool = storeEmployees.some((e) => e.id === emp.id)
+    ? storeEmployees
+    : [emp, ...storeEmployees];
+  const invalidAttIdSet = getInvalidAttendanceIdsForSalary({
+    attendance: allAttendance,
+    sales: allSales,
+    employees: employeesPool,
+  });
 
   const allCashflows = StorageService.getCashflow(storeId);
   const empCashflowsAll = allCashflows.filter(
@@ -548,14 +576,22 @@ function buildTraineeBreakdowns(
     let baseSalary = 0;
     let totalHours = 0;
     let totalDays = 0;
+    let validCount = 0;
     const matchedRecords: AttendanceRecord[] = [];
+    const invalidIds: string[] = [];
     const trainerSet = new Set<string>();
 
     records.forEach((att) => {
       const names = extractTraineeNamesFromAttendance(att);
+      const isInvalid = invalidAttIdSet.has(att.id);
       if (traineeKey === '__untagged__') {
         if (names.length > 0) return;
         matchedRecords.push(att);
+        if (isInvalid) {
+          invalidIds.push(att.id);
+          return;
+        }
+        validCount += 1;
         if (att.salaryType === 'hourly') {
           const hrs = att.hoursWorked || 0;
           totalHours += hrs;
@@ -574,6 +610,11 @@ function buildTraineeBreakdowns(
       if (att.trainingTrainerName?.trim()) {
         trainerSet.add(att.trainingTrainerName.trim());
       }
+      if (isInvalid) {
+        invalidIds.push(att.id);
+        return;
+      }
+      validCount += 1;
       if (att.salaryType === 'hourly') {
         const hrs = (att.hoursWorked || 0) * share;
         totalHours += hrs;
@@ -586,6 +627,8 @@ function buildTraineeBreakdowns(
 
     return {
       matchedRecords,
+      validCount,
+      invalidIds,
       baseSalary,
       totalHours: Math.round(totalHours * 100) / 100,
       totalDays: Math.round(totalDays * 100) / 100,
@@ -695,7 +738,7 @@ function buildTraineeBreakdowns(
       traineeName: displayName,
       isUntagged,
       trainerNames: slice.trainerNames,
-      attendanceCount: slice.matchedRecords.length,
+      attendanceCount: slice.validCount,
       totalHours: slice.totalHours,
       totalDays: slice.totalDays,
       totalBaseSalary: slice.baseSalary,
@@ -712,6 +755,7 @@ function buildTraineeBreakdowns(
       paymentStatus,
       payments: periodPayments,
       attendanceRecords: slice.matchedRecords,
+      invalidAttendanceIds: slice.invalidIds,
     });
   });
 
@@ -765,6 +809,7 @@ export function calculateSingleEmployeeSalary(
     storeId,
     emp,
     allAttendance,
+    allSales,
     filterByPeriod,
     options?.targetMonth
   );
@@ -779,8 +824,9 @@ export function calculateSingleEmployeeSalary(
     previousUnpaidCarryover,
     carryoverBreakdown,
     totalGrandSalary,
-    attendanceCount: periodResult.empAttendance.length,
+    attendanceCount: periodResult.validAttendanceCount,
     attendanceRecords: periodResult.empAttendance,
+    invalidAttendanceIds: periodResult.invalidAttendanceIds,
     incentiveBreakdowns: periodResult.incentiveBreakdowns,
     traineeBreakdowns,
     transferredOutToTrainer: periodResult.transferredOutToTrainer,

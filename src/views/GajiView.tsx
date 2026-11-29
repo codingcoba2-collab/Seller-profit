@@ -727,13 +727,20 @@ export const GajiView: React.FC<GajiViewProps> = ({
 
                   {/* Gaji Breakdown Cards */}
                   <div className="mt-4 space-y-2 text-xs">
-                    <div className="p-3 rounded-2xl bg-[#0b0c10] border border-white/5 flex items-center justify-between">
-                      <span className="text-zinc-400">
-                        Gaji Pokok ({selectedItem.emp.salaryType === 'hourly' ? `${viewData.totalHours} jam` : `${viewData.totalDays} hari`}):
-                      </span>
-                      <strong className="text-white font-bold">
-                        {formatRupiah(viewData.totalBaseSalary)}
-                      </strong>
+                    <div className="p-3 rounded-2xl bg-[#0b0c10] border border-white/5 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-zinc-400">
+                          Gaji Pokok ({selectedItem.emp.salaryType === 'hourly' ? `${viewData.totalHours} jam` : `${viewData.totalDays} hari`}):
+                        </span>
+                        <strong className="text-white font-bold">
+                          {formatRupiah(viewData.totalBaseSalary)}
+                        </strong>
+                      </div>
+                      {viewData.invalidAttendanceIds && viewData.invalidAttendanceIds.length > 0 && (
+                        <div className="text-[10.5px] text-red-300 bg-red-950/60 border border-red-500/40 rounded-xl px-2.5 py-1.5">
+                          ⚠️ {viewData.invalidAttendanceIds.length} kehadiran berstatus <strong>Tidak Sah (Rp 0)</strong> karena belum ada di Penjualan tanggal tersebut.
+                        </div>
+                      )}
                     </div>
 
                     {(() => {
@@ -1017,17 +1024,41 @@ export const GajiView: React.FC<GajiViewProps> = ({
                     ) : (
                       detailData.attendanceRecords.map(att => {
                         const trainingInfo = formatTrainingSummary(att);
+                        const isInvalidAtt = detailData.invalidAttendanceIds?.includes(att.id);
                         return (
-                          <div key={att.id} className="p-2.5 rounded-xl bg-[#0b0c10] border border-white/5 space-y-1 text-[11px]">
+                          <div
+                            key={att.id}
+                            className={`p-2.5 rounded-xl border space-y-1 text-[11px] ${
+                              isInvalidAtt
+                                ? 'bg-red-950/60 border-red-500/50'
+                                : 'bg-[#0b0c10] border-white/5'
+                            }`}
+                          >
                             <div className="flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <span className="text-zinc-200 font-semibold">{formatDateIndo(att.date)}</span>
-                                <span className="text-zinc-400 ml-2">({formatAttendanceRole(att.role)})</span>
+                              <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                                <span className={`font-semibold ${isInvalidAtt ? 'text-red-200' : 'text-zinc-200'}`}>
+                                  {formatDateIndo(att.date)}
+                                </span>
+                                <span className={isInvalidAtt ? 'text-red-300/80' : 'text-zinc-400'}>
+                                  ({formatAttendanceRole(att.role)})
+                                </span>
+                                {isInvalidAtt && (
+                                  <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9.5px] font-bold">
+                                    Tidak Sah · Rp 0
+                                  </span>
+                                )}
                               </div>
-                              <span className="font-semibold text-[#25F4EE] shrink-0">
-                                {att.salaryType === 'hourly' ? `${att.hoursWorked} Jam` : '1 Hari'} ({formatRupiah(att.salaryType === 'hourly' ? att.hoursWorked * selectedEmpForDetail.salaryRate : selectedEmpForDetail.salaryRate)})
+                              <span className={`font-semibold shrink-0 ${isInvalidAtt ? 'text-red-400' : 'text-[#25F4EE]'}`}>
+                                {isInvalidAtt
+                                  ? `${att.salaryType === 'hourly' ? `${att.hoursWorked} Jam` : '1 Hari'} (Rp 0)`
+                                  : `${att.salaryType === 'hourly' ? `${att.hoursWorked} Jam` : '1 Hari'} (${formatRupiah(att.salaryType === 'hourly' ? att.hoursWorked * selectedEmpForDetail.salaryRate : selectedEmpForDetail.salaryRate)})`}
                               </span>
                             </div>
+                            {isInvalidAtt && (
+                              <div className="text-[10px] text-red-300 font-medium">
+                                Belum ada penginputan nama di data Penjualan tanggal ini — gaji kehadiran tidak dihitung.
+                              </div>
+                            )}
                             {trainingInfo && (
                               <div className="text-[10.5px] text-orange-300 font-semibold">
                                 🎓 {trainingInfo}

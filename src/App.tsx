@@ -9,9 +9,16 @@ import { FloatingAssistiveNav } from './components/FloatingAssistiveNav';
 import { LogoutModal } from './components/LogoutModal';
 import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 import { UpdateAppModal } from './components/UpdateAppModal';
+import { InvalidAttendanceModal } from './components/InvalidAttendanceModal';
 import { AppLogo } from './components/AppLogo';
 import { SoundFx } from './services/soundFx';
 import { networkService } from './services/networkService';
+import { getTodayString } from './utils/formatters';
+import {
+  InvalidAttendanceItem,
+  buildAuditSignature,
+  findInvalidAttendanceWithoutSales,
+} from './utils/attendanceAudit';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { 
   RoutePath, 
@@ -85,6 +92,9 @@ export default function App() {
   const [isOfflineStuck, setIsOfflineStuck] = useState<boolean>(false);
   const [showOfflineAlert, setShowOfflineAlert] = useState<boolean>(false);
   const [isRetryingConnection, setIsRetryingConnection] = useState<boolean>(false);
+  const [invalidAttendanceItems, setInvalidAttendanceItems] = useState<InvalidAttendanceItem[]>([]);
+  const [showInvalidAttendanceModal, setShowInvalidAttendanceModal] = useState<boolean>(false);
+  const acknowledgedInvalidAttKeyRef = React.useRef<string>('');
 
   // Helper toast notification
   const handleNotify = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -287,6 +297,69 @@ export default function App() {
     return () => unsub();
   }, [currentUser?.storeId]);
 
+  // Setiap tanggal 29: periksa apakah ada pegawai yang masuk & input kehadiran
+  // namun di penjualan pada tanggal tersebut tidak ada penginputan namanya
+  useEffect(() => {
+    if (isLoading || !currentUser) {
+      setShowInvalidAttendanceModal(false);
+      setInvalidAttendanceItems([]);
+      return;
+    }
+
+    const evaluateMonthlyAttendance = () => {
+      const todayStr = getTodayString();
+      const items = findInvalidAttendanceWithoutSales({
+        todayStr,
+        attendance: StorageService.getAttendance(currentUser.storeId),
+        sales: StorageService.getSales(currentUser.storeId),
+        employees: StorageService.getEmployees(currentUser.storeId),
+        currentUser,
+      });
+
+      setInvalidAttendanceItems(items);
+
+      if (items.length === 0) {
+        setShowInvalidAttendanceModal(false);
+        return;
+      }
+
+      const signature = buildAuditSignature(items);
+      const ackKey = `${currentUser.storeId}:${currentUser.id}:${todayStr}:${signature}`;
+      if (acknowledgedInvalidAttKeyRef.current !== ackKey) {
+        setShowInvalidAttendanceModal(true);
+      }
+    };
+
+    evaluateMonthlyAttendance();
+
+    const unsub = StorageService.subscribe((collectionName) => {
+      if (
+        collectionName === 'attendance' ||
+        collectionName === 'sales' ||
+        collectionName === 'employees' ||
+        collectionName === 'all'
+      ) {
+        evaluateMonthlyAttendance();
+      }
+    });
+
+    const dateCheckTimer = setInterval(evaluateMonthlyAttendance, 60000);
+
+    return () => {
+      unsub();
+      clearInterval(dateCheckTimer);
+    };
+  }, [isLoading, currentUser]);
+
+  const handleCloseInvalidAttendanceModal = useCallback(() => {
+    if (currentUser && invalidAttendanceItems.length > 0) {
+      const todayStr = getTodayString();
+      const signature = buildAuditSignature(invalidAttendanceItems);
+      acknowledgedInvalidAttKeyRef.current = `${currentUser.storeId}:${currentUser.id}:${todayStr}:${signature}`;
+    }
+    setShowInvalidAttendanceModal(false);
+  }, [currentUser, invalidAttendanceItems]);
+
   // Listen to browser Back and Forward button events (popstate)
   useEffect(() => {
     const handlePopState = () => {
@@ -459,6 +532,13 @@ export default function App() {
         />
 
         <AppUpdatePrompt variant="light" />
+        <InvalidAttendanceModal
+          isOpen={showInvalidAttendanceModal}
+          items={invalidAttendanceItems}
+          todayStr={getTodayString()}
+          variant="light"
+          onClose={handleCloseInvalidAttendanceModal}
+        />
         <ProcessingModal />
       </>
     );
@@ -492,6 +572,7 @@ export default function App() {
             currentUser={currentUser}
             onNavigate={handleNavigate}
             onOpenInstallGuide={() => setShowInstallGuide(true)}
+            onOpenInvalidAttendanceModal={() => setShowInvalidAttendanceModal(true)}
             onNotify={handleNotify}
           />
         )}
@@ -816,6 +897,24 @@ export default function App() {
 
       {/* Automatic App Update Prompt */}
       <AppUpdatePrompt variant="dark" />
+
+      {/* Monthly 29th Red Warning Modal: Kehadiran Tidak Sah */}
+      <InvalidAttendanceModal
+        isOpen={showInvalidAttendanceModal}
+        items={invalidAttendanceItems}
+        todayStr={getTodayString()}
+        variant="dark"
+        canNavigateToViews={true}
+        onGoToAttendance={() => {
+          handleCloseInvalidAttendanceModal();
+          handleNavigate('/penjualan/kehadiran');
+        }}
+        onGoToSales={() => {
+          handleCloseInvalidAttendanceModal();
+          handleNavigate('/penjualan/transaksi');
+        }}
+        onClose={handleCloseInvalidAttendanceModal}
+      />
 
       {/* Futuristic Global Processing HUD Popup */}
       <ProcessingModal />

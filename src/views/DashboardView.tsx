@@ -1,7 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { CurrentUser, StoreAnnouncement } from '../types';
 import { StorageService } from '../services/storage';
-import { formatRupiah, formatNumber } from '../utils/formatters';
+import { formatRupiah, formatNumber, formatDateIndo, getTodayString } from '../utils/formatters';
+import {
+  InvalidAttendanceItem,
+  findInvalidAttendanceWithoutSales,
+} from '../utils/attendanceAudit';
 import { CATEGORIES, RoutePath } from '../services/navigation';
 import {
   TrendingUp,
@@ -11,6 +15,9 @@ import {
   Layers,
   Flame,
   CheckCircle2,
+  ShieldAlert,
+  AlertTriangle,
+  ArrowRight,
 } from 'lucide-react';
 import { ThemeSelectorModal } from '../components/ThemeSelectorModal';
 import { RunningTextBanner } from '../components/RunningTextBanner';
@@ -21,6 +28,7 @@ interface DashboardViewProps {
   currentUser: CurrentUser;
   onNavigate: (route: RoutePath) => void;
   onOpenInstallGuide: () => void;
+  onOpenInvalidAttendanceModal?: () => void;
   onNotify?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -28,6 +36,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   currentUser,
   onNavigate,
   onOpenInstallGuide,
+  onOpenInvalidAttendanceModal,
   onNotify,
 }) => {
   const store = StorageService.getStoreById(currentUser.storeId);
@@ -35,12 +44,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [adsCoinInfo, setAdsCoinInfo] = useState(() => StorageService.calculateAdsAndCoins(currentUser.storeId));
   const [hppInfo, setHppInfo] = useState(() => StorageService.calculateHPP(currentUser.storeId));
   const [salesList, setSalesList] = useState(() => StorageService.getSales(currentUser.storeId));
+  const [invalidAttendanceItems, setInvalidAttendanceItems] = useState<InvalidAttendanceItem[]>(() =>
+    findInvalidAttendanceWithoutSales({
+      todayStr: getTodayString(),
+      attendance: StorageService.getAttendance(currentUser.storeId),
+      sales: StorageService.getSales(currentUser.storeId),
+      employees: StorageService.getEmployees(currentUser.storeId),
+      currentUser,
+    })
+  );
 
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
 
   // Today stats
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getTodayString();
   const todaySales = salesList.filter((s) => s.date === todayStr);
   const todayOmzet = todaySales.reduce((acc, curr) => acc + (curr.omzet || 0), 0);
   const todayPcs = todaySales.reduce((acc, curr) => acc + (curr.pcsSold || 0), 0);
@@ -71,15 +89,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setStockInfo(StorageService.calculateStock(currentUser.storeId));
       setAdsCoinInfo(StorageService.calculateAdsAndCoins(currentUser.storeId));
       setHppInfo(StorageService.calculateHPP(currentUser.storeId));
-      setSalesList(StorageService.getSales(currentUser.storeId));
+      const latestSales = StorageService.getSales(currentUser.storeId);
+      setSalesList(latestSales);
       setAnnouncements(StorageService.getActiveAnnouncements(currentUser.storeId));
+      setInvalidAttendanceItems(
+        findInvalidAttendanceWithoutSales({
+          todayStr: getTodayString(),
+          attendance: StorageService.getAttendance(currentUser.storeId),
+          sales: latestSales,
+          employees: StorageService.getEmployees(currentUser.storeId),
+          currentUser,
+        })
+      );
     };
 
-    const unsub = StorageService.subscribe((event) => {
+    refreshAll();
+    const unsub = StorageService.subscribe(() => {
       refreshAll();
     });
     return () => unsub();
-  }, [currentUser.storeId]);
+  }, [currentUser]);
 
   // Running text ticker items: strictly contains only whatever is typed by the Owner (no default dummy metrics)
   const runningMessages = announcements.length > 0
@@ -100,6 +129,82 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       >
         <RunningTextBanner messages={runningMessages} speed={20} iconType="volume" badgeText="LIVE INFO" />
       </div>
+
+      {/* 1.5. NOTIFIKASI MERAH BERANDA OWNER: KEHADIRAN TIDAK SAH (AUDIT TANGGAL 29) */}
+      {invalidAttendanceItems.length > 0 && (
+        <div
+          id="owner-beranda-invalid-attendance-alert"
+          className="rounded-2xl border-2 border-red-500 bg-gradient-to-br from-red-950/95 via-[#2a0912] to-rose-950/95 p-4 sm:p-5 shadow-[0_0_30px_rgba(239,68,68,0.35)] space-y-3"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-600/30 border border-red-400/50 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5 text-red-400 animate-pulse" />
+              </div>
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-black uppercase tracking-wider">
+                  <AlertTriangle className="w-3 h-3" />
+                  Audit Tanggal 29 • Kehadiran Tidak Sah
+                </div>
+                <h2 className="text-sm sm:text-base font-black text-white">
+                  {invalidAttendanceItems.length} Data Kehadiran Belum Ada di Penjualan (Gaji Tidak Dihitung)
+                </h2>
+                <p className="text-xs text-red-200/90 leading-relaxed">
+                  Gaji kehadiran pegawai berikut tidak dihitung (Rp 0) sampai transaksi penjualan di tanggal tersebut diinput dengan namanya.
+                </p>
+              </div>
+            </div>
+
+            {onOpenInvalidAttendanceModal && (
+              <button
+                type="button"
+                onClick={onOpenInvalidAttendanceModal}
+                className="shrink-0 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black shadow-md shadow-red-600/30 transition cursor-pointer"
+              >
+                Lihat Pop Up
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {invalidAttendanceItems.slice(0, 6).map((item) => (
+              <div
+                key={item.key}
+                className="rounded-xl bg-red-900/40 border border-red-500/40 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-white truncate">{item.employeeName}</div>
+                  <div className="text-[11px] text-red-200/85 truncate">
+                    {formatDateIndo(item.date)} • {item.roleLabel}
+                  </div>
+                </div>
+                <span className="shrink-0 px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">
+                  Rp 0
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onNavigate('/penjualan/kehadiran')}
+              className="px-3 py-1.5 rounded-xl bg-red-950/80 hover:bg-red-900 border border-red-500/50 text-xs font-bold text-red-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              Cek Kehadiran
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/penjualan/transaksi')}
+              className="px-3 py-1.5 rounded-xl bg-red-950/80 hover:bg-red-900 border border-red-500/50 text-xs font-bold text-red-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              Cek / Input Penjualan
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. METRIK UTAMA DASHBOARD */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3.5">

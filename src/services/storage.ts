@@ -35,6 +35,7 @@ import {
 import { FirestoreTelemetry } from './firestoreTelemetry';
 import { formatNumber, getTodayString, evaluateBallQuality } from '../utils/formatters';
 import { evaluateStoreIncentivesForPeriod } from '../utils/incentiveCalculator';
+import { getInvalidAttendanceIdsForSalary } from '../utils/attendanceAudit';
 
 const STORAGE_KEYS = {
   STORES: 'shopee_lr_stores',
@@ -3554,9 +3555,17 @@ export class StorageService {
 
   static calculateStorePayroll(storeId: string, filterDateFn?: (date: string) => boolean) {
     const employees = this.getEmployees(storeId);
-    let attendance = this.getAttendance(storeId);
-    let sales = this.getSales(storeId);
+    const fullAttendance = this.getAttendance(storeId);
+    const fullSales = this.getSales(storeId);
+    let attendance = fullAttendance;
+    let sales = fullSales;
     let steamSortirLogs = this.getSteamSortir(storeId);
+
+    const invalidAttIdSet = getInvalidAttendanceIdsForSalary({
+      attendance: fullAttendance,
+      sales: fullSales,
+      employees,
+    });
 
     if (filterDateFn) {
       attendance = attendance.filter(a => filterDateFn(a.date));
@@ -3564,13 +3573,15 @@ export class StorageService {
       steamSortirLogs = steamSortirLogs.filter(s => filterDateFn(s.date));
     }
 
+    const validAttendance = attendance.filter(a => !invalidAttIdSet.has(a.id));
+
     const totalStoreOmzet = sales.reduce((acc, s) => acc + (s.omzet || 0), 0);
     const totalStorePackages = sales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
     const totalStorePcs = sales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
 
     const incentiveResultMap = evaluateStoreIncentivesForPeriod(
       employees,
-      attendance,
+      validAttendance,
       sales,
       steamSortirLogs,
       { requireActivityForFixedAndStoreBonus: false }
@@ -3578,7 +3589,7 @@ export class StorageService {
 
     // Initial pass for employee base salary, incentives, and multi-role bonus
     const employeeDrafts = employees.map(emp => {
-      const empAttendance = attendance.filter(a => a.employeeId === emp.id || a.employeeName?.toLowerCase() === emp.name.toLowerCase());
+      const empAttendance = validAttendance.filter(a => a.employeeId === emp.id || a.employeeName?.toLowerCase() === emp.name.toLowerCase());
       
       let operationalBaseSalary = 0;
       let hppLaborSalary = 0;

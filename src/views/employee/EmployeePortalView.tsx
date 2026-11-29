@@ -74,6 +74,8 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
   const todayStr = getTodayString();
 
   const [section, setSection] = useState<PortalSection>('home');
+  const [inputViewMode, setInputViewMode] = useState<'menu' | 'form'>('menu');
+  const [dataViewMode, setDataViewMode] = useState<'menu' | 'detail'>('menu');
   const [inputSubTab, setInputSubTab] = useState<EmployeeInputSubTab>('kehadiran');
   const [dataSubTab, setDataSubTab] = useState<EmployeeDataSubTab>('kehadiran');
 
@@ -118,6 +120,13 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
     setEditingMeasurement(null);
   };
 
+  const openInputMenu = () => {
+    clearEditing();
+    setInputViewMode('menu');
+    setSection('input');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
   const openInputTab = (tab: EmployeeInputSubTab) => {
     if (!permissions.allowedInputTabs.includes(tab)) {
       onNotify('Peran Anda hanya dapat mengakses menu input yang diizinkan.', 'error');
@@ -125,7 +134,14 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
     }
     clearEditing();
     setInputSubTab(tab);
+    setInputViewMode('form');
     setSection('input');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const openDataMenu = () => {
+    setDataViewMode('menu');
+    setSection('data');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
@@ -135,6 +151,7 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
       return;
     }
     setDataSubTab(tab);
+    setDataViewMode('detail');
     setSection('data');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
@@ -319,15 +336,21 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                   key={nav.key}
                   type="button"
                   onClick={() => {
-                    if (nav.key === 'home') clearEditing();
-                    if (nav.key === 'input' && !permissions.allowedInputTabs.includes(inputSubTab)) {
-                      setInputSubTab(permissions.allowedInputTabs[0] || 'kehadiran');
+                    if (nav.key === 'home') {
+                      clearEditing();
+                      setSection('home');
+                      window.scrollTo({ top: 0, behavior: 'instant' });
+                      return;
                     }
-                    if (nav.key === 'data' && !permissions.allowedDataTabs.includes(dataSubTab)) {
-                      setDataSubTab(permissions.allowedDataTabs[0] || 'kehadiran');
+                    if (nav.key === 'input') {
+                      openInputMenu();
+                      return;
                     }
-                    setSection(nav.key);
-                    window.scrollTo({ top: 0, behavior: 'instant' });
+                    if (nav.key === 'data') {
+                      openDataMenu();
+                      return;
+                    }
+                    openGajiSection();
                   }}
                   className={`px-3.5 py-2 text-sm font-semibold transition whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
                     isActive
@@ -454,69 +477,201 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
               </div>
             )}
 
-            {/* 1. INPUT (PALING ATAS — HANYA TAMPILKAN MENU SESUAI ROLE) */}
-            <section aria-labelledby="heading-input" className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 id="heading-input" className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-                  Input
-                </h2>
-                <span className="text-xs text-slate-500">Sesuai akses role Anda</span>
+            {/* BERANDA HANYA MENAMPILKAN 3 MENU UTAMA: INPUT, DATA, GAJI */}
+            {(() => {
+              const visibleInputButtons = inputMenuButtons.filter((b) =>
+                permissions.allowedInputTabs.includes(b.key)
+              );
+              const visibleDataButtons = dataMenuButtons.filter((b) =>
+                permissions.allowedDataTabs.includes(b.key)
+              );
+
+              return (
+                <section aria-label="Menu Utama Pegawai" className="space-y-3">
+                  {/* 1. INPUT */}
+                  <button
+                    type="button"
+                    onClick={openInputMenu}
+                    className="group w-full bg-white border border-slate-200 hover:border-blue-500 hover:shadow-sm rounded-2xl px-4 py-4 text-left transition cursor-pointer flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                        <PlusCircle className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-blue-600 transition">
+                          Input
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5 truncate">
+                          {visibleInputButtons.map((b) => b.title).join(', ')}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 whitespace-nowrap shrink-0">
+                      <span className="hidden sm:inline">Buka</span>
+                      <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
+                    </div>
+                  </button>
+
+                  {/* 2. DATA */}
+                  <button
+                    type="button"
+                    onClick={openDataMenu}
+                    className="group w-full bg-white border border-slate-200 hover:border-blue-500 hover:shadow-sm rounded-2xl px-4 py-4 text-left transition cursor-pointer flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                        <Database className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-blue-600 transition">
+                          Data
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5 truncate">
+                          {visibleDataButtons.map((b) => b.title).join(', ')}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 whitespace-nowrap shrink-0">
+                      <span className="hidden sm:inline">Buka</span>
+                      <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
+                    </div>
+                  </button>
+
+                  {/* 3. GAJI */}
+                  <button
+                    type="button"
+                    onClick={openGajiSection}
+                    className="group w-full bg-white border border-slate-200 hover:border-blue-500 hover:shadow-sm rounded-2xl px-4 py-4 text-left transition cursor-pointer flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                        <Wallet className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-blue-600 transition">
+                          Gaji
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          Buka halaman untuk melihat total gaji, insentif, dan status pembayaran Anda
+                        </div>
+                      </div>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 whitespace-nowrap shrink-0">
+                      <span className="hidden sm:inline">Buka</span>
+                      <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
+                    </div>
+                  </button>
+                </section>
+              );
+            })()}
+          </div>
+        )}
+
+        {section === 'input' && inputViewMode === 'menu' && (
+          <section aria-labelledby="heading-input-page" className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h1 id="heading-input-page" className="text-lg sm:text-xl font-extrabold text-slate-900">
+                  Menu Input
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  Pilih jenis input data sesuai akses role Anda
+                </p>
               </div>
+              <span className="text-xs font-medium text-slate-500 shrink-0">
+                {roleText}
+              </span>
+            </div>
 
-              {(() => {
-                const visibleInputButtons = inputMenuButtons.filter((b) =>
-                  permissions.allowedInputTabs.includes(b.key)
-                );
-                const gridCols =
-                  visibleInputButtons.length === 1
-                    ? 'grid-cols-1 sm:grid-cols-2'
-                    : visibleInputButtons.length === 2
-                    ? 'grid-cols-2'
-                    : visibleInputButtons.length === 3
-                    ? 'grid-cols-2 sm:grid-cols-3'
-                    : 'grid-cols-2 lg:grid-cols-4';
-                return (
-                  <div className={`grid ${gridCols} gap-3`}>
-                    {visibleInputButtons.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.key}
-                          type="button"
-                          onClick={() => openInputTab(item.key)}
-                          className="group bg-white border border-slate-200 hover:border-blue-500 hover:shadow-sm rounded-2xl p-4 text-left transition cursor-pointer flex flex-col justify-between gap-3.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div
-                              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.accentClass}`}
-                            >
-                              <Icon className="w-5 h-5" />
-                            </div>
-                            <PlusCircle className="w-4 h-4 text-slate-300 group-hover:text-blue-600 transition shrink-0" />
+            {(() => {
+              const visibleInputButtons = inputMenuButtons.filter((b) =>
+                permissions.allowedInputTabs.includes(b.key)
+              );
+              const gridCols =
+                visibleInputButtons.length === 1
+                  ? 'grid-cols-1 sm:grid-cols-2'
+                  : visibleInputButtons.length === 2
+                  ? 'grid-cols-2'
+                  : visibleInputButtons.length === 3
+                  ? 'grid-cols-2 sm:grid-cols-3'
+                  : 'grid-cols-2 lg:grid-cols-4';
+              return (
+                <div className={`grid ${gridCols} gap-3`}>
+                  {visibleInputButtons.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => openInputTab(item.key)}
+                        className="group bg-white border border-slate-200 hover:border-blue-500 hover:shadow-sm rounded-2xl p-4 text-left transition cursor-pointer flex flex-col justify-between gap-3.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.accentClass}`}
+                          >
+                            <Icon className="w-5 h-5" />
                           </div>
-                          <div>
-                            <div className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition">
-                              {item.title}
-                            </div>
-                            <div className="text-xs text-slate-500 mt-0.5 leading-snug">
-                              {item.subtitle}
-                            </div>
+                          <PlusCircle className="w-4 h-4 text-slate-300 group-hover:text-blue-600 transition shrink-0" />
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition">
+                            {item.title}
                           </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-            </section>
+                          <div className="text-xs text-slate-500 mt-0.5 leading-snug">
+                            {item.subtitle}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </section>
+        )}
 
-            {/* 2. DATA (TOMBOL KLIK MASUK KE PAGE DATA SESUAI AKSES ROLE) */}
-            <section aria-labelledby="heading-data" className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 id="heading-data" className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-                  Data
-                </h2>
-                <span className="text-xs text-slate-500">
+        {section === 'input' && inputViewMode === 'form' && (
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={openInputMenu}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-blue-400 text-xs font-semibold text-slate-700 hover:text-blue-600 transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Semua Menu Input</span>
+            </button>
+
+            <EmployeeInputViews
+              activeSubTab={inputSubTab}
+              onChangeSubTab={(tab) => {
+                clearEditing();
+                setInputSubTab(tab);
+              }}
+              currentUser={currentUser}
+              onNotify={onNotify}
+              onDoneNavigateToData={(dataTab) => {
+                clearEditing();
+                openDataTab(dataTab);
+              }}
+              editingAttendance={editingAttendance}
+              editingSale={editingSale}
+              editingInventory={editingInventory}
+              editingMeasurement={editingMeasurement}
+              onClearEditing={clearEditing}
+            />
+          </div>
+        )}
+
+        {section === 'data' && dataViewMode === 'menu' && (
+          <section aria-labelledby="heading-data-page" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h1 id="heading-data-page" className="text-lg sm:text-xl font-extrabold text-slate-900">
+                  Menu Data
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
                   {permissions.canViewAllData
                     ? 'Semua data toko'
                     : permissions.isTraining && !permissions.isOwner
@@ -524,186 +679,149 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                     : permissions.canViewSalesData
                     ? 'Data penjualan & inputan Anda'
                     : 'Hanya data yang Anda inputkan'}
-                </span>
+                </p>
               </div>
+              <span className="text-xs font-medium text-slate-500 shrink-0">
+                {roleText}
+              </span>
+            </div>
 
-              {(() => {
-                const visibleDataButtons = dataMenuButtons.filter((b) =>
-                  permissions.allowedDataTabs.includes(b.key)
-                );
-                return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {visibleDataButtons.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.key}
-                          type="button"
-                          onClick={() => openDataTab(item.key)}
-                          className="group bg-white border border-slate-200 hover:border-blue-500 hover:shadow-sm rounded-2xl px-4 py-3.5 text-left transition cursor-pointer flex items-center justify-between gap-3"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div
-                              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.accentClass}`}
-                            >
-                              <Icon className="w-5 h-5" />
+            {(() => {
+              const visibleDataButtons = dataMenuButtons.filter((b) =>
+                permissions.allowedDataTabs.includes(b.key)
+              );
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {visibleDataButtons.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => openDataTab(item.key)}
+                        className="group bg-white border border-slate-200 hover:border-blue-500 hover:shadow-sm rounded-2xl px-4 py-3.5 text-left transition cursor-pointer flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.accentClass}`}
+                          >
+                            <Icon className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition truncate">
+                              {item.title}
                             </div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition truncate">
-                                {item.title}
-                              </div>
-                              <div className="text-xs text-slate-500 truncate mt-0.5">
-                                {item.subtitle}
-                              </div>
+                            <div className="text-xs text-slate-500 truncate mt-0.5">
+                              {item.subtitle}
                             </div>
                           </div>
-                          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition shrink-0" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-            </section>
-
-            {/* 3. GAJI (TOMBOL KLIK MASUK KE PAGE GAJI) */}
-            <section aria-labelledby="heading-gaji" className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 id="heading-gaji" className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-                  Gaji
-                </h2>
-                <span className="text-xs text-slate-500">Klik untuk buka rincian gaji</span>
-              </div>
-
-              <button
-                type="button"
-                onClick={openGajiSection}
-                className="group w-full bg-white border border-slate-200 hover:border-blue-500 hover:shadow-sm rounded-2xl px-4 py-4 text-left transition cursor-pointer flex items-center justify-between gap-4"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-                    <Wallet className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-blue-600 transition">
-                      Tampilan Total Gaji
-                    </div>
-                    <div className="text-xs text-slate-500 mt-0.5">
-                      Buka halaman untuk melihat total gaji, insentif, dan status pembayaran Anda
-                    </div>
-                  </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition shrink-0" />
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 whitespace-nowrap shrink-0">
-                  <span className="hidden sm:inline">Buka</span>
-                  <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
-                </div>
-              </button>
-            </section>
+              );
+            })()}
+          </section>
+        )}
+
+        {section === 'data' && dataViewMode === 'detail' && (
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={openDataMenu}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-blue-400 text-xs font-semibold text-slate-700 hover:text-blue-600 transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Semua Menu Data</span>
+            </button>
+
+            <EmployeeDataViews
+              activeSubTab={dataSubTab}
+              onChangeSubTab={setDataSubTab}
+              currentUser={currentUser}
+              onNotify={onNotify}
+              onGoToInput={(tab) => openInputTab(tab)}
+              onEditAttendance={(att) => {
+                if (!permissions.canEditAttendance) {
+                  onNotify('Anda tidak memiliki izin untuk mengubah data kehadiran.', 'error');
+                  return;
+                }
+                if (
+                  permissions.canOnlySelfAttendance &&
+                  !isOwnEmployeeRecord(currentUser, employeeProfile, att.employeeId, att.employeeName)
+                ) {
+                  onNotify('Kehadiran hanya dapat diubah untuk data milik Anda sendiri.', 'error');
+                  return;
+                }
+                clearEditing();
+                setEditingAttendance(att);
+                setInputSubTab('kehadiran');
+                setInputViewMode('form');
+                setSection('input');
+              }}
+              onEditSale={(sale) => {
+                if (!permissions.canEditSales) {
+                  onNotify('Hanya Admin yang dapat mengubah data penjualan.', 'error');
+                  return;
+                }
+                clearEditing();
+                setEditingSale(sale);
+                setInputSubTab('penjualan');
+                setInputViewMode('form');
+                setSection('input');
+              }}
+              onEditInventory={(inv) => {
+                if (!permissions.canEditStock) {
+                  onNotify('Hanya bagian Sortir & Ukur yang dapat mengubah data stok.', 'error');
+                  return;
+                }
+                if (!permissions.canViewAllData && !isRecordInputtedByUser(currentUser, employeeProfile, inv, false)) {
+                  onNotify('Anda hanya dapat mengubah data stok yang Anda inputkan sendiri.', 'error');
+                  return;
+                }
+                clearEditing();
+                setEditingInventory(inv);
+                setInputSubTab('stok');
+                setInputViewMode('form');
+                setSection('input');
+              }}
+              onEditMeasurement={(rec) => {
+                const targetTab: EmployeeInputSubTab =
+                  rec.processType === 'steam'
+                    ? 'steam'
+                    : rec.processType === 'bongkar_ball'
+                    ? 'bongkar_ball'
+                    : rec.processType === 'sortir'
+                    ? 'sortir'
+                    : 'pengukuran';
+
+                const canEditTarget =
+                  targetTab === 'steam'
+                    ? permissions.canEditSteam
+                    : targetTab === 'bongkar_ball'
+                    ? permissions.canEditBongkarBall
+                    : targetTab === 'sortir'
+                    ? permissions.canEditSortir
+                    : permissions.canEditMeasurement;
+
+                if (!canEditTarget) {
+                  onNotify('Peran Anda tidak memiliki izin untuk mengubah data ini.', 'error');
+                  return;
+                }
+                if (!permissions.canViewAllData && !isRecordInputtedByUser(currentUser, employeeProfile, rec, false)) {
+                  onNotify('Anda hanya dapat mengubah data yang Anda inputkan sendiri.', 'error');
+                  return;
+                }
+                clearEditing();
+                setEditingMeasurement(rec);
+                setInputSubTab(targetTab);
+                setInputViewMode('form');
+                setSection('input');
+              }}
+            />
           </div>
-        )}
-
-        {section === 'input' && (
-          <EmployeeInputViews
-            activeSubTab={inputSubTab}
-            onChangeSubTab={(tab) => {
-              clearEditing();
-              setInputSubTab(tab);
-            }}
-            currentUser={currentUser}
-            onNotify={onNotify}
-            onDoneNavigateToData={(dataTab) => {
-              clearEditing();
-              openDataTab(dataTab);
-            }}
-            editingAttendance={editingAttendance}
-            editingSale={editingSale}
-            editingInventory={editingInventory}
-            editingMeasurement={editingMeasurement}
-            onClearEditing={clearEditing}
-          />
-        )}
-
-        {section === 'data' && (
-          <EmployeeDataViews
-            activeSubTab={dataSubTab}
-            onChangeSubTab={setDataSubTab}
-            currentUser={currentUser}
-            onNotify={onNotify}
-            onGoToInput={(tab) => openInputTab(tab)}
-            onEditAttendance={(att) => {
-              if (!permissions.canEditAttendance) {
-                onNotify('Anda tidak memiliki izin untuk mengubah data kehadiran.', 'error');
-                return;
-              }
-              if (
-                permissions.canOnlySelfAttendance &&
-                !isOwnEmployeeRecord(currentUser, employeeProfile, att.employeeId, att.employeeName)
-              ) {
-                onNotify('Kehadiran hanya dapat diubah untuk data milik Anda sendiri.', 'error');
-                return;
-              }
-              clearEditing();
-              setEditingAttendance(att);
-              setInputSubTab('kehadiran');
-              setSection('input');
-            }}
-            onEditSale={(sale) => {
-              if (!permissions.canEditSales) {
-                onNotify('Hanya Admin yang dapat mengubah data penjualan.', 'error');
-                return;
-              }
-              clearEditing();
-              setEditingSale(sale);
-              setInputSubTab('penjualan');
-              setSection('input');
-            }}
-            onEditInventory={(inv) => {
-              if (!permissions.canEditStock) {
-                onNotify('Hanya bagian Sortir & Ukur yang dapat mengubah data stok.', 'error');
-                return;
-              }
-              if (!permissions.canViewAllData && !isRecordInputtedByUser(currentUser, employeeProfile, inv, false)) {
-                onNotify('Anda hanya dapat mengubah data stok yang Anda inputkan sendiri.', 'error');
-                return;
-              }
-              clearEditing();
-              setEditingInventory(inv);
-              setInputSubTab('stok');
-              setSection('input');
-            }}
-            onEditMeasurement={(rec) => {
-              const targetTab: EmployeeInputSubTab =
-                rec.processType === 'steam'
-                  ? 'steam'
-                  : rec.processType === 'bongkar_ball'
-                  ? 'bongkar_ball'
-                  : rec.processType === 'sortir'
-                  ? 'sortir'
-                  : 'pengukuran';
-
-              const canEditTarget =
-                targetTab === 'steam'
-                  ? permissions.canEditSteam
-                  : targetTab === 'bongkar_ball'
-                  ? permissions.canEditBongkarBall
-                  : targetTab === 'sortir'
-                  ? permissions.canEditSortir
-                  : permissions.canEditMeasurement;
-
-              if (!canEditTarget) {
-                onNotify('Peran Anda tidak memiliki izin untuk mengubah data ini.', 'error');
-                return;
-              }
-              if (!permissions.canViewAllData && !isRecordInputtedByUser(currentUser, employeeProfile, rec, false)) {
-                onNotify('Anda hanya dapat mengubah data yang Anda inputkan sendiri.', 'error');
-                return;
-              }
-              clearEditing();
-              setEditingMeasurement(rec);
-              setInputSubTab(targetTab);
-              setSection('input');
-            }}
-          />
         )}
 
         {section === 'gaji' && <EmployeeGajiView currentUser={currentUser} />}
@@ -733,15 +851,21 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
               key={item.key}
               type="button"
               onClick={() => {
-                if (item.key === 'home') clearEditing();
-                if (item.key === 'input' && !permissions.allowedInputTabs.includes(inputSubTab)) {
-                  setInputSubTab(permissions.allowedInputTabs[0] || 'kehadiran');
+                if (item.key === 'home') {
+                  clearEditing();
+                  setSection('home');
+                  window.scrollTo({ top: 0, behavior: 'instant' });
+                  return;
                 }
-                if (item.key === 'data' && !permissions.allowedDataTabs.includes(dataSubTab)) {
-                  setDataSubTab(permissions.allowedDataTabs[0] || 'kehadiran');
+                if (item.key === 'input') {
+                  openInputMenu();
+                  return;
                 }
-                setSection(item.key);
-                window.scrollTo({ top: 0, behavior: 'instant' });
+                if (item.key === 'data') {
+                  openDataMenu();
+                  return;
+                }
+                openGajiSection();
               }}
               className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition cursor-pointer ${
                 isActive ? 'text-blue-600' : 'text-slate-500 hover:text-slate-900'

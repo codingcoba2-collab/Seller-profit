@@ -22,6 +22,7 @@ import {
   roleLabels,
 } from '../../utils/formatters';
 import {
+  AlertTriangle,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -121,6 +122,10 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
   }, [selectedTrainee, activeTrainee]);
 
   const displaySummary = activeTrainee || salary;
+  const invalidAttSet = useMemo(
+    () => new Set(displaySummary.invalidAttendanceIds || []),
+    [displaySummary.invalidAttendanceIds]
+  );
 
   const getPcsSoldForAttendance = (att: AttendanceRecord): number => {
     const attDate = (att.date || '').slice(0, 10);
@@ -368,6 +373,18 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
           </div>
         )}
 
+        {invalidAttSet.size > 0 && (
+          <div className="mb-4 rounded-xl bg-red-50 border border-red-300 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-red-800">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold text-red-700">
+                {invalidAttSet.size} Kehadiran Tidak Sah (Rp 0) — Audit Tanggal 29:
+              </span>{' '}
+              Gaji pokok kehadiran tidak dihitung karena nama Anda belum terinput pada data Penjualan di tanggal tersebut. Setelah data penjualan di tanggal itu diinput, gaji kehadiran akan otomatis terhitung.
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div>
             <div className="text-[11px] font-medium text-slate-500">Gaji Pokok</div>
@@ -490,14 +507,31 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
               {sortedAttendanceRecords.map((att) => {
                 const pcsSold = getPcsSoldForAttendance(att);
                 const trainingInfo = formatTrainingSummary(att);
+                const isInvalidAtt = invalidAttSet.has(att.id);
                 return (
                   <div
                     key={att.id}
-                    className="py-2.5 pr-4 sm:pr-6 flex items-center justify-between gap-3 text-xs"
+                    className={`py-2.5 pr-4 sm:pr-6 flex items-center justify-between gap-3 text-xs ${
+                      isInvalidAtt
+                        ? 'bg-red-50/90 border border-red-200 rounded-xl px-3 my-1'
+                        : ''
+                    }`}
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-slate-900 truncate">{formatDateIndo(att.date)}</div>
-                      <div className="text-[11px] text-slate-500">{formatAttendanceRole(att.role)}</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`font-semibold truncate ${isInvalidAtt ? 'text-red-800' : 'text-slate-900'}`}>
+                          {formatDateIndo(att.date)}
+                        </span>
+                        {isInvalidAtt && (
+                          <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">
+                            Tidak Sah · Rp 0
+                          </span>
+                        )}
+                      </div>
+                      <div className={`text-[11px] ${isInvalidAtt ? 'text-red-600' : 'text-slate-500'}`}>
+                        {formatAttendanceRole(att.role)}
+                        {isInvalidAtt ? ' • Belum ada nama di Penjualan' : ''}
+                      </div>
                       {trainingInfo && (
                         <div className="text-[11px] text-orange-700 font-semibold truncate mt-0.5">
                           {trainingInfo}
@@ -506,16 +540,18 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
                     </div>
                     <div className="flex items-center gap-4 sm:gap-6 shrink-0">
                       <div className="text-right font-mono-num">
-                        <div className="font-semibold text-blue-600 whitespace-nowrap">
+                        <div className={`font-semibold whitespace-nowrap ${isInvalidAtt ? 'text-red-600' : 'text-blue-600'}`}>
                           {formatNumber(pcsSold)} pcs
                         </div>
                         <div className="text-[10px] text-slate-400">Terjual</div>
                       </div>
                       <div className="text-right font-mono-num min-w-[54px] pr-1 sm:pr-2">
-                        <div className="font-semibold text-slate-700 whitespace-nowrap">
+                        <div className={`font-semibold whitespace-nowrap ${isInvalidAtt ? 'text-red-600 line-through' : 'text-slate-700'}`}>
                           {att.salaryType === 'hourly' ? `${att.hoursWorked} jam` : '1 shift'}
                         </div>
-                        <div className="text-[10px] text-slate-400">Durasi</div>
+                        <div className={`text-[10px] ${isInvalidAtt ? 'text-red-500 font-semibold' : 'text-slate-400'}`}>
+                          {isInvalidAtt ? 'Tidak Dihitung' : 'Durasi'}
+                        </div>
                       </div>
                     </div>
                   </div>
