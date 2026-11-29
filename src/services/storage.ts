@@ -57,6 +57,10 @@ const STORAGE_KEYS = {
   TAGIHAN: 'seller_profit_tagihan',
   DELETED_EMPLOYEES: 'seller_profit_deleted_employee_ids',
   DELETED_SALES: 'seller_profit_deleted_sales_ids',
+  PENDING_SALE_ADDS: 'seller_profit_pending_sale_adds',
+  PENDING_SALE_UPDATES: 'seller_profit_pending_sale_updates',
+  PENDING_SALE_DELETES: 'seller_profit_pending_sale_deletes',
+  SYNCED_SALES: 'seller_profit_synced_sale_ids',
 };
 
 export const DEFAULT_CHANNEL_FEES: ChannelFeeConfig[] = [
@@ -442,8 +446,12 @@ export class StorageService {
   }
 
   private static inMemoryCache: Map<string, string> = new Map();
+  private static dirtyMemoryKeys: Set<string> = new Set();
 
   public static safeGetItem(key: string): string | null {
+    if (this.dirtyMemoryKeys.has(key) && this.inMemoryCache.has(key)) {
+      return this.inMemoryCache.get(key) || null;
+    }
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const val = localStorage.getItem(key);
@@ -464,6 +472,7 @@ export class StorageService {
 
     try {
       localStorage.setItem(key, value);
+      this.dirtyMemoryKeys.delete(key);
     } catch (e: any) {
       console.warn(`localStorage.setItem error for key ${key}, executing cleanup & recovery:`, e);
       try {
@@ -485,7 +494,9 @@ export class StorageService {
           } catch {}
         }
         localStorage.setItem(key, value);
+        this.dirtyMemoryKeys.delete(key);
       } catch (e2) {
+        this.dirtyMemoryKeys.add(key);
         console.warn(`localStorage quota still exceeded for ${key}. Kept safely in in-memory cache.`);
       }
     }
@@ -493,6 +504,7 @@ export class StorageService {
 
   public static safeRemoveItem(key: string): void {
     this.inMemoryCache.delete(key);
+    this.dirtyMemoryKeys.delete(key);
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         localStorage.removeItem(key);
@@ -536,8 +548,8 @@ export class StorageService {
     return JSON.parse(JSON.stringify(data));
   }
 
-  // Helper to merge cloud and local lists without losing newly added local items
-  private static mergeLists<T extends { id: string }>(cloudItems: T[], localItems: T[]): T[] {
+  // Helper to merge cloud and local lists without losing newer local edits
+  private static mergeLists<T extends { id: string; updatedAt?: string; createdAt?: string }>(cloudItems: T[], localItems: T[]): T[] {
     const map = new Map<string, T>();
     // Seed with local items
     (localItems || []).forEach(item => {
@@ -545,9 +557,17 @@ export class StorageService {
         map.set(item.id, item);
       }
     });
-    // Cloud items take precedence and overwrite
+    // Cloud items overwrite unless local item has a strictly newer updatedAt
     (cloudItems || []).forEach(item => {
       if (item && item.id) {
+        const existing = map.get(item.id);
+        if (existing) {
+          const localUpdated = existing.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
+          const cloudUpdated = item.updatedAt ? Date.parse(item.updatedAt) || 0 : 0;
+          if (localUpdated > cloudUpdated) {
+            return;
+          }
+        }
         map.set(item.id, item);
       }
     });
@@ -583,33 +603,493 @@ export class StorageService {
     } catch {}
   }
 
-  public static getDeletedSaleIds(): Set<string> {
+  private static saleWriteQueues: Map<string, Promise<void>> = new Map();
+  private static activeSaleCloudOps: Set<string> = new Set();
+
+  private static getSaleTimestampMs(sale?: Partial<SalesRecord> | null): number {
+    if (!sale) return 0;
+    const raw = sale.deletedAt || sale.updatedAt || sale.createdAt || '';
+    if (!raw) return 0;
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  private static getDeletedSaleMap(): Record<string, string> {
     try {
       const raw = this.safeGetItem(STORAGE_KEYS.DELETED_SALES);
       if (raw) {
-        const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) return new Set(arr);
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const migrated: Record<string, string> = {};
+          parsed.forEach(id => {
+            if (typeof id === 'string' && id) migrated[id] = '';
+          });
+          return migrated;
+        }
+        if (parsed && typeof parsed === 'object') {
+          return parsed as Record<string, string>;
+        }
       }
     } catch {}
-    return new Set<string>();
+    return {};
   }
 
-  public static recordDeletedSaleId(id: string): void {
+  private static saveDeletedSaleMap(map: Record<string, string>): void {
+    this.safeSetItem(STORAGE_KEYS.DELETED_SALES, JSON.stringify(map));
+  }
+
+  public static getDeletedSaleIds(): Set<string> {
+    return new Set<string>(Object.keys(this.getDeletedSaleMap()));
+  }
+
+  public static recordDeletedSaleId(id: string, deletedAt?: string): void {
     try {
       if (!id) return;
-      const set = this.getDeletedSaleIds();
-      set.add(id);
-      this.safeSetItem(STORAGE_KEYS.DELETED_SALES, JSON.stringify(Array.from(set)));
+      const map = this.getDeletedSaleMap();
+      const prevTs = map[id] ? Date.parse(map[id]) || 0 : 0;
+      const nextIso = deletedAt || new Date(Math.max(Date.now(), prevTs + 1)).toISOString();
+      map[id] = nextIso;
+      this.saveDeletedSaleMap(map);
     } catch {}
   }
 
   public static clearDeletedSaleId(id: string): void {
     try {
       if (!id) return;
-      const set = this.getDeletedSaleIds();
-      set.delete(id);
-      this.safeSetItem(STORAGE_KEYS.DELETED_SALES, JSON.stringify(Array.from(set)));
+      const map = this.getDeletedSaleMap();
+      if (id in map) {
+        delete map[id];
+        this.saveDeletedSaleMap(map);
+      }
     } catch {}
+  }
+
+  private static getPendingSaleAdds(): Set<string> {
+    try {
+      const raw = this.safeGetItem(STORAGE_KEYS.PENDING_SALE_ADDS);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return new Set(arr.filter((x): x is string => typeof x === 'string' && Boolean(x)));
+      }
+    } catch {}
+    return new Set<string>();
+  }
+
+  private static savePendingSaleAdds(set: Set<string>): void {
+    this.safeSetItem(STORAGE_KEYS.PENDING_SALE_ADDS, JSON.stringify(Array.from(set)));
+  }
+
+  private static getPendingSaleUpdates(): Record<string, SalesRecord> {
+    try {
+      const raw = this.safeGetItem(STORAGE_KEYS.PENDING_SALE_UPDATES);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, SalesRecord>;
+        }
+      }
+    } catch {}
+    return {};
+  }
+
+  private static savePendingSaleUpdates(map: Record<string, SalesRecord>): void {
+    this.safeSetItem(STORAGE_KEYS.PENDING_SALE_UPDATES, JSON.stringify(map));
+  }
+
+  private static getPendingSaleDeletes(): Record<string, string> {
+    try {
+      const raw = this.safeGetItem(STORAGE_KEYS.PENDING_SALE_DELETES);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, string>;
+        }
+      }
+    } catch {}
+    return {};
+  }
+
+  private static savePendingSaleDeletes(map: Record<string, string>): void {
+    this.safeSetItem(STORAGE_KEYS.PENDING_SALE_DELETES, JSON.stringify(map));
+  }
+
+  private static getSyncedSaleIds(): Set<string> {
+    try {
+      const raw = this.safeGetItem(STORAGE_KEYS.SYNCED_SALES);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return new Set(arr.filter((x): x is string => typeof x === 'string' && Boolean(x)));
+      }
+    } catch {}
+    return new Set<string>();
+  }
+
+  private static saveSyncedSaleIds(set: Set<string>): void {
+    this.safeSetItem(STORAGE_KEYS.SYNCED_SALES, JSON.stringify(Array.from(set)));
+  }
+
+  private static enqueueSaleCloudOp(saleId: string, op: () => Promise<void>): Promise<void> {
+    const prev = this.saleWriteQueues.get(saleId) || Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(async () => {
+        this.activeSaleCloudOps.add(saleId);
+        try {
+          await op();
+        } finally {
+          this.activeSaleCloudOps.delete(saleId);
+        }
+      });
+    this.saleWriteQueues.set(saleId, next);
+    next.finally(() => {
+      if (this.saleWriteQueues.get(saleId) === next) {
+        this.saleWriteQueues.delete(saleId);
+      }
+    });
+    return next;
+  }
+
+  private static async purgeMismatchedSaleDocs(saleId: string): Promise<void> {
+    if (!db) return;
+    try {
+      const dupSnap = await getDocs(query(collection(db, 'sales'), where('id', '==', saleId)));
+      for (const docItem of dupSnap.docs) {
+        if (docItem.id !== saleId) {
+          await deleteDoc(docItem.ref).catch(() => {});
+        }
+      }
+    } catch {
+      // ignore query cleanup failure
+    }
+  }
+
+  private static syncSaleToCloud(sale: SalesRecord): Promise<void> {
+    if (!db) return Promise.resolve();
+    return this.enqueueSaleCloudOp(sale.id, async () => {
+      // Never overwrite if a delete happened after this edit was queued
+      const pendingDeletes = this.getPendingSaleDeletes();
+      const deletedMap = this.getDeletedSaleMap();
+      if (pendingDeletes[sale.id] !== undefined || deletedMap[sale.id] !== undefined) {
+        return;
+      }
+
+      const pendingUpdates = this.getPendingSaleUpdates();
+      const latestPending = pendingUpdates[sale.id];
+      const targetSale =
+        latestPending && this.getSaleTimestampMs(latestPending) >= this.getSaleTimestampMs(sale)
+          ? latestPending
+          : sale;
+
+      const ok = await this.syncToCloud('sales', targetSale.id, targetSale, false);
+      if (ok) {
+        await this.purgeMismatchedSaleDocs(targetSale.id);
+
+        const adds = this.getPendingSaleAdds();
+        if (adds.has(targetSale.id)) {
+          adds.delete(targetSale.id);
+          this.savePendingSaleAdds(adds);
+        }
+
+        const curUpdates = this.getPendingSaleUpdates();
+        const stillPending = curUpdates[targetSale.id];
+        if (stillPending && this.getSaleTimestampMs(stillPending) <= this.getSaleTimestampMs(targetSale)) {
+          delete curUpdates[targetSale.id];
+          this.savePendingSaleUpdates(curUpdates);
+        }
+
+        const synced = this.getSyncedSaleIds();
+        if (!synced.has(targetSale.id)) {
+          synced.add(targetSale.id);
+          this.saveSyncedSaleIds(synced);
+        }
+      }
+    });
+  }
+
+  private static syncSaleDeletionToCloud(id: string, storeId?: string, deletedAt?: string): Promise<void> {
+    if (!db) return Promise.resolve();
+    return this.enqueueSaleCloudOp(id, async () => {
+      const deletedMap = this.getDeletedSaleMap();
+      const resolvedDeletedAt = deletedAt || deletedMap[id] || new Date().toISOString();
+      const tombstone: SalesRecord = {
+        id,
+        storeId: storeId || this.getCurrentUser()?.storeId || '',
+        date: '',
+        omzet: 0,
+        pcsSold: 0,
+        packagesSold: 0,
+        recordedBy: '',
+        createdAt: resolvedDeletedAt,
+        updatedAt: resolvedDeletedAt,
+        deletedAt: resolvedDeletedAt,
+        isDeleted: true,
+      };
+
+      const ok = await this.syncToCloud('sales', id, tombstone, false);
+      if (ok) {
+        await this.purgeMismatchedSaleDocs(id);
+
+        const curPendingDeletes = this.getPendingSaleDeletes();
+        if (id in curPendingDeletes) {
+          delete curPendingDeletes[id];
+          this.savePendingSaleDeletes(curPendingDeletes);
+        }
+      }
+    });
+  }
+
+  /**
+   * Reconciles cloud sales documents with local sales, tombstones, and pending mutations.
+   * Ensures local edits are never overwritten by stale cloud state and deleted records never resurrect.
+   */
+  public static reconcileSalesWithCloud(
+    cloudDocs: Array<{ docId: string; ref?: any; data: SalesRecord }>,
+    options: { isServerConfirmed: boolean; skipCloudCatchup?: boolean }
+  ): SalesRecord[] {
+    const deletedMap = this.getDeletedSaleMap();
+    const pendingAdds = this.getPendingSaleAdds();
+    const pendingUpdates = this.getPendingSaleUpdates();
+    const pendingDeletes = this.getPendingSaleDeletes();
+    const syncedIds = this.getSyncedSaleIds();
+
+    let deletedChanged = false;
+    let pendingAddsChanged = false;
+    let pendingUpdatesChanged = false;
+    let pendingDeletesChanged = false;
+    let syncedChanged = false;
+
+    const rawLocal = this.safeGetItem(STORAGE_KEYS.SALES);
+    let localSales: SalesRecord[] = [];
+    try {
+      const parsed = rawLocal ? JSON.parse(rawLocal) : [];
+      if (Array.isArray(parsed)) localSales = parsed;
+    } catch {
+      localSales = [];
+    }
+
+    // 1. Deduplicate cloud docs by resolved sale.id (handles any mismatched Firestore docSnap.id)
+    const cloudById = new Map<string, { docId: string; ref?: any; data: SalesRecord }>();
+    const redundantRefs: any[] = [];
+
+    (cloudDocs || []).forEach(entry => {
+      if (!entry || !entry.data) return;
+      const resolvedId = entry.data.id || entry.docId;
+      if (!resolvedId) return;
+      const normalized: SalesRecord = entry.data.id ? entry.data : { ...entry.data, id: resolvedId };
+      const existing = cloudById.get(resolvedId);
+      if (!existing) {
+        cloudById.set(resolvedId, { docId: entry.docId, ref: entry.ref, data: normalized });
+      } else {
+        const existingTs = this.getSaleTimestampMs(existing.data);
+        const candidateTs = this.getSaleTimestampMs(normalized);
+        const candidateWins =
+          candidateTs > existingTs ||
+          (candidateTs === existingTs &&
+            ((normalized.isDeleted && !existing.data.isDeleted) ||
+              (normalized.isDeleted === existing.data.isDeleted && entry.docId === resolvedId && existing.docId !== resolvedId)));
+        if (candidateWins) {
+          if (existing.docId !== resolvedId && existing.ref) redundantRefs.push(existing.ref);
+          cloudById.set(resolvedId, { docId: entry.docId, ref: entry.ref, data: normalized });
+        } else {
+          if (entry.docId !== resolvedId && entry.ref) redundantRefs.push(entry.ref);
+        }
+      }
+    });
+
+    if (redundantRefs.length > 0 && !options.skipCloudCatchup && db) {
+      redundantRefs.forEach(ref => {
+        deleteDoc(ref).catch(() => {});
+      });
+    }
+
+    const activeCloudMap = new Map<string, SalesRecord>();
+    const toPushToCloud = new Map<string, SalesRecord>();
+    const toDeleteInCloud = new Map<string, { storeId?: string; deletedAt?: string }>();
+
+    cloudById.forEach(({ docId, data }, id) => {
+      const cloudTs = this.getSaleTimestampMs(data);
+      const pendingEdit = pendingUpdates[id];
+      const pendingAddActive = pendingAdds.has(id);
+
+      if (data.isDeleted) {
+        const deletedAtIso = data.deletedAt || data.updatedAt || new Date().toISOString();
+        const deletedTs = Date.parse(deletedAtIso) || cloudTs;
+        const localPendingTs = Math.max(
+          pendingEdit ? this.getSaleTimestampMs(pendingEdit) : 0,
+          pendingAddActive ? this.getSaleTimestampMs(localSales.find(s => s.id === id)) : 0
+        );
+
+        if (localPendingTs > deletedTs && pendingEdit) {
+          // Local re-write happened strictly after cloud deletion
+          activeCloudMap.set(id, pendingEdit);
+          toPushToCloud.set(id, pendingEdit);
+        } else {
+          if (deletedMap[id] === undefined || (Date.parse(deletedMap[id] || '') || 0) < deletedTs) {
+            deletedMap[id] = deletedAtIso;
+            deletedChanged = true;
+          }
+          if (id in pendingDeletes) {
+            delete pendingDeletes[id];
+            pendingDeletesChanged = true;
+          }
+          if (id in pendingUpdates) {
+            delete pendingUpdates[id];
+            pendingUpdatesChanged = true;
+          }
+          if (pendingAdds.has(id)) {
+            pendingAdds.delete(id);
+            pendingAddsChanged = true;
+          }
+          if (syncedIds.delete(id)) {
+            syncedChanged = true;
+          }
+          // Clean up duplicate doc if docId !== id
+          if (docId !== id && !options.skipCloudCatchup && db) {
+            const ref = cloudById.get(id)?.ref;
+            if (ref) deleteDoc(ref).catch(() => {});
+          }
+        }
+        return;
+      }
+
+      // Cloud document is active (not marked isDeleted)
+      const isLocallyDeleted = deletedMap[id] !== undefined || pendingDeletes[id] !== undefined;
+      if (isLocallyDeleted) {
+        toDeleteInCloud.set(id, {
+          storeId: data.storeId,
+          deletedAt: pendingDeletes[id] || deletedMap[id] || new Date().toISOString(),
+        });
+        return;
+      }
+
+      if (!syncedIds.has(id)) {
+        syncedIds.add(id);
+        syncedChanged = true;
+      }
+
+      if (pendingAddActive && cloudTs >= 0) {
+        pendingAdds.delete(id);
+        pendingAddsChanged = true;
+      }
+
+      if (pendingEdit) {
+        const pendingTs = this.getSaleTimestampMs(pendingEdit);
+        if (cloudTs >= pendingTs) {
+          // Cloud already caught up to (or ahead of) our pending edit
+          delete pendingUpdates[id];
+          pendingUpdatesChanged = true;
+          activeCloudMap.set(id, data);
+        } else {
+          // Pending local edit is newer than stale cloud snapshot -> keep pending edit & ensure push
+          activeCloudMap.set(id, pendingEdit);
+          toPushToCloud.set(id, pendingEdit);
+        }
+      } else {
+        activeCloudMap.set(id, data);
+      }
+
+      // Normalize legacy mismatched Firestore doc ID into canonical sales/{id}
+      if (docId !== id && !options.skipCloudCatchup && db) {
+        toPushToCloud.set(id, activeCloudMap.get(id)!);
+      }
+    });
+
+    const mergedMap = new Map<string, SalesRecord>();
+
+    // Seed with reconciled cloud / pending-over-cloud items first
+    activeCloudMap.forEach((item, id) => {
+      mergedMap.set(id, item);
+    });
+
+    // Reconcile local items
+    localSales.forEach(localItem => {
+      if (!localItem || !localItem.id) return;
+      const id = localItem.id;
+      if (localItem.isDeleted || deletedMap[id] !== undefined || pendingDeletes[id] !== undefined) {
+        return;
+      }
+
+      const cloudItem = activeCloudMap.get(id);
+      if (cloudItem) {
+        const localTs = this.getSaleTimestampMs(localItem);
+        const cloudTs = this.getSaleTimestampMs(cloudItem);
+        if (localTs > cloudTs) {
+          mergedMap.set(id, localItem);
+          toPushToCloud.set(id, localItem);
+        }
+        return;
+      }
+
+      // Item is in localSales, NOT in cloudById (neither active nor soft-deleted tombstone)
+      if (pendingAdds.has(id) || pendingUpdates[id]) {
+        const itemToKeep = pendingUpdates[id] || localItem;
+        mergedMap.set(id, itemToKeep);
+        toPushToCloud.set(id, itemToKeep);
+      } else if (options.isServerConfirmed && syncedIds.has(id)) {
+        // Was previously synced with cloud, now absent from server snapshot -> deleted remotely
+        syncedIds.delete(id);
+        syncedChanged = true;
+        deletedMap[id] = new Date().toISOString();
+        deletedChanged = true;
+      } else if (!options.isServerConfirmed) {
+        // Cache-only snapshot: preserve local record until server confirms
+        mergedMap.set(id, localItem);
+      } else {
+        // Legacy local-only item created prior to SYNCED_SALES tracking: upload once
+        mergedMap.set(id, localItem);
+        pendingAdds.add(id);
+        pendingAddsChanged = true;
+        toPushToCloud.set(id, localItem);
+      }
+    });
+
+    // Ensure any pending updates/adds missing from localSales are still preserved
+    Object.values(pendingUpdates).forEach(pendingRec => {
+      if (
+        pendingRec &&
+        pendingRec.id &&
+        !pendingRec.isDeleted &&
+        deletedMap[pendingRec.id] === undefined &&
+        pendingDeletes[pendingRec.id] === undefined &&
+        !mergedMap.has(pendingRec.id)
+      ) {
+        mergedMap.set(pendingRec.id, pendingRec);
+        toPushToCloud.set(pendingRec.id, pendingRec);
+      }
+    });
+
+    // Ensure any pending deletes not seen in cloud still get pushed to cloud
+    Object.entries(pendingDeletes).forEach(([id, delAt]) => {
+      if (!toDeleteInCloud.has(id)) {
+        toDeleteInCloud.set(id, { deletedAt: delAt });
+      }
+    });
+
+    const result = Array.from(mergedMap.values()).filter(
+      s => s && s.id && !s.isDeleted && deletedMap[s.id] === undefined && pendingDeletes[s.id] === undefined
+    );
+
+    if (deletedChanged) this.saveDeletedSaleMap(deletedMap);
+    if (pendingAddsChanged) this.savePendingSaleAdds(pendingAdds);
+    if (pendingUpdatesChanged) this.savePendingSaleUpdates(pendingUpdates);
+    if (pendingDeletesChanged) this.savePendingSaleDeletes(pendingDeletes);
+    if (syncedChanged) this.saveSyncedSaleIds(syncedIds);
+    this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(result));
+
+    if (!options.skipCloudCatchup && db) {
+      toDeleteInCloud.forEach((meta, id) => {
+        if (!this.activeSaleCloudOps.has(id)) {
+          this.syncSaleDeletionToCloud(id, meta.storeId, meta.deletedAt);
+        }
+      });
+      toPushToCloud.forEach((sale, id) => {
+        if (!this.activeSaleCloudOps.has(id)) {
+          this.syncSaleToCloud(sale);
+        }
+      });
+    }
+
+    return result;
   }
 
   public static deduplicateEmployees(list: Employee[]): Employee[] {
@@ -798,33 +1278,18 @@ export class StorageService {
           });
         }
 
-        // 3. Sync sales
+        // 3. Sync sales (timestamp-aware conflict resolution + tombstone enforcement)
         const salesSnap = await getDocs(collection(db, 'sales'));
         FirestoreTelemetry.recordReads(salesSnap.size || 1, 'sales', 'Sinkronisasi transaksi penjualan');
-        const deletedSaleIds = this.getDeletedSaleIds();
-        const localSalesRaw = this.safeGetItem(STORAGE_KEYS.SALES);
-        let localSales: SalesRecord[] = localSalesRaw ? JSON.parse(localSalesRaw) : [];
-        localSales = localSales.filter(s => !deletedSaleIds.has(s.id));
-        
-        if (!salesSnap.empty) {
-          const cloudSales: SalesRecord[] = [];
-          salesSnap.forEach(d => {
-            const saleData = d.data() as SalesRecord;
-            if (deletedSaleIds.has(saleData.id)) {
-              // Purge deleted sale from cloud
-              deleteDoc(d.ref).catch(() => {});
-            } else {
-              cloudSales.push(saleData);
-            }
+        const cloudSaleDocs: Array<{ docId: string; ref: any; data: SalesRecord }> = [];
+        salesSnap.forEach(d => {
+          cloudSaleDocs.push({
+            docId: d.id,
+            ref: d.ref,
+            data: d.data() as SalesRecord,
           });
-          const merged = this.mergeLists(cloudSales, localSales).filter(s => !deletedSaleIds.has(s.id));
-          this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(merged));
-          localSales.forEach(s => {
-            if (!cloudSales.some(c => c.id === s.id) && !deletedSaleIds.has(s.id)) {
-              this.syncToCloud('sales', s.id, s);
-            }
-          });
-        }
+        });
+        this.reconcileSalesWithCloud(cloudSaleDocs, { isServerConfirmed: true });
 
         // 4. Sync returns
         const returnsSnap = await getDocs(collection(db, 'returns'));
@@ -962,18 +1427,17 @@ export class StorageService {
       const unsubSales = onSnapshot(collection(db, 'sales'), (snapshot) => {
         const changes = snapshot.docChanges().length;
         if (changes > 0) FirestoreTelemetry.recordReads(changes, 'sales', 'Pembaruan realtime Penjualan');
-        const deletedSaleIds = this.getDeletedSaleIds();
-        const cloudSales: SalesRecord[] = [];
+        const cloudSaleDocs: Array<{ docId: string; ref: any; data: SalesRecord }> = [];
         snapshot.forEach(docSnap => {
-          const s = docSnap.data() as SalesRecord;
-          if (!deletedSaleIds.has(s.id)) {
-            cloudSales.push(s);
-          }
+          cloudSaleDocs.push({
+            docId: docSnap.id,
+            ref: docSnap.ref,
+            data: docSnap.data() as SalesRecord,
+          });
         });
-        const localRaw = this.safeGetItem(STORAGE_KEYS.SALES);
-        const localSales: SalesRecord[] = localRaw ? JSON.parse(localRaw) : [];
-        const merged = this.mergeLists(cloudSales, localSales).filter(s => !deletedSaleIds.has(s.id));
-        this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(merged));
+        this.reconcileSalesWithCloud(cloudSaleDocs, {
+          isServerConfirmed: !snapshot.metadata.fromCache,
+        });
         this.notifyListeners('sales');
         this.notifyListeners('all');
       }, (err) => console.warn('Realtime sales listener notice:', err));
@@ -1725,7 +2189,7 @@ export class StorageService {
       const all: SalesRecord[] = JSON.parse(raw);
       if (!Array.isArray(all)) return [];
       const deletedIds = this.getDeletedSaleIds();
-      return all.filter(s => s && s.storeId === storeId && !deletedIds.has(s.id));
+      return all.filter(s => s && s.storeId === storeId && !s.isDeleted && !deletedIds.has(s.id));
     } catch {
       return [];
     }
@@ -1734,13 +2198,37 @@ export class StorageService {
   static addSale(sale: SalesRecord) {
     try {
       this.clearDeletedSaleId(sale.id);
+      const pendingDeletes = this.getPendingSaleDeletes();
+      if (sale.id in pendingDeletes) {
+        delete pendingDeletes[sale.id];
+        this.savePendingSaleDeletes(pendingDeletes);
+      }
+
+      const nowIso = new Date().toISOString();
+      const stampedSale: SalesRecord = {
+        ...sale,
+        createdAt: sale.createdAt || nowIso,
+        updatedAt: sale.updatedAt || nowIso,
+        isDeleted: false,
+      };
+      delete stampedSale.deletedAt;
+
       const raw = this.safeGetItem(STORAGE_KEYS.SALES);
       let all: SalesRecord[] = raw ? JSON.parse(raw) : [];
       const deletedIds = this.getDeletedSaleIds();
-      all = all.filter(s => !deletedIds.has(s.id));
-      all.unshift(sale);
+      all = all.filter(s => s && s.id !== stampedSale.id && !s.isDeleted && !deletedIds.has(s.id));
+      all.unshift(stampedSale);
       this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
-      this.syncToCloud('sales', sale.id, sale, false);
+
+      const adds = this.getPendingSaleAdds();
+      adds.add(stampedSale.id);
+      this.savePendingSaleAdds(adds);
+
+      const updates = this.getPendingSaleUpdates();
+      updates[stampedSale.id] = stampedSale;
+      this.savePendingSaleUpdates(updates);
+
+      this.syncSaleToCloud(stampedSale);
       this.notifyListeners('sales');
       return true;
     } catch (e) {
@@ -1752,16 +2240,45 @@ export class StorageService {
   static updateSale(sale: SalesRecord) {
     try {
       this.clearDeletedSaleId(sale.id);
+      const pendingDeletes = this.getPendingSaleDeletes();
+      if (sale.id in pendingDeletes) {
+        delete pendingDeletes[sale.id];
+        this.savePendingSaleDeletes(pendingDeletes);
+      }
+
       const raw = this.safeGetItem(STORAGE_KEYS.SALES);
       let all: SalesRecord[] = raw ? JSON.parse(raw) : [];
-      const idx = all.findIndex(s => s.id === sale.id);
+      const idx = all.findIndex(s => s && s.id === sale.id);
+      const prevRecord = idx !== -1 ? all[idx] : undefined;
+      const pendingUpdates = this.getPendingSaleUpdates();
+      const prevPending = pendingUpdates[sale.id];
+
+      const prevMaxTs = Math.max(
+        this.getSaleTimestampMs(prevRecord),
+        this.getSaleTimestampMs(prevPending),
+        this.getSaleTimestampMs(sale)
+      );
+      const nextUpdatedAt = new Date(Math.max(Date.now(), prevMaxTs + 1)).toISOString();
+
+      const stampedSale: SalesRecord = {
+        ...sale,
+        createdAt: sale.createdAt || prevRecord?.createdAt || nextUpdatedAt,
+        updatedAt: nextUpdatedAt,
+        isDeleted: false,
+      };
+      delete stampedSale.deletedAt;
+
       if (idx !== -1) {
-        all[idx] = sale;
+        all[idx] = stampedSale;
       } else {
-        all.unshift(sale);
+        all.unshift(stampedSale);
       }
       this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
-      this.syncToCloud('sales', sale.id, sale, false);
+
+      pendingUpdates[stampedSale.id] = stampedSale;
+      this.savePendingSaleUpdates(pendingUpdates);
+
+      this.syncSaleToCloud(stampedSale);
       this.notifyListeners('sales');
       return true;
     } catch (e) {
@@ -1772,12 +2289,43 @@ export class StorageService {
 
   static deleteSale(id: string) {
     try {
-      this.recordDeletedSaleId(id);
       const raw = this.safeGetItem(STORAGE_KEYS.SALES);
       let all: SalesRecord[] = raw ? JSON.parse(raw) : [];
-      all = all.filter(s => s.id !== id);
+      const target = all.find(s => s && s.id === id);
+
+      const prevDeletedMap = this.getDeletedSaleMap();
+      const prevTs = Math.max(
+        prevDeletedMap[id] ? Date.parse(prevDeletedMap[id]) || 0 : 0,
+        this.getSaleTimestampMs(target)
+      );
+      const deletedAt = new Date(Math.max(Date.now(), prevTs + 1)).toISOString();
+
+      this.recordDeletedSaleId(id, deletedAt);
+
+      const pendingAdds = this.getPendingSaleAdds();
+      if (pendingAdds.delete(id)) {
+        this.savePendingSaleAdds(pendingAdds);
+      }
+
+      const pendingUpdates = this.getPendingSaleUpdates();
+      if (id in pendingUpdates) {
+        delete pendingUpdates[id];
+        this.savePendingSaleUpdates(pendingUpdates);
+      }
+
+      const pendingDeletes = this.getPendingSaleDeletes();
+      pendingDeletes[id] = deletedAt;
+      this.savePendingSaleDeletes(pendingDeletes);
+
+      const synced = this.getSyncedSaleIds();
+      if (synced.delete(id)) {
+        this.saveSyncedSaleIds(synced);
+      }
+
+      all = all.filter(s => s && s.id !== id);
       this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
-      this.deleteFromCloud('sales', id);
+
+      this.syncSaleDeletionToCloud(id, target?.storeId, deletedAt);
       this.notifyListeners('sales');
       return true;
     } catch (e) {
@@ -1790,27 +2338,53 @@ export class StorageService {
     try {
       const raw = this.safeGetItem(STORAGE_KEYS.SALES);
       let all: SalesRecord[] = raw ? JSON.parse(raw) : [];
-      const toDelete = all.filter(s => s.storeId === storeId);
-      toDelete.forEach(item => this.recordDeletedSaleId(item.id));
-      all = all.filter(s => s.storeId !== storeId);
+      const toDelete = all.filter(s => s && s.storeId === storeId);
+      const deletedAt = new Date().toISOString();
+
+      const pendingAdds = this.getPendingSaleAdds();
+      const pendingUpdates = this.getPendingSaleUpdates();
+      const pendingDeletes = this.getPendingSaleDeletes();
+      const synced = this.getSyncedSaleIds();
+
+      const idsToDelete = new Set<string>();
+      toDelete.forEach(item => {
+        if (!item?.id) return;
+        idsToDelete.add(item.id);
+        this.recordDeletedSaleId(item.id, deletedAt);
+        pendingAdds.delete(item.id);
+        delete pendingUpdates[item.id];
+        pendingDeletes[item.id] = deletedAt;
+        synced.delete(item.id);
+      });
+
+      all = all.filter(s => s && s.storeId !== storeId);
       this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
+      this.savePendingSaleAdds(pendingAdds);
+      this.savePendingSaleUpdates(pendingUpdates);
+      this.savePendingSaleDeletes(pendingDeletes);
+      this.saveSyncedSaleIds(synced);
 
-      // Remove from cloud
-      for (const item of toDelete) {
-        await this.deleteFromCloud('sales', item.id);
-      }
-
-      // Batch query cloud to eliminate any remaining sales for this store
+      // Query cloud to capture any store sales not yet in local list
       if (db) {
         try {
           const snap = await getDocs(query(collection(db, 'sales'), where('storeId', '==', storeId)));
-          for (const docItem of snap.docs) {
-            this.recordDeletedSaleId(docItem.id);
-            await deleteDoc(docItem.ref);
-          }
+          snap.docs.forEach(docItem => {
+            const data = docItem.data() as SalesRecord;
+            const resolvedId = data?.id || docItem.id;
+            if (resolvedId) {
+              idsToDelete.add(resolvedId);
+              this.recordDeletedSaleId(resolvedId, deletedAt);
+              pendingDeletes[resolvedId] = deletedAt;
+            }
+          });
+          this.savePendingSaleDeletes(pendingDeletes);
         } catch (cloudErr) {
-          console.warn('Cloud batch delete notice:', cloudErr);
+          console.warn('Cloud batch query notice:', cloudErr);
         }
+      }
+
+      for (const id of idsToDelete) {
+        await this.syncSaleDeletionToCloud(id, storeId, deletedAt);
       }
 
       this.notifyListeners('sales');

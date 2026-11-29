@@ -267,6 +267,9 @@ export interface SalesRecord {
   recordedById?: string;
   recordedBy: string;
   createdAt: string;
+  updatedAt?: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
 }
 
 export interface ReturnRecord {

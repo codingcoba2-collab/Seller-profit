@@ -73,6 +73,8 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [errorMessage, setErrorMessage] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const editingIdRef = React.useRef<string | null>(null);
+  editingIdRef.current = editingId;
   const [viewingDetailSale, setViewingDetailSale] = useState<SalesRecord | null>(null);
 
   // Confirmation Modal State
@@ -231,25 +233,27 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
     const empList = StorageService.getEmployees(currentUser.storeId);
     setEmployees(empList);
 
-    // Default select first host if available (prioritize non-training host/owner)
-    const hosts = empList.filter(e => e.roles?.includes('host') || e.roles?.includes('owner'));
-    const fallbackTrainingHosts = empList.filter(e => e.roles?.includes('training'));
-    const defaultHostId =
-      hosts.length > 0
-        ? hosts[0].id
-        : fallbackTrainingHosts.length > 0
-        ? fallbackTrainingHosts[0].id
-        : currentUser.id;
-    if (defaultHostId) {
-      setSelectedHostIds(prev => prev.length === 0 ? [defaultHostId] : prev);
-    }
+    if (!editingIdRef.current) {
+      // Default select first host if available (prioritize non-training host/owner)
+      const hosts = empList.filter(e => e.roles?.includes('host') || e.roles?.includes('owner'));
+      const fallbackTrainingHosts = empList.filter(e => e.roles?.includes('training'));
+      const defaultHostId =
+        hosts.length > 0
+          ? hosts[0].id
+          : fallbackTrainingHosts.length > 0
+          ? fallbackTrainingHosts[0].id
+          : currentUser.id;
+      if (defaultHostId) {
+        setSelectedHostIds(prev => prev.length === 0 ? [defaultHostId] : prev);
+      }
 
-    // Default select first admin_toko if available
-    const admins = empList.filter(e => e.roles?.includes('admin_toko') || e.roles?.includes('owner'));
-    const defaultAdminId = admins.length > 0 ? admins[0].id : currentUser.id;
-    if (defaultAdminId) {
-      setSelectedAdminIds(prev => prev.length === 0 ? [defaultAdminId] : prev);
-      setSelectedCashierAdminIds(prev => prev.length === 0 ? [defaultAdminId] : prev);
+      // Default select first admin_toko if available
+      const admins = empList.filter(e => e.roles?.includes('admin_toko') || e.roles?.includes('owner'));
+      const defaultAdminId = admins.length > 0 ? admins[0].id : currentUser.id;
+      if (defaultAdminId) {
+        setSelectedAdminIds(prev => prev.length === 0 ? [defaultAdminId] : prev);
+        setSelectedCashierAdminIds(prev => prev.length === 0 ? [defaultAdminId] : prev);
+      }
     }
   };
 
@@ -709,6 +713,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       recordedById: prevRecord?.recordedById || currentUser.id,
       recordedBy: prevRecord?.recordedBy || currentUser.name,
       createdAt: prevRecord?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
 
     const executeSave = () => {
@@ -794,6 +799,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       recordedById: prevRecord?.recordedById || currentUser.id,
       recordedBy: prevRecord?.recordedBy || currentUser.name,
       createdAt: prevRecord?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
 
     const executeSave = () => {

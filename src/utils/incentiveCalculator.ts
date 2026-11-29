@@ -644,7 +644,7 @@ function isSaleHostMatchedToEmployee(s: SalesRecord, emp: Employee): boolean {
   );
 }
 
-function isSaleAdminMatchedToEmployee(s: SalesRecord, emp: Employee): boolean {
+export function isSaleAdminMatchedToEmployee(s: SalesRecord, emp: Employee): boolean {
   const empNameLower = (emp.name || '').trim().toLowerCase();
   return Boolean(
     s.adminIds?.includes(emp.id) ||

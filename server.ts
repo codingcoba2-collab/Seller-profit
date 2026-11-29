@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import dotenv from 'dotenv';
 import { processAiCalculateBundle } from './server/pricingAi';
 
@@ -14,25 +14,28 @@ async function startServer() {
   app.use(express.json({ limit: '10mb' }));
 
   // Network health check endpoint for online-only connectivity verification
-  app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', online: true, timestamp: Date.now() });
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok', online: true, timestamp: Date.now(), time: new Date().toISOString() });
   });
 
   // Initialize Gemini client lazily/safely
   let genAI: GoogleGenAI | null = null;
   function getAI() {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      const err: any = new Error('GEMINI_API_KEY belum dikonfigurasi. Silakan periksa panel Settings > Secrets.');
+      err.status = 500;
+      err.code = 'API_KEY_MISSING';
+      throw err;
+    }
     if (!genAI) {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        throw new Error('GEMINI_API_KEY environment variable is not configured');
-      }
-      genAI = new GoogleGenAI({ 
+      genAI = new GoogleGenAI({
         apiKey,
         httpOptions: {
           headers: {
             'User-Agent': 'aistudio-build',
-          }
-        }
+          },
+        },
       });
     }
     return genAI;
@@ -41,11 +44,16 @@ async function startServer() {
   // Cooldown cache to track model rate limits (429) and high-demand spikes (503)
   const modelCooldowns = new Map<string, number>();
 
-  // Resilient JSON generator with automatic fallback across fast models with adequate per-call timeout
-  async function generateJsonWithAi(prompt: string, systemInstruction?: string, temperature = 0.4) {
+  // Resilient JSON generator using approved Gemini models with optional responseSchema and exponential backoff
+  async function generateJsonWithAi(
+    prompt: string,
+    systemInstruction?: string,
+    schemaOrUnused?: Record<string, any> | number
+  ) {
     const aiClient = getAI();
-    // Prioritized model fallback list as specified in gemini-api skill
-    const candidateModels = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+    const responseSchema =
+      schemaOrUnused && typeof schemaOrUnused === 'object' ? schemaOrUnused : undefined;
+    const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
     const now = Date.now();
     let lastError: any = null;
 
@@ -55,179 +63,238 @@ async function startServer() {
         continue;
       }
 
-      try {
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error(`Timeout calling model ${model} after 20000ms`)), 20000)
-        );
+      const maxAttempts = 2;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`Timeout calling model ${model} after 25000ms`)), 25000)
+          );
 
-        const response: any = await Promise.race([
-          aiClient.models.generateContent({
-            model,
-            contents: prompt,
-            config: {
-              ...(systemInstruction ? { systemInstruction } : {}),
-              responseMimeType: 'application/json',
-              temperature,
-            },
-          }),
-          timeoutPromise,
-        ]);
+          const response: any = await Promise.race([
+            aiClient.models.generateContent({
+              model,
+              contents: prompt,
+              config: {
+                ...(systemInstruction ? { systemInstruction } : {}),
+                responseMimeType: 'application/json',
+                ...(responseSchema ? { responseSchema } : {}),
+              },
+            }),
+            timeoutPromise,
+          ]);
 
-        const rawText = response.text?.trim() || '{}';
-        let cleanedText = rawText;
-        if (cleanedText.includes('```')) {
-          cleanedText = cleanedText.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+          const rawText = (response?.text ?? '{}').trim();
+          let cleanedText = rawText;
+          if (cleanedText.includes('```')) {
+            cleanedText = cleanedText.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+          }
+          const sIdx = cleanedText.indexOf('{');
+          const eIdx = cleanedText.lastIndexOf('}');
+          if (sIdx !== -1 && eIdx !== -1) {
+            cleanedText = cleanedText.substring(sIdx, eIdx + 1);
+          }
+
+          return JSON.parse(cleanedText);
+        } catch (err: any) {
+          lastError = err;
+          const errMsg = err?.message || String(err);
+          const isAuthError =
+            errMsg.includes('PERMISSION_DENIED') ||
+            errMsg.includes('API_KEY_INVALID') ||
+            errMsg.includes('API key not valid') ||
+            err?.status === 403;
+
+          if (isAuthError) {
+            throw err;
+          }
+
+          const isQuota =
+            errMsg.includes('429') ||
+            errMsg.includes('quota') ||
+            errMsg.includes('RESOURCE_EXHAUSTED') ||
+            err?.status === 429;
+          const isDemand =
+            errMsg.includes('503') ||
+            errMsg.includes('high demand') ||
+            errMsg.includes('UNAVAILABLE') ||
+            err?.status === 503;
+
+          if ((isQuota || isDemand) && attempt < maxAttempts - 1) {
+            await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+            continue;
+          }
+
+          let cooldownDuration = 10000;
+          if (isQuota) {
+            const matchDelay = errMsg.match(/retry in (\d+(?:\.\d+)?)s/i);
+            cooldownDuration = matchDelay ? Math.ceil(parseFloat(matchDelay[1]) * 1000) : 30000;
+          }
+
+          if (isQuota || isDemand) {
+            modelCooldowns.set(model, Date.now() + cooldownDuration);
+          }
+          console.info(
+            `[AI Service] Model ${model} failed (${isQuota ? '429 Quota' : isDemand ? '503 High Demand' : errMsg}).`
+          );
+          break;
         }
-        const sIdx = cleanedText.indexOf('{');
-        const eIdx = cleanedText.lastIndexOf('}');
-        if (sIdx !== -1 && eIdx !== -1) {
-          cleanedText = cleanedText.substring(sIdx, eIdx + 1);
-        }
-
-        return JSON.parse(cleanedText);
-      } catch (err: any) {
-        lastError = err;
-        const errMsg = err?.message || String(err);
-        const isQuota = errMsg.includes('429') || errMsg.includes('quota') || errMsg.includes('RESOURCE_EXHAUSTED');
-        const isDemand = errMsg.includes('503') || errMsg.includes('high demand') || errMsg.includes('UNAVAILABLE');
-
-        let cooldownDuration = 15000;
-        if (isQuota) {
-          const matchDelay = errMsg.match(/retry in (\d+(?:\.\d+)?)s/i);
-          cooldownDuration = matchDelay ? Math.ceil(parseFloat(matchDelay[1]) * 1000) : 30000;
-        } else if (isDemand) {
-          cooldownDuration = 10000;
-        }
-
-        modelCooldowns.set(model, Date.now() + cooldownDuration);
-        console.info(`[AI Service] Model ${model} temporarily unavailable (${isQuota ? '429 Quota' : isDemand ? '503 High Demand' : 'rate-limited'}). Next retry in ${Math.round(cooldownDuration / 1000)}s.`);
-        continue;
       }
     }
-    throw lastError || new Error('All AI models currently in rate-limit cooldown or unavailable');
+    throw lastError || new Error('Semua model AI sedang sibuk atau dalam cooldown. Coba lagi sesaat.');
   }
-
-  // Health check
-  app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', time: new Date().toISOString() });
-  });
 
   // AI Employee Performance Evaluation endpoint
   app.post('/api/ai/evaluate-employee', async (req, res) => {
     try {
-      const { employeeData, storeContext } = req.body;
+      const { employeeData, employee, metrics, storeContext } = req.body || {};
 
-      if (!employeeData) {
-        return res.status(400).json({ error: 'Data pegawai dibutuhkan untuk evaluasi AI' });
+      // Normalize both { employeeData, storeContext } and { employee, metrics, storeContext } payloads
+      const normalizedEmployee = employeeData
+        ? { ...employeeData }
+        : employee
+          ? {
+              id: employee.id,
+              name: employee.name,
+              roles: employee.roles,
+              salaryType: employee.salaryType,
+              ...(metrics || {}),
+              totalHours: metrics?.totalHours ?? metrics?.totalHoursWorked ?? 0,
+              totalPcs: metrics?.totalPcs ?? metrics?.totalPcsSold ?? 0,
+            }
+          : null;
+
+      if (!normalizedEmployee || !normalizedEmployee.name) {
+        return res.status(400).json({
+          success: false,
+          error: 'Data pegawai dibutuhkan untuk evaluasi AI',
+        });
       }
 
-      let apiKeyAvailable = Boolean(process.env.GEMINI_API_KEY);
+      const evaluationSchema = {
+        type: Type.OBJECT,
+        properties: {
+          employeeId: { type: Type.STRING },
+          employeeName: { type: Type.STRING },
+          overallScore: { type: Type.NUMBER },
+          performanceGrade: { type: Type.STRING },
+          efficiencyRating: {
+            type: Type.OBJECT,
+            properties: {
+              productivity: { type: Type.NUMBER },
+              salesContribution: { type: Type.NUMBER },
+              discipline: { type: Type.NUMBER },
+              qualityControl: { type: Type.NUMBER },
+            },
+            required: ['productivity', 'salesContribution', 'discipline', 'qualityControl'],
+          },
+          summary: { type: Type.STRING },
+          strengths: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          areasForImprovement: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          actionableRecommendations: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          suggestedShiftStrategy: { type: Type.STRING },
+        },
+        required: [
+          'employeeId',
+          'employeeName',
+          'overallScore',
+          'performanceGrade',
+          'efficiencyRating',
+          'summary',
+          'strengths',
+          'areasForImprovement',
+          'actionableRecommendations',
+          'suggestedShiftStrategy',
+        ],
+      };
 
-      if (apiKeyAvailable) {
-        try {
-          const aiClient = getAI();
-          const prompt = `Anda adalah seorang konsultan HR, Chief Operational Officer (COO), dan pakar efisiensi bisnis ritel & live fashion (Thrift, Baju Baru, Gamis/Muslim, Distro, Sepatu & Tas, Marketplace Live & Offline).
+      const prompt = `Anda adalah seorang konsultan HR, Chief Operational Officer (COO), dan pakar efisiensi bisnis ritel & live fashion (Thrift, Baju Baru, Gamis/Muslim, Distro, Sepatu & Tas, Marketplace Live & Offline).
 
 Tugas Anda adalah menilai efektivitas dan kinerja pegawai secara objektif, mendalam, konstruktif, dan memberikan insight terapan (actionable) untuk pemilik toko fashion.
 
 DATA TOKO:
 Nama Toko: ${storeContext?.storeName || 'Fashion Store'}
+Total Penjualan Tercatat: ${storeContext?.totalSalesRecorded ?? 0}
+Total Retur Tercatat: ${storeContext?.totalReturnsRecorded ?? 0}
 Periode: ${storeContext?.period || 'Bulan Berjalan'}
 
 DATA PEGAWAI:
-${JSON.stringify(employeeData, null, 2)}
+${JSON.stringify(normalizedEmployee, null, 2)}
 
-Harap berikan hasil evaluasi dalam format JSON murni tanpa markdown wrapping dengan struktur berikut:
-{
-  "employeeId": "${employeeData.id || ''}",
-  "employeeName": "${employeeData.name || ''}",
-  "overallScore": number (0-100, skor efektivitas keseluruhan),
-  "performanceGrade": string ("Sangat Efektif (A+)" | "Efektif (A)" | "Cukup Baik (B)" | "Perlu Peningkatan (C)" | "Kritis / Perlu Evaluasi (D)"),
-  "efficiencyRating": {
-    "productivity": number (0-100, produktivitas output/jam/shift),
-    "salesContribution": number (0-100, kontribusi omzet & paket),
-    "discipline": number (0-100, kehadiran & konsistensi),
-    "qualityControl": number (0-100, minim reject / minim retur / kerapihan)
-  },
-  "summary": string (ringkasan eksekutif 2-3 kalimat mengenai performa pegawai ini),
-  "strengths": string[] (3 poin kelebihan dan kontribusi terbaik pegawai),
-  "areasForImprovement": string[] (2-3 area spesifik yang perlu ditingkatkan),
-  "actionableRecommendations": string[] (3 rekomendasi konkret untuk pemilik toko, misal penugasan shift optimal, strategi peningkatan penjualan/packing, bonus/insentif yang tepat),
-  "suggestedShiftStrategy": string (saran waktu/shift penugasan paling optimal untuk pegawai ini)
-}`;
+Berikan evaluasi akurat dalam Bahasa Indonesia sesuai skema JSON yang diminta:
+- employeeId: "${normalizedEmployee.id || ''}"
+- employeeName: "${normalizedEmployee.name || ''}"
+- overallScore: angka 0-100
+- performanceGrade: pilih salah satu ("Sangat Efektif (A+)" | "Efektif (A)" | "Cukup Baik (B)" | "Perlu Peningkatan (C)" | "Kritis / Perlu Evaluasi (D)")
+- efficiencyRating: productivity, salesContribution, discipline, qualityControl (masing-masing angka 0-100)
+- summary: ringkasan eksekutif 2-3 kalimat mengenai performa pegawai ini berdasarkan datanya
+- strengths: 3 poin kekuatan utama pegawai
+- areasForImprovement: 2-3 area spesifik yang perlu ditingkatkan
+- actionableRecommendations: 3 rekomendasi konkret untuk pemilik toko
+- suggestedShiftStrategy: saran waktu/shift penugasan optimal untuk pegawai ini`;
 
-          const parsed = await generateJsonWithAi(prompt, undefined, 0.2);
-          return res.json({ success: true, data: parsed, isAiGenerated: true });
-        } catch (apiError: any) {
-          console.info('Gemini models unavailable, using heuristic fallback for employee evaluation:', apiError?.message || apiError);
-        }
-      }
-
-      // Heuristic Fallback Analysis if API key unavailable or rate limited
-      const emp = employeeData;
-      const shifts = emp.totalShifts || 1;
-      const hours = emp.totalHours || (shifts * 7);
-      const omzet = emp.totalOmzet || 0;
-      const pcs = emp.totalPcs || 0;
-      const isHost = (emp.roles || []).includes('host');
-      const isSortir = (emp.roles || []).includes('sortir');
-      const isSteam = (emp.roles || []).includes('steam');
-      const isAdmin = (emp.roles || []).includes('admin_toko');
-
-      let productivity = 80;
-      let salesContribution = 75;
-      let discipline = Math.min(100, Math.round((shifts / 20) * 100)) || 80;
-      let qualityControl = 85;
-
-      if (isHost) {
-        const salesPerHour = hours > 0 ? Math.round(omzet / hours) : 0;
-        salesContribution = Math.min(100, Math.round((omzet / 15000000) * 100));
-        productivity = Math.min(100, Math.round((salesPerHour / 500000) * 100));
-      } else if (isSortir || isSteam) {
-        productivity = Math.min(100, Math.round((pcs / 300) * 100)) || 85;
-      }
-
-      const overallScore = Math.round((productivity * 0.3) + (salesContribution * 0.3) + (discipline * 0.25) + (qualityControl * 0.15));
-      let performanceGrade = 'Cukup Baik (B)';
-      if (overallScore >= 90) performanceGrade = 'Sangat Efektif (A+)';
-      else if (overallScore >= 80) performanceGrade = 'Efektif (A)';
-      else if (overallScore < 65) performanceGrade = 'Perlu Peningkatan (C)';
-
-      const fallbackResult = {
-        employeeId: emp.id,
-        employeeName: emp.name,
-        overallScore,
-        performanceGrade,
+      const parsed = await generateJsonWithAi(prompt, undefined, evaluationSchema);
+      const evaluationData = {
+        employeeId: String(parsed?.employeeId || normalizedEmployee.id || ''),
+        employeeName: String(parsed?.employeeName || normalizedEmployee.name || ''),
+        overallScore: Number.isFinite(Number(parsed?.overallScore))
+          ? Math.max(0, Math.min(100, Math.round(Number(parsed.overallScore))))
+          : 0,
+        performanceGrade: String(parsed?.performanceGrade || 'Cukup Baik (B)'),
         efficiencyRating: {
-          productivity: Math.max(50, Math.min(98, productivity)),
-          salesContribution: Math.max(40, Math.min(98, salesContribution)),
-          discipline: Math.max(60, Math.min(99, discipline)),
-          qualityControl: Math.max(70, Math.min(95, qualityControl)),
+          productivity: Number(parsed?.efficiencyRating?.productivity ?? 0),
+          salesContribution: Number(parsed?.efficiencyRating?.salesContribution ?? 0),
+          discipline: Number(parsed?.efficiencyRating?.discipline ?? 0),
+          qualityControl: Number(parsed?.efficiencyRating?.qualityControl ?? 0),
         },
-        summary: `${emp.name} menunjukkan komitmen kerja yang solid dengan tingkat kehadiran ${shifts} shift dan kontribusi aktif di kategori fashion. Efektivitas kerja tergolong ${performanceGrade}.`,
-        strengths: [
-          `Konsistensi kehadiran yang terjaga dengan total ${shifts} sesi shift aktif.`,
-          isHost ? `Kemampuan interaksi dan konversi penjualan live mencapai ${pcs} pcs.` : `Ketelitian dalam penanganan ${pcs > 0 ? pcs + ' pcs barang fashion' : 'tugas operasional toko'}.`,
-          `Fleksibilitas dalam mendukung target penjualan dan operasional harian toko.`
-        ],
-        areasForImprovement: [
-          isHost ? 'Optimasi hook 3 menit awal saat live untuk mendongkrak retensi penonton dan closing rate.' : 'Peningkatan kecepatan processing per jam saat volume pesanan memuncak.',
-          'Koordinasi komunikasi stok real-time antar shift agar stok update tepat waktu.'
-        ],
-        actionableRecommendations: [
-          isHost ? 'Jadwalkan di prime time live (19:00 - 22:00 WIB) untuk memaksimalkan potensi konversi omzet.' : 'Berikan reward insentif kecepatan processing agar target harian selalu tercapai.',
-          'Pertahankan skema insentif berbasis performa untuk menjaga motivasi kerja jangka panjang.',
-          'Lakukan briefing mingguan untuk review barang best seller dan feedback retur pelanggan.'
-        ],
-        suggestedShiftStrategy: isHost ? 'Sesi Prime Time Malam (19:30 - 22:30 WIB) & Siang (12:00 - 14:00 WIB)' : 'Shift Pagi / Siang saat puncak persiapan packing & sortir'
+        summary: String(parsed?.summary || ''),
+        strengths: Array.isArray(parsed?.strengths) ? parsed.strengths.map(String) : [],
+        areasForImprovement: Array.isArray(parsed?.areasForImprovement) ? parsed.areasForImprovement.map(String) : [],
+        actionableRecommendations: Array.isArray(parsed?.actionableRecommendations) ? parsed.actionableRecommendations.map(String) : [],
+        suggestedShiftStrategy: String(parsed?.suggestedShiftStrategy || ''),
+        evaluatedAt: new Date().toISOString(),
       };
 
-      return res.json({ success: true, data: fallbackResult, isAiGenerated: false });
+      return res.json({ success: true, data: evaluationData, isAiGenerated: true });
     } catch (error: any) {
-      console.error('Error evaluating employee:', error);
-      res.status(500).json({ error: 'Gagal menganalisis efektivitas pegawai: ' + error.message });
+      const errMsg = error?.message || String(error);
+      let status = Number(error?.status) || 500;
+      let clientMessage = 'Gagal menganalisis efektivitas pegawai dengan AI: ' + errMsg;
+
+      if (
+        error?.code === 'API_KEY_MISSING' ||
+        errMsg.includes('GEMINI_API_KEY') ||
+        errMsg.includes('PERMISSION_DENIED') ||
+        errMsg.includes('API_KEY_INVALID') ||
+        errMsg.includes('API key not valid') ||
+        status === 403
+      ) {
+        status = status === 403 ? 403 : 500;
+        clientMessage =
+          'API key Gemini tidak valid atau belum dikonfigurasi. Silakan periksa API key di panel Settings > Secrets.';
+      } else if (errMsg.includes('RESOURCE_EXHAUSTED') || errMsg.includes('429') || status === 429) {
+        status = 429;
+        clientMessage =
+          'Kuota API Gemini sedang habis atau terkena batas sementara. Silakan coba lagi sebentar atau periksa API key di Settings > Secrets.';
+      }
+
+      console.info('[AI Evaluation Error]:', errMsg);
+      return res.status(status).json({
+        success: false,
+        error: clientMessage,
+      });
     }
   });
+
+
 
   // AI Bundling Price & Multi-Channel Pricing Consultant Endpoint
   app.post('/api/ai/calculate-bundle', async (req, res) => {

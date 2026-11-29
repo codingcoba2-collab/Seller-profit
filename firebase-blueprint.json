@@ -90,7 +90,11 @@
         "packageCount": { "type": "number" },
         "notes": { "type": "string" },
         "recordedById": { "type": "string" },
-        "recordedBy": { "type": "string" }
+        "recordedBy": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "isDeleted": { "type": "boolean" },
+        "deletedAt": { "type": "string" }
       },
       "required": ["id", "storeId", "date", "omzet"]
     },

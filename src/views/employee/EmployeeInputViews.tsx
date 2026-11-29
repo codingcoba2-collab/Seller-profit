@@ -425,54 +425,65 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     return [nextFirst, Math.max(0, safeTotal - nextFirst)];
   };
 
+  const initializedSaleKeyRef = React.useRef<string | null>(null);
+
   useEffect(() => {
-    if (editingSale) {
-      setSaleDate(editingSale.date || getTodayString());
-      setSaleType(editingSale.salesType === 'non_live' ? 'non_live' : 'live');
-      const normChannel = StorageService.normalizeChannelKey(
-        editingSale.salesChannel || editingSale.channelName || 'tiktok'
-      );
-      setSaleChannel((normChannel as SalesChannel) || 'tiktok');
-      const nextFmt = editingSale.saleFormat || 'bundling';
-      setSaleFormat(nextFmt);
-      const nextPcs = editingSale.pcsSold || 0;
-      const nextPkgs = editingSale.packagesSold || 0;
-      setSaleOmzet(editingSale.omzet || 0);
-      setSalePcs(nextPcs);
-      setSalePackages(nextPkgs);
-
-      let initSatPcs = editingSale.satuanPcs || 0;
-      let initBundPcs = editingSale.bundlingPcs || 0;
-      if (nextFmt === 'campuran' && initSatPcs + initBundPcs === 0 && nextPcs > 0) {
-        [initSatPcs, initBundPcs] = scaleSaleCampuran(0, 0, nextPcs);
-      }
-      let initSatPkgs = editingSale.satuanPackages || 0;
-      let initBundPkgs = editingSale.bundlingPackages || 0;
-      if (nextFmt === 'campuran' && initSatPkgs + initBundPkgs === 0 && nextPkgs > 0) {
-        [initSatPkgs, initBundPkgs] = scaleSaleCampuran(0, 0, nextPkgs);
-      }
-      setSaleSatuanPcs(initSatPcs);
-      setSaleSatuanPackages(initSatPkgs);
-      setSaleBundlingPcs(initBundPcs);
-      setSaleBundlingPackages(initBundPkgs);
-
-      setSaleHours(editingSale.hoursWorked || 2);
-      const rawHostIds = Array.from(new Set<string>((editingSale.hostIds || []).filter((id): id is string => Boolean(id))));
-      const validMatchedHostIds = employees.length > 0
-        ? rawHostIds.filter((id) => employees.some((e) => e.id === id))
-        : rawHostIds;
-      const fallbackNameHostIds = (editingSale.hostNames || [])
-        .map((name) => employees.find((e) => e.name.trim().toLowerCase() === (name || '').trim().toLowerCase())?.id)
-        .filter((id): id is string => Boolean(id));
-      const reconciledHostIds = Array.from(
-        new Set<string>(validMatchedHostIds.length > 0 ? validMatchedHostIds : (fallbackNameHostIds.length > 0 ? fallbackNameHostIds : rawHostIds))
-      );
-      setSaleHostIds(reconciledHostIds);
-      setSaleAdminIds(Array.from(new Set<string>((editingSale.adminIds || (editingSale.adminId ? [editingSale.adminId] : [])).filter((id): id is string => Boolean(id)))));
-      setSaleAds(editingSale.adsUsed || 0);
-      setSaleCoin(editingSale.coinUsed || 0);
-      setSaleNotes(editingSale.notes || '');
+    if (!editingSale) {
+      initializedSaleKeyRef.current = null;
+      return;
     }
+
+    const editKey = `${editingSale.id}:${editingSale.updatedAt || editingSale.createdAt || ''}`;
+    if (initializedSaleKeyRef.current === editKey) {
+      return;
+    }
+    initializedSaleKeyRef.current = editKey;
+
+    setSaleDate(editingSale.date || getTodayString());
+    setSaleType(editingSale.salesType === 'non_live' ? 'non_live' : 'live');
+    const normChannel = StorageService.normalizeChannelKey(
+      editingSale.salesChannel || editingSale.channelName || 'tiktok'
+    );
+    setSaleChannel((normChannel as SalesChannel) || 'tiktok');
+    const nextFmt = editingSale.saleFormat || 'bundling';
+    setSaleFormat(nextFmt);
+    const nextPcs = editingSale.pcsSold || 0;
+    const nextPkgs = editingSale.packagesSold || 0;
+    setSaleOmzet(editingSale.omzet || 0);
+    setSalePcs(nextPcs);
+    setSalePackages(nextPkgs);
+
+    let initSatPcs = editingSale.satuanPcs || 0;
+    let initBundPcs = editingSale.bundlingPcs || 0;
+    if (nextFmt === 'campuran' && initSatPcs + initBundPcs === 0 && nextPcs > 0) {
+      [initSatPcs, initBundPcs] = scaleSaleCampuran(0, 0, nextPcs);
+    }
+    let initSatPkgs = editingSale.satuanPackages || 0;
+    let initBundPkgs = editingSale.bundlingPackages || 0;
+    if (nextFmt === 'campuran' && initSatPkgs + initBundPkgs === 0 && nextPkgs > 0) {
+      [initSatPkgs, initBundPkgs] = scaleSaleCampuran(0, 0, nextPkgs);
+    }
+    setSaleSatuanPcs(initSatPcs);
+    setSaleSatuanPackages(initSatPkgs);
+    setSaleBundlingPcs(initBundPcs);
+    setSaleBundlingPackages(initBundPkgs);
+
+    setSaleHours(editingSale.hoursWorked || 2);
+    const rawHostIds = Array.from(new Set<string>((editingSale.hostIds || []).filter((id): id is string => Boolean(id))));
+    const validMatchedHostIds = employees.length > 0
+      ? rawHostIds.filter((id) => employees.some((e) => e.id === id))
+      : rawHostIds;
+    const fallbackNameHostIds = (editingSale.hostNames || [])
+      .map((name) => employees.find((e) => e.name.trim().toLowerCase() === (name || '').trim().toLowerCase())?.id)
+      .filter((id): id is string => Boolean(id));
+    const reconciledHostIds = Array.from(
+      new Set<string>(validMatchedHostIds.length > 0 ? validMatchedHostIds : (fallbackNameHostIds.length > 0 ? fallbackNameHostIds : rawHostIds))
+    );
+    setSaleHostIds(reconciledHostIds);
+    setSaleAdminIds(Array.from(new Set<string>((editingSale.adminIds || (editingSale.adminId ? [editingSale.adminId] : [])).filter((id): id is string => Boolean(id)))));
+    setSaleAds(editingSale.adsUsed || 0);
+    setSaleCoin(editingSale.coinUsed || 0);
+    setSaleNotes(editingSale.notes || '');
   }, [editingSale, employees]);
 
   const hostEmployees = employees.filter(
@@ -589,6 +600,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       recordedById: editingSale?.recordedById || currentUser.id,
       recordedBy: editingSale?.recordedBy || currentUser.name,
       createdAt: editingSale ? editingSale.createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
 
     setConfirmState({

@@ -686,6 +686,7 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                                     onConfirm: () => {
                                       setConfirmDelete((p) => ({ ...p, isOpen: false }));
                                       StorageService.deleteSale(sale.id);
+                                      setSalesList(StorageService.getSales(storeId));
                                       onNotify('Data penjualan dihapus.', 'info');
                                     },
                                   });
