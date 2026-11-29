@@ -4,11 +4,12 @@ export type SalaryType = 'hourly' | 'daily';
 
 export type IncentiveType = 
   | 'none'
-  | 'per_pcs_sold'      // per isi terjual
-  | 'per_package_sold'  // per paket terjual
-  | 'per_ball_pcs'      // per isi ball
-  | 'fixed_amount'      // ditentukan langsung oleh owner
-  | 'profit_percentage';// persentase laba owner
+  | 'per_pcs_sold'         // per isi terjual
+  | 'per_package_sold'     // per paket terjual
+  | 'per_ball_pcs'         // per isi ball
+  | 'per_training_session' // per sesi / calon training
+  | 'fixed_amount'         // ditentukan langsung oleh owner
+  | 'profit_percentage';   // persentase laba owner
 
 export type TierCalculationMode = 'excess_only' | 'all_units';
 
@@ -74,6 +75,7 @@ export interface Employee {
   // Default info jika pegawai bertipe role training
   trainingTraineeName?: string;
   trainingTraineeNames?: string[];
+  trainingTrainerId?: string;
   trainingTrainerName?: string;
   isActive: boolean;
   createdAt: string;

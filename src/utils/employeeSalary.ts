@@ -8,11 +8,14 @@ import {
   UserRole,
 } from '../types';
 import { StorageService } from '../services/storage';
-import { formatRupiah, roleLabels } from './formatters';
-import { calculateHostPeriodIncentives } from './incentiveCalculator';
+import { formatRupiah } from './formatters';
+import {
+  evaluateStoreIncentivesForPeriod,
+  findTrainerEmployeeForTraining,
+} from './incentiveCalculator';
 
 export interface EmployeeSalaryBreakdownItem {
-  role: UserRole | 'multi_role' | 'monthly_bonus';
+  role: UserRole | 'multi_role' | 'monthly_bonus' | 'trainer';
   desc: string;
   amount: number;
 }
@@ -62,6 +65,8 @@ export interface EmployeeSalarySummary {
   attendanceRecords: AttendanceRecord[];
   incentiveBreakdowns: EmployeeSalaryBreakdownItem[];
   traineeBreakdowns: TraineeSalaryBreakdown[];
+  transferredOutToTrainer?: boolean;
+  transferredTrainerNames?: string[];
   totalPaid: number;
   totalGajiPaid: number;
   totalKasbon: number;
@@ -106,10 +111,9 @@ function evaluatePeriodEarnings(
 ) {
   const empNameLower = (emp.name || '').trim().toLowerCase();
 
-  const empAttendance = allAttendance.filter(
-    (a) =>
-      (a.employeeId === emp.id || a.employeeName?.trim().toLowerCase() === empNameLower) &&
-      filterByPeriod(a.date)
+  const periodAttendance = allAttendance.filter((a) => filterByPeriod(a.date));
+  const empAttendance = periodAttendance.filter(
+    (a) => a.employeeId === emp.id || a.employeeName?.trim().toLowerCase() === empNameLower
   );
 
   let totalBaseSalary = 0;
@@ -127,19 +131,11 @@ function evaluatePeriodEarnings(
     }
   });
 
-  let totalIncentive = 0;
-  const incentiveBreakdowns: EmployeeSalaryBreakdownItem[] = [];
+  const periodSales = allSales.filter((s) => filterByPeriod(s.date));
+  const periodSteamSortir = steamSortirLogs.filter((l) => filterByPeriod(l.date));
+  const totalStoreOmzet = periodSales.reduce((acc, s) => acc + (s.omzet || 0), 0);
 
-  const filteredSales = allSales.filter((s) => filterByPeriod(s.date));
-  const totalStoreOmzet = filteredSales.reduce((acc, s) => acc + (s.omzet || 0), 0);
-  const totalStorePackages = filteredSales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
-  const totalStorePcs = filteredSales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
-
-  let empTotalPackages = 0;
-  let empTotalPcs = 0;
-  let hasEmployeeSalesOrLogs = false;
-
-  const hasSalesMatch = filteredSales.some(
+  const hasSalesMatch = periodSales.some(
     (s) =>
       s.hostIds?.includes(emp.id) ||
       s.hostNames?.some((hn) => hn.toLowerCase().includes(empNameLower)) ||
@@ -149,197 +145,51 @@ function evaluatePeriodEarnings(
       (s.adminName && s.adminName.toLowerCase().includes(empNameLower))
   );
 
-  const hasSortirSteamMatch = steamSortirLogs.some(
+  const hasSortirSteamMatch = periodSteamSortir.some(
     (log) =>
-      filterByPeriod(log.date) &&
-      (log.employeeIds?.includes(emp.id) ||
-        log.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower)))
+      log.employeeIds?.includes(emp.id) ||
+      log.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower))
   );
 
-  if (hasSalesMatch || hasSortirSteamMatch) {
-    hasEmployeeSalesOrLogs = true;
-  }
+  const hasAnyEmployeeActivity = empAttendance.length > 0 || hasSalesMatch || hasSortirSteamMatch;
 
-  const hasAnyEmployeeActivity = empAttendance.length > 0 || hasEmployeeSalesOrLogs;
+  const storeEmployees = StorageService.getEmployees(storeId);
+  const employeesPool = storeEmployees.some((e) => e.id === emp.id)
+    ? storeEmployees
+    : [emp, ...storeEmployees];
 
-  if (requireActivityForFixedAndStoreBonus && !hasAnyEmployeeActivity) {
-    return {
-      empAttendance,
-      totalBaseSalary: 0,
-      totalHours: 0,
-      totalDays: 0,
-      totalIncentive: 0,
-      incentiveBreakdowns: [],
-      earnedTotal: 0,
-    };
-  }
+  const incentiveMap = evaluateStoreIncentivesForPeriod(
+    employeesPool,
+    periodAttendance,
+    periodSales,
+    periodSteamSortir,
+    { requireActivityForFixedAndStoreBonus }
+  );
 
-  emp.roles.forEach((role) => {
-    const config = emp.incentiveConfigs?.[role];
-    if (!config || config.type === 'none') return;
+  const empIncRes = incentiveMap.get(emp.id);
+  let totalIncentive = (empIncRes?.totalIncentives || 0) + (empIncRes?.multiRoleBonus || 0);
+  const incentiveBreakdowns: EmployeeSalaryBreakdownItem[] = (
+    empIncRes?.incentiveBreakdowns || []
+  ).map((b) => ({
+    role: b.role,
+    desc: b.desc,
+    amount: b.amount,
+  }));
 
-    if (role === 'host') {
-      const hostResult = calculateHostPeriodIncentives(filteredSales, emp);
-      empTotalPackages += hostResult.totalPackages;
-      empTotalPcs += hostResult.totalPcs;
-      totalIncentive += hostResult.totalIncentive;
-      hostResult.breakdown.forEach((b) => {
-        incentiveBreakdowns.push({
-          role: 'host',
-          desc: b.desc,
-          amount: b.amount,
-        });
-      });
-    } else if (role === 'admin_toko') {
-      const adminSales = filteredSales.filter(
-        (s) =>
-          s.adminIds?.includes(emp.id) ||
-          s.adminId === emp.id ||
-          s.adminNames?.some((an) => an.toLowerCase().includes(empNameLower)) ||
-          (s.adminName && s.adminName.toLowerCase().includes(empNameLower))
-      );
-
-      const adminPkgs = adminSales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
-      const adminPcs = adminSales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
-      empTotalPackages += adminPkgs;
-      empTotalPcs += adminPcs;
-
-      const threshold = config.tierThresholdPackages || 0;
-      const isTierAchieved = Boolean(config.hasTierRule && threshold > 0 && adminPkgs >= threshold);
-      const tierMode = config.tierCalculationMode || 'excess_only';
-      const effectiveRate = isTierAchieved && config.tierRate ? config.tierRate : config.rate || 0;
-
-      if (config.type === 'per_package_sold') {
-        let amount = 0;
-        let desc = '';
-        if (isTierAchieved && tierMode === 'excess_only') {
-          const basePkgs = Math.min(adminPkgs, threshold);
-          const excessPkgs = Math.max(0, adminPkgs - threshold);
-          amount = basePkgs * (config.rate || 0) + excessPkgs * (config.tierRate || 0);
-          desc = `Tier Progresif (Target ${threshold} paket): ${basePkgs} paket dasar x ${formatRupiah(config.rate)} + ${excessPkgs} paket selisih x ${formatRupiah(config.tierRate)}`;
-        } else if (isTierAchieved && tierMode === 'all_units') {
-          amount = adminPkgs * effectiveRate;
-          desc = `Target Tier Tercapai (≥ ${threshold} paket): ${adminPkgs} paket x ${formatRupiah(effectiveRate)}`;
-        } else {
-          amount = adminPkgs * (config.rate || 0);
-          desc = `${adminPkgs} paket dicatat x ${formatRupiah(config.rate)}`;
-        }
-        totalIncentive += amount;
-        incentiveBreakdowns.push({ role: 'admin_toko', desc, amount });
-      } else if (config.type === 'per_pcs_sold') {
-        let amount = 0;
-        let desc = '';
-        if (isTierAchieved && tierMode === 'excess_only') {
-          const excessRatio = adminPkgs > 0 ? Math.max(0, adminPkgs - threshold) / adminPkgs : 0;
-          const excessPcs = Math.round(adminPcs * excessRatio);
-          const basePcs = Math.max(0, adminPcs - excessPcs);
-          amount = basePcs * (config.rate || 0) + excessPcs * (config.tierRate || 0);
-          desc = `Tier Progresif (Target ${threshold} paket): ${basePcs} pcs dasar x ${formatRupiah(config.rate)} + ${excessPcs} pcs selisih x ${formatRupiah(config.tierRate)}`;
-        } else if (isTierAchieved && tierMode === 'all_units') {
-          amount = adminPcs * effectiveRate;
-          desc = `Target Tier Tercapai (≥ ${threshold} paket): ${adminPcs} pcs x ${formatRupiah(effectiveRate)}`;
-        } else {
-          amount = adminPcs * (config.rate || 0);
-          desc = `${adminPcs} pcs dicatat x ${formatRupiah(config.rate)}`;
-        }
-        totalIncentive += amount;
-        incentiveBreakdowns.push({ role: 'admin_toko', desc, amount });
-      } else if (config.type === 'fixed_amount') {
-        const amount = effectiveRate;
-        totalIncentive += amount;
-        incentiveBreakdowns.push({
-          role: 'admin_toko',
-          desc: isTierAchieved
-            ? `Target Tier Tercapai: Insentif Admin Flat ${formatRupiah(effectiveRate)}`
-            : 'Insentif Tetap Admin Toko',
-          amount,
-        });
-      }
-    } else if (role === 'sortir' || role === 'steam' || role === 'bongkar_ball') {
-      const workerLogs = steamSortirLogs.filter((log) => {
-        const isMatchRole =
-          role === 'bongkar_ball'
-            ? log.processType === 'bongkar_ball'
-            : log.processType === role || log.processType === 'sortir_dan_steam';
-        const isMatchEmp =
-          log.employeeIds?.includes(emp.id) ||
-          log.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower));
-        return isMatchRole && isMatchEmp && filterByPeriod(log.date);
-      });
-
-      const totalPcsWorked = workerLogs.reduce((acc, l) => {
-        const pcsLayak =
-          l.pcsLayakJual !== undefined
-            ? l.pcsLayakJual
-            : Math.max(0, (l.pcsTotal || 0) - (l.pcsReject || 0));
-        return acc + pcsLayak;
-      }, 0);
-
-      if (config.type === 'per_ball_pcs') {
-        const amount = totalPcsWorked * (config.rate || 0);
-        totalIncentive += amount;
-        incentiveBreakdowns.push({
-          role,
-          desc: `${totalPcsWorked} pcs layak jual (${roleLabels[role] || role}) x ${formatRupiah(config.rate)}`,
-          amount,
-        });
-      } else if (config.type === 'fixed_amount') {
-        const amount = config.rate || 0;
-        totalIncentive += amount;
-        incentiveBreakdowns.push({
-          role,
-          desc: `Insentif Tetap ${roleLabels[role] || role}`,
-          amount,
-        });
-      }
-    } else if (config.type === 'fixed_amount') {
-      const amount = config.rate || 0;
-      totalIncentive += amount;
-      incentiveBreakdowns.push({
-        role,
-        desc: `Insentif Tetap ${roleLabels[role] || role}`,
-        amount,
-      });
+  // Bonus Bulanan Target Omzet Toko (milik sendiri jika tidak ditransfer ke Trainer)
+  let cachedPayrollSummary: ReturnType<typeof StorageService.calculateStorePayroll> | null = null;
+  const getPayrollSummary = () => {
+    if (!cachedPayrollSummary) {
+      cachedPayrollSummary = StorageService.calculateStorePayroll(storeId, filterByPeriod);
     }
-  });
+    return cachedPayrollSummary;
+  };
 
-  // Bonus Rangkap Role
-  if (emp.roles.length > 1 && emp.multiRoleSalesRule?.active) {
-    const rule = emp.multiRoleSalesRule;
-    const evaluatedPackages = empTotalPackages > 0 ? empTotalPackages : totalStorePackages;
-    const evaluatedPcs = empTotalPcs > 0 ? empTotalPcs : totalStorePcs;
-
-    if (evaluatedPackages >= (rule.thresholdPackages || 0)) {
-      let bonusAmount = 0;
-      let bonusLabel = '';
-
-      if (rule.benefitType === 'bonus_per_package') {
-        bonusAmount = evaluatedPackages * (rule.benefitValue || 0);
-        bonusLabel = `Bonus Rangkap Role (${evaluatedPackages} paket x ${formatRupiah(rule.benefitValue)})`;
-      } else if (rule.benefitType === 'bonus_per_pcs') {
-        bonusAmount = evaluatedPcs * (rule.benefitValue || 0);
-        bonusLabel = `Bonus Rangkap Role (${evaluatedPcs} pcs x ${formatRupiah(rule.benefitValue)})`;
-      } else if (rule.benefitType === 'hourly_rate_override') {
-        bonusAmount = totalHours * (rule.benefitValue || 0);
-        bonusLabel = `Kenaikan Gaji Pokok Rangkap Role (${totalHours} jam x ${formatRupiah(rule.benefitValue)})`;
-      } else {
-        bonusAmount = rule.benefitValue || 0;
-        bonusLabel = `Bonus Tetap Rangkap Role (Tembus ${rule.thresholdPackages} paket)`;
-      }
-
-      if (bonusAmount > 0) {
-        totalIncentive += bonusAmount;
-        incentiveBreakdowns.push({
-          role: 'multi_role',
-          desc: `${bonusLabel} (Target ≥ ${rule.thresholdPackages} paket)`,
-          amount: bonusAmount,
-        });
-      }
-    }
-  }
-
-  // Bonus Bulanan Target Omzet Toko
-  if (emp.monthlyOmzetBonusRule?.active) {
+  if (
+    !empIncRes?.transferredOutToTrainer &&
+    emp.monthlyOmzetBonusRule?.active &&
+    (!requireActivityForFixedAndStoreBonus || hasAnyEmployeeActivity)
+  ) {
     const omzetRule = emp.monthlyOmzetBonusRule;
     if (totalStoreOmzet >= (omzetRule.targetOmzet || 0)) {
       let omzetBonusAmount = 0;
@@ -348,7 +198,7 @@ function evaluatePeriodEarnings(
         omzetBonusAmount = Math.round(((omzetRule.bonusValue || 0) / 100) * totalStoreOmzet);
         bonusDescText = `Bonus Capai Target Omzet Toko (${omzetRule.bonusValue}% dari Omzet ${formatRupiah(totalStoreOmzet)})`;
       } else if (omzetRule.bonusType === 'percentage_laba_bersih') {
-        const payrollSummary = StorageService.calculateStorePayroll(storeId, filterByPeriod);
+        const payrollSummary = getPayrollSummary();
         const employeePayroll = payrollSummary.employeeSalaries.find((e) => e.employee.id === emp.id);
         omzetBonusAmount = employeePayroll?.monthlyOmzetBonus || 0;
         bonusDescText =
@@ -370,6 +220,70 @@ function evaluatePeriodEarnings(
     }
   }
 
+  // Bonus Omzet Bulanan yang ditransfer dari akun Training ke Trainer ini
+  employeesPool.forEach((otherEmp) => {
+    if (otherEmp.id === emp.id) return;
+    const otherRes = incentiveMap.get(otherEmp.id);
+    if (!otherRes?.transferredOutToTrainer) return;
+    if (!otherRes.primaryTrainerEmployeeIds.includes(emp.id)) return;
+    if (!otherEmp.monthlyOmzetBonusRule?.active) return;
+
+    const omzetRule = otherEmp.monthlyOmzetBonusRule;
+    if (totalStoreOmzet < (omzetRule.targetOmzet || 0)) return;
+
+    let rawBonus = 0;
+    let descText = '';
+    if (omzetRule.bonusType === 'percentage') {
+      rawBonus = Math.round(((omzetRule.bonusValue || 0) / 100) * totalStoreOmzet);
+      descText = `Bonus Target Omzet Toko (${omzetRule.bonusValue}% dari Omzet ${formatRupiah(totalStoreOmzet)})`;
+    } else if (omzetRule.bonusType === 'percentage_laba_bersih') {
+      const payrollSummary = getPayrollSummary();
+      const trainerPayroll = payrollSummary.employeeSalaries.find((e) => e.employee.id === emp.id);
+      const alreadyCreditedOwn = incentiveBreakdowns
+        .filter((b) => b.role === 'monthly_bonus')
+        .reduce((sum, b) => sum + b.amount, 0);
+      rawBonus = Math.max(0, (trainerPayroll?.monthlyOmzetBonus || 0) - alreadyCreditedOwn);
+      descText =
+        trainerPayroll?.monthlyOmzetBonusDesc ||
+        `Bonus Target Omzet (${omzetRule.bonusValue}% dari Laba Bersih)`;
+    } else {
+      rawBonus = omzetRule.bonusValue || 0;
+      descText = `Bonus Target Omzet Toko (Flat ${formatRupiah(rawBonus)})`;
+    }
+
+    const share =
+      omzetRule.bonusType === 'percentage_laba_bersih'
+        ? rawBonus
+        : Math.round(rawBonus / Math.max(1, otherRes.primaryTrainerEmployeeIds.length));
+
+    if (share > 0) {
+      totalIncentive += share;
+      incentiveBreakdowns.push({
+        role: 'trainer',
+        desc: `🎓 Trainer via ${otherEmp.name}: ${descText}`,
+        amount: share,
+      });
+    }
+  });
+
+  if (
+    requireActivityForFixedAndStoreBonus &&
+    !hasAnyEmployeeActivity &&
+    totalIncentive === 0
+  ) {
+    return {
+      empAttendance,
+      totalBaseSalary: 0,
+      totalHours: 0,
+      totalDays: 0,
+      totalIncentive: 0,
+      incentiveBreakdowns: [],
+      transferredOutToTrainer: Boolean(empIncRes?.transferredOutToTrainer),
+      transferredTrainerNames: empIncRes?.transferredTrainerNames || [],
+      earnedTotal: 0,
+    };
+  }
+
   return {
     empAttendance,
     totalBaseSalary,
@@ -377,6 +291,8 @@ function evaluatePeriodEarnings(
     totalDays,
     totalIncentive,
     incentiveBreakdowns,
+    transferredOutToTrainer: Boolean(empIncRes?.transferredOutToTrainer),
+    transferredTrainerNames: empIncRes?.transferredTrainerNames || [],
     earnedTotal: totalBaseSalary + totalIncentive,
   };
 }
@@ -400,7 +316,9 @@ export function calculatePreviousMonthsUnpaidCarryover(
   }
 
   const empNameLower = (emp.name || '').trim().toLowerCase();
+  const empUsernameLower = (emp.username || '').trim().toLowerCase();
   const allCashflows = StorageService.getCashflow(storeId);
+  const storeEmployees = StorageService.getEmployees(storeId);
   const monthSet = new Set<string>();
 
   const addValidMonth = (dateStr?: string) => {
@@ -411,8 +329,40 @@ export function calculatePreviousMonthsUnpaidCarryover(
     }
   };
 
+  // Identifikasi akun training yang default trainer-nya adalah emp
+  const linkedTrainingEmpIds = new Set<string>();
+  const linkedTrainingEmpNames = new Set<string>();
+  storeEmployees.forEach((other) => {
+    if (other.id === emp.id || !other.roles.includes('training')) return;
+    const matchedTrainer = findTrainerEmployeeForTraining(
+      storeEmployees,
+      other,
+      other.trainingTrainerId,
+      other.trainingTrainerName
+    );
+    if (
+      matchedTrainer?.id === emp.id ||
+      other.trainingTrainerId === emp.id ||
+      (other.trainingTrainerName &&
+        (other.trainingTrainerName.trim().toLowerCase() === empNameLower ||
+          other.trainingTrainerName.trim().toLowerCase() === empUsernameLower))
+    ) {
+      linkedTrainingEmpIds.add(other.id);
+      if (other.name) linkedTrainingEmpNames.add(other.name.trim().toLowerCase());
+    }
+  });
+
   allAttendance.forEach((a) => {
-    if (a.employeeId === emp.id || a.employeeName?.trim().toLowerCase() === empNameLower) {
+    const aEmpNameLower = (a.employeeName || '').trim().toLowerCase();
+    const isDirect = a.employeeId === emp.id || aEmpNameLower === empNameLower;
+    const isTrainerOnAtt =
+      a.trainingTrainerId === emp.id ||
+      (a.trainingTrainerName &&
+        (a.trainingTrainerName.trim().toLowerCase() === empNameLower ||
+          a.trainingTrainerName.trim().toLowerCase() === empUsernameLower));
+    const isLinkedTrainingAtt =
+      linkedTrainingEmpIds.has(a.employeeId) || linkedTrainingEmpNames.has(aEmpNameLower);
+    if (isDirect || isTrainerOnAtt || isLinkedTrainingAtt) {
       addValidMonth(a.date);
     }
   });
@@ -424,7 +374,11 @@ export function calculatePreviousMonthsUnpaidCarryover(
       s.adminIds?.includes(emp.id) ||
       s.adminId === emp.id ||
       s.adminNames?.some((an) => an.toLowerCase().includes(empNameLower)) ||
-      (s.adminName && s.adminName.toLowerCase().includes(empNameLower));
+      (s.adminName && s.adminName.toLowerCase().includes(empNameLower)) ||
+      s.hostIds?.some((hid) => linkedTrainingEmpIds.has(hid)) ||
+      s.hostNames?.some((hn) => linkedTrainingEmpNames.has(hn.trim().toLowerCase())) ||
+      s.adminIds?.some((aid) => linkedTrainingEmpIds.has(aid)) ||
+      (s.adminId && linkedTrainingEmpIds.has(s.adminId));
     if (isMatched) {
       addValidMonth(s.date);
     }
@@ -433,7 +387,9 @@ export function calculatePreviousMonthsUnpaidCarryover(
   steamSortirLogs.forEach((l) => {
     if (
       l.employeeIds?.includes(emp.id) ||
-      l.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower))
+      l.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower)) ||
+      l.employeeIds?.some((eid) => linkedTrainingEmpIds.has(eid)) ||
+      l.employeeNames?.some((en) => linkedTrainingEmpNames.has(en.trim().toLowerCase()))
     ) {
       addValidMonth(l.date);
     }
@@ -827,6 +783,8 @@ export function calculateSingleEmployeeSalary(
     attendanceRecords: periodResult.empAttendance,
     incentiveBreakdowns: periodResult.incentiveBreakdowns,
     traineeBreakdowns,
+    transferredOutToTrainer: periodResult.transferredOutToTrainer,
+    transferredTrainerNames: periodResult.transferredTrainerNames,
     totalPaid: paymentSummary.totalPaid,
     totalGajiPaid: paymentSummary.totalGajiPaid,
     totalKasbon: paymentSummary.totalKasbon,

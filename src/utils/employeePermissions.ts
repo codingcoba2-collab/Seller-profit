@@ -14,6 +14,7 @@ export interface EmployeeModulePermissions {
   isOwner: boolean;
   isAdmin: boolean;
   isHost: boolean;
+  isTraining: boolean;
   canViewAllData: boolean;
   canViewSalesData: boolean;
   canInputAttendance: boolean;
@@ -46,39 +47,40 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
   const isManager = roles.includes('manager');
   const isAdmin = roles.includes('admin_toko');
   const isHost = roles.includes('host');
-  const isProductionOrTraining =
+  const isTraining = roles.includes('training');
+  const isProduction =
     roles.includes('sortir') ||
     roles.includes('steam') ||
-    roles.includes('bongkar_ball') ||
-    roles.includes('training');
+    roles.includes('bongkar_ball');
+  const isTrainingRestricted = isTraining && !isOwner && !isManager;
 
   // Aturan akses data:
   // - Owner: bisa akses semua data
-  // - Admin & Host: bisa akses data penjualan (+ data yang diinputkan sendiri)
+  // - Admin, Host & Training: bisa akses data penjualan (+ data kehadiran sendiri)
   // - Selain itu: hanya dapat melihat data yang diinputkan sendiri
   const canViewAllData = isOwner;
-  const canViewSalesData = isOwner || isAdmin || isHost;
+  const canViewSalesData = isOwner || isAdmin || isHost || isTraining;
 
   const canInputAttendance = true;
   const canEditAttendance = true;
   const canOnlySelfAttendance = !isOwner;
 
-  const canInputSales = isOwner || isManager || isAdmin;
+  const canInputSales = !isTrainingRestricted && (isOwner || isManager || isAdmin);
   const canEditSales = canInputSales;
 
-  const canInputStock = isOwner || isManager || isProductionOrTraining;
+  const canInputStock = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditStock = canInputStock;
 
-  const canInputSteam = isOwner || isManager || isProductionOrTraining;
+  const canInputSteam = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditSteam = canInputSteam;
 
-  const canInputBongkarBall = isOwner || isManager || isProductionOrTraining;
+  const canInputBongkarBall = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditBongkarBall = canInputBongkarBall;
 
-  const canInputSortir = isOwner || isManager || isProductionOrTraining;
+  const canInputSortir = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditSortir = canInputSortir;
 
-  const canInputMeasurement = isOwner || isManager || isProductionOrTraining;
+  const canInputMeasurement = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditMeasurement = canInputMeasurement;
 
   const allowedInputTabs: EmployeeModuleTab[] = ['kehadiran'];
@@ -91,7 +93,7 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
 
   const allowedDataTabs: EmployeeModuleTab[] = ['kehadiran'];
   if (canViewSalesData) allowedDataTabs.push('penjualan');
-  if (isOwner || isProductionOrTraining) {
+  if (!isTrainingRestricted && (isOwner || isProduction)) {
     allowedDataTabs.push('stok', 'steam', 'bongkar_ball', 'sortir', 'pengukuran');
   }
 
@@ -99,6 +101,7 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
     isOwner,
     isAdmin,
     isHost,
+    isTraining,
     canViewAllData,
     canViewSalesData,
     canInputAttendance,

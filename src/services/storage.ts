@@ -34,6 +34,7 @@ import {
 } from './firebase';
 import { FirestoreTelemetry } from './firestoreTelemetry';
 import { formatNumber, getTodayString, evaluateBallQuality } from '../utils/formatters';
+import { evaluateStoreIncentivesForPeriod } from '../utils/incentiveCalculator';
 
 const STORAGE_KEYS = {
   STORES: 'shopee_lr_stores',
@@ -3565,6 +3566,14 @@ export class StorageService {
     const totalStorePackages = sales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
     const totalStorePcs = sales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
 
+    const incentiveResultMap = evaluateStoreIncentivesForPeriod(
+      employees,
+      attendance,
+      sales,
+      steamSortirLogs,
+      { requireActivityForFixedAndStoreBonus: false }
+    );
+
     // Initial pass for employee base salary, incentives, and multi-role bonus
     const employeeDrafts = employees.map(emp => {
       const empAttendance = attendance.filter(a => a.employeeId === emp.id || a.employeeName?.toLowerCase() === emp.name.toLowerCase());
@@ -3601,369 +3610,7 @@ export class StorageService {
         }
       });
 
-      let totalIncentives = 0;
-      let operationalIncentives = 0; // Host & Admin
-      let hppSortirSteamIncentives = 0; // Sortir & Steam (allocated to HPP)
-      const incentiveBreakdowns: { role: string; desc: string; amount: number; isHppIncentive?: boolean }[] = [];
-      let empTotalPackages = 0;
-      let empTotalPcs = 0;
-
-      emp.roles.forEach(role => {
-        const config = emp.incentiveConfigs?.[role];
-        if (!config || config.type === 'none') return;
-
-        if (role === 'host') {
-          const mySales = sales.filter(s => 
-            s.hostIds?.includes(emp.id) || 
-            s.hostNames?.some(hn => hn.toLowerCase().includes(emp.name.toLowerCase()))
-          );
-          const hostPkgs = mySales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
-          const hostPcs = mySales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
-          empTotalPackages += hostPkgs;
-          empTotalPcs += hostPcs;
-
-          // Req: Perhitungan Terpisah Penjualan Satuan & Bundling
-          if (config.hasSeparateBundlingSatuan || (config.bundlingRate !== undefined && config.bundlingRate > 0) || (config.satuanRate !== undefined && config.satuanRate > 0)) {
-            let hostSatuanPcs = 0;
-            let hostSatuanPkgs = 0;
-            let hostSatuanOmzet = 0;
-            let hostBundlingPcs = 0;
-            let hostBundlingPkgs = 0;
-            let hostBundlingOmzet = 0;
-
-            mySales.forEach(s => {
-              const hostCount = s.hostIds && s.hostIds.length > 0 ? s.hostIds.length : (s.hostNames && s.hostNames.length > 0 ? s.hostNames.length : 1);
-              if (s.saleFormat === 'bundling') {
-                hostBundlingPcs += (s.pcsSold || 0) / hostCount;
-                hostBundlingPkgs += (s.packagesSold || 0) / hostCount;
-                hostBundlingOmzet += (s.omzet || 0) / hostCount;
-              } else if (s.saleFormat === 'campuran') {
-                hostSatuanPcs += (s.satuanPcs || 0) / hostCount;
-                hostSatuanPkgs += (s.satuanPackages || 0) / hostCount;
-                hostSatuanOmzet += (s.satuanOmzet || 0) / hostCount;
-                hostBundlingPcs += (s.bundlingPcs || 0) / hostCount;
-                hostBundlingPkgs += (s.bundlingPackages || 0) / hostCount;
-                hostBundlingOmzet += (s.bundlingOmzet || 0) / hostCount;
-              } else {
-                // Default 'satuan'
-                hostSatuanPcs += (s.pcsSold || 0) / hostCount;
-                hostSatuanPkgs += (s.packagesSold || 0) / hostCount;
-                hostSatuanOmzet += (s.omzet || 0) / hostCount;
-              }
-            });
-
-            const threshold = config.tierThresholdPackages || 0;
-            const isTierAchieved = Boolean(config.hasTierRule && threshold > 0 && hostPkgs >= threshold);
-            const tierMode = config.tierCalculationMode || 'excess_only';
-
-            // 1. Hitung Insentif Satuan
-            const satuanRate = config.satuanRate || 0;
-            const satuanTierRate = config.tierRateSatuan || config.tierRate || satuanRate;
-            const satuanType = config.satuanIncentiveType || 'per_pcs_sold';
-            let satuanAmount = 0;
-            let satuanDesc = '';
-
-            if (satuanType === 'per_pcs_sold') {
-              if (isTierAchieved && tierMode === 'excess_only') {
-                const excessRatio = hostPkgs > 0 ? Math.max(0, hostPkgs - threshold) / hostPkgs : 0;
-                const excessPcs = Math.round(hostSatuanPcs * excessRatio);
-                const basePcs = Math.max(0, hostSatuanPcs - excessPcs);
-                satuanAmount = Math.round((basePcs * satuanRate) + (excessPcs * satuanTierRate));
-                satuanDesc = `📦 Insentif Satuan (${basePcs} pcs dasar x Rp ${satuanRate.toLocaleString('id-ID')} + ${excessPcs} pcs tier x Rp ${satuanTierRate.toLocaleString('id-ID')})`;
-              } else if (isTierAchieved && tierMode === 'all_units') {
-                satuanAmount = Math.round(hostSatuanPcs * satuanTierRate);
-                satuanDesc = `✨ Target Tier Tercapai: Insentif Satuan (${hostSatuanPcs.toFixed(0)} pcs x Rp ${satuanTierRate.toLocaleString('id-ID')})`;
-              } else {
-                satuanAmount = Math.round(hostSatuanPcs * satuanRate);
-                satuanDesc = `📦 Insentif Satuan (${hostSatuanPcs.toFixed(0)} pcs x Rp ${satuanRate.toLocaleString('id-ID')})`;
-              }
-            } else if (satuanType === 'per_package_sold') {
-              if (isTierAchieved && tierMode === 'excess_only') {
-                const excessRatio = hostPkgs > 0 ? Math.max(0, hostPkgs - threshold) / hostPkgs : 0;
-                const excessPkgs = Math.round(hostSatuanPkgs * excessRatio);
-                const basePkgs = Math.max(0, hostSatuanPkgs - excessPkgs);
-                satuanAmount = Math.round((basePkgs * satuanRate) + (excessPkgs * satuanTierRate));
-                satuanDesc = `📦 Insentif Satuan (${basePkgs} paket dasar x Rp ${satuanRate.toLocaleString('id-ID')} + ${excessPkgs} paket tier x Rp ${satuanTierRate.toLocaleString('id-ID')})`;
-              } else if (isTierAchieved && tierMode === 'all_units') {
-                satuanAmount = Math.round(hostSatuanPkgs * satuanTierRate);
-                satuanDesc = `✨ Target Tier Tercapai: Insentif Satuan (${hostSatuanPkgs.toFixed(0)} paket x Rp ${satuanTierRate.toLocaleString('id-ID')})`;
-              } else {
-                satuanAmount = Math.round(hostSatuanPkgs * satuanRate);
-                satuanDesc = `📦 Insentif Satuan (${hostSatuanPkgs.toFixed(0)} paket x Rp ${satuanRate.toLocaleString('id-ID')})`;
-              }
-            } else if (satuanType === 'percentage') {
-              satuanAmount = Math.round((satuanRate / 100) * hostSatuanOmzet);
-              satuanDesc = `📦 Insentif Satuan (${satuanRate}% dari Omzet Rp ${Math.round(hostSatuanOmzet).toLocaleString('id-ID')})`;
-            }
-
-            // 2. Hitung Insentif Bundling
-            const bundlingRate = config.bundlingRate || 0;
-            const bundlingTierRate = config.tierRateBundling || config.tierRate || bundlingRate;
-            const bundlingType = config.bundlingIncentiveType || 'per_package_sold';
-            let bundlingAmount = 0;
-            let bundlingDesc = '';
-
-            if (bundlingType === 'per_package_sold') {
-              if (isTierAchieved && tierMode === 'excess_only') {
-                const excessRatio = hostPkgs > 0 ? Math.max(0, hostPkgs - threshold) / hostPkgs : 0;
-                const excessPkgs = Math.round(hostBundlingPkgs * excessRatio);
-                const basePkgs = Math.max(0, hostBundlingPkgs - excessPkgs);
-                bundlingAmount = Math.round((basePkgs * bundlingRate) + (excessPkgs * bundlingTierRate));
-                bundlingDesc = `🎁 Insentif Bundling (${basePkgs} paket dasar x Rp ${bundlingRate.toLocaleString('id-ID')} + ${excessPkgs} paket tier x Rp ${bundlingTierRate.toLocaleString('id-ID')})`;
-              } else if (isTierAchieved && tierMode === 'all_units') {
-                bundlingAmount = Math.round(hostBundlingPkgs * bundlingTierRate);
-                bundlingDesc = `✨ Target Tier Tercapai: Insentif Bundling (${hostBundlingPkgs.toFixed(0)} paket x Rp ${bundlingTierRate.toLocaleString('id-ID')})`;
-              } else {
-                bundlingAmount = Math.round(hostBundlingPkgs * bundlingRate);
-                bundlingDesc = `🎁 Insentif Bundling (${hostBundlingPkgs.toFixed(0)} paket x Rp ${bundlingRate.toLocaleString('id-ID')})`;
-              }
-            } else if (bundlingType === 'per_pcs_sold') {
-              if (isTierAchieved && tierMode === 'excess_only') {
-                const excessRatio = hostPkgs > 0 ? Math.max(0, hostPkgs - threshold) / hostPkgs : 0;
-                const excessPcs = Math.round(hostBundlingPcs * excessRatio);
-                const basePcs = Math.max(0, hostBundlingPcs - excessPcs);
-                bundlingAmount = Math.round((basePcs * bundlingRate) + (excessPcs * bundlingTierRate));
-                bundlingDesc = `🎁 Insentif Bundling (${basePcs} pcs dasar x Rp ${bundlingRate.toLocaleString('id-ID')} + ${excessPcs} pcs tier x Rp ${bundlingTierRate.toLocaleString('id-ID')})`;
-              } else if (isTierAchieved && tierMode === 'all_units') {
-                bundlingAmount = Math.round(hostBundlingPcs * bundlingTierRate);
-                bundlingDesc = `✨ Target Tier Tercapai: Insentif Bundling (${hostBundlingPcs.toFixed(0)} pcs x Rp ${bundlingTierRate.toLocaleString('id-ID')})`;
-              } else {
-                bundlingAmount = Math.round(hostBundlingPcs * bundlingRate);
-                bundlingDesc = `🎁 Insentif Bundling (${hostBundlingPcs.toFixed(0)} pcs x Rp ${bundlingRate.toLocaleString('id-ID')})`;
-              }
-            } else if (bundlingType === 'percentage') {
-              bundlingAmount = Math.round((bundlingRate / 100) * hostBundlingOmzet);
-              bundlingDesc = `🎁 Insentif Bundling (${bundlingRate}% dari Omzet Rp ${Math.round(hostBundlingOmzet).toLocaleString('id-ID')})`;
-            }
-
-            const totalHostInc = satuanAmount + bundlingAmount;
-            totalIncentives += totalHostInc;
-            operationalIncentives += totalHostInc;
-
-            if (satuanAmount > 0 || bundlingAmount === 0) {
-              incentiveBreakdowns.push({
-                role: 'host',
-                desc: satuanDesc,
-                amount: satuanAmount,
-              });
-            }
-            if (bundlingAmount > 0) {
-              incentiveBreakdowns.push({
-                role: 'host',
-                desc: bundlingDesc,
-                amount: bundlingAmount,
-              });
-            }
-          } else {
-            // Standard / Tier Calculation
-            const threshold = config.tierThresholdPackages || 0;
-            const isTierAchieved = Boolean(config.hasTierRule && threshold > 0 && hostPkgs >= threshold);
-            const tierMode = config.tierCalculationMode || 'excess_only';
-            const effectiveRate = isTierAchieved && config.tierRate ? config.tierRate : (config.rate || 0);
-
-            if (config.type === 'per_pcs_sold') {
-              let amount = 0;
-              let desc = '';
-              if (isTierAchieved && tierMode === 'excess_only') {
-                const excessRatio = hostPkgs > 0 ? Math.max(0, hostPkgs - threshold) / hostPkgs : 0;
-                const excessPcs = Math.round(hostPcs * excessRatio);
-                const basePcs = Math.max(0, hostPcs - excessPcs);
-                amount = (basePcs * (config.rate || 0)) + (excessPcs * (config.tierRate || 0));
-                desc = `✨ Tier Progresif (Target ${threshold} paket): ${basePcs} pcs dasar x Rp ${(config.rate || 0).toLocaleString('id-ID')} + ${excessPcs} pcs selisih x Rp ${(config.tierRate || 0).toLocaleString('id-ID')}`;
-              } else if (isTierAchieved && tierMode === 'all_units') {
-                amount = hostPcs * effectiveRate;
-                desc = `✨ Target Tier Tercapai (≥ ${threshold} paket): ${hostPcs} pcs x Rp ${effectiveRate.toLocaleString('id-ID')}`;
-              } else {
-                amount = hostPcs * (config.rate || 0);
-                desc = `${hostPcs} pcs terjual live x Rp ${(config.rate || 0).toLocaleString('id-ID')}`;
-              }
-              totalIncentives += amount;
-              operationalIncentives += amount;
-              incentiveBreakdowns.push({
-                role: 'host',
-                desc,
-                amount,
-              });
-            } else if (config.type === 'per_package_sold') {
-              let amount = 0;
-              let desc = '';
-              if (isTierAchieved && tierMode === 'excess_only') {
-                const basePkgs = Math.min(hostPkgs, threshold);
-                const excessPkgs = Math.max(0, hostPkgs - threshold);
-                amount = (basePkgs * (config.rate || 0)) + (excessPkgs * (config.tierRate || 0));
-                desc = `✨ Tier Progresif (Target ${threshold} paket): ${basePkgs} paket dasar x Rp ${(config.rate || 0).toLocaleString('id-ID')} + ${excessPkgs} paket selisih x Rp ${(config.tierRate || 0).toLocaleString('id-ID')}`;
-              } else if (isTierAchieved && tierMode === 'all_units') {
-                amount = hostPkgs * effectiveRate;
-                desc = `✨ Target Tier Tercapai (≥ ${threshold} paket): ${hostPkgs} paket x Rp ${effectiveRate.toLocaleString('id-ID')}`;
-              } else {
-                amount = hostPkgs * (config.rate || 0);
-                desc = `${hostPkgs} paket live x Rp ${(config.rate || 0).toLocaleString('id-ID')}`;
-              }
-              totalIncentives += amount;
-              operationalIncentives += amount;
-              incentiveBreakdowns.push({
-                role: 'host',
-                desc,
-                amount,
-              });
-            } else if (config.type === 'fixed_amount') {
-              const amount = effectiveRate;
-              totalIncentives += amount;
-              operationalIncentives += amount;
-              incentiveBreakdowns.push({
-                role: 'host',
-                desc: isTierAchieved ? `✨ Target Tier: Insentif Host Flat Rp ${effectiveRate.toLocaleString('id-ID')}` : `Insentif Tetap Host`,
-                amount,
-              });
-            }
-          }
-        } else if (role === 'admin_toko') {
-          const adminSales = sales.filter(s => 
-            s.adminIds?.includes(emp.id) || 
-            s.adminId === emp.id || 
-            s.adminNames?.some(an => an.toLowerCase().includes(emp.name.toLowerCase())) ||
-            (s.adminName && s.adminName.toLowerCase().includes(emp.name.toLowerCase()))
-          );
-          const adminPkgs = adminSales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
-          const adminPcs = adminSales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
-          empTotalPackages += adminPkgs;
-          empTotalPcs += adminPcs;
-
-          const threshold = config.tierThresholdPackages || 0;
-          const isTierAchieved = Boolean(config.hasTierRule && threshold > 0 && adminPkgs >= threshold);
-          const tierMode = config.tierCalculationMode || 'excess_only';
-          const effectiveRate = isTierAchieved && config.tierRate ? config.tierRate : (config.rate || 0);
-
-          if (config.type === 'per_package_sold') {
-            let amount = 0;
-            let desc = '';
-            if (isTierAchieved && tierMode === 'excess_only') {
-              const basePkgs = Math.min(adminPkgs, threshold);
-              const excessPkgs = Math.max(0, adminPkgs - threshold);
-              amount = (basePkgs * (config.rate || 0)) + (excessPkgs * (config.tierRate || 0));
-              desc = `✨ Tier Progresif (Target ${threshold} paket): ${basePkgs} paket dasar x Rp ${(config.rate || 0).toLocaleString('id-ID')} + ${excessPkgs} paket selisih x Rp ${(config.tierRate || 0).toLocaleString('id-ID')}`;
-            } else if (isTierAchieved && tierMode === 'all_units') {
-              amount = adminPkgs * effectiveRate;
-              desc = `✨ Target Tier Tercapai (≥ ${threshold} paket): ${adminPkgs} paket dicatat x Rp ${effectiveRate.toLocaleString('id-ID')}`;
-            } else {
-              amount = adminPkgs * (config.rate || 0);
-              desc = `${adminPkgs} paket dicatat & packing x Rp ${(config.rate || 0).toLocaleString('id-ID')}`;
-            }
-            totalIncentives += amount;
-            operationalIncentives += amount;
-            incentiveBreakdowns.push({
-              role: 'admin_toko',
-              desc,
-              amount,
-            });
-          } else if (config.type === 'per_pcs_sold') {
-            let amount = 0;
-            let desc = '';
-            if (isTierAchieved && tierMode === 'excess_only') {
-              const excessRatio = adminPkgs > 0 ? Math.max(0, adminPkgs - threshold) / adminPkgs : 0;
-              const excessPcs = Math.round(adminPcs * excessRatio);
-              const basePcs = Math.max(0, adminPcs - excessPcs);
-              amount = (basePcs * (config.rate || 0)) + (excessPcs * (config.tierRate || 0));
-              desc = `✨ Tier Progresif (Target ${threshold} paket): ${basePcs} pcs dasar x Rp ${(config.rate || 0).toLocaleString('id-ID')} + ${excessPcs} pcs selisih x Rp ${(config.tierRate || 0).toLocaleString('id-ID')}`;
-            } else if (isTierAchieved && tierMode === 'all_units') {
-              amount = adminPcs * effectiveRate;
-              desc = `✨ Target Tier Tercapai (≥ ${threshold} paket): ${adminPcs} pcs dicatat x Rp ${effectiveRate.toLocaleString('id-ID')}`;
-            } else {
-              amount = adminPcs * (config.rate || 0);
-              desc = `${adminPcs} pcs dicatat x Rp ${(config.rate || 0).toLocaleString('id-ID')}`;
-            }
-            totalIncentives += amount;
-            operationalIncentives += amount;
-            incentiveBreakdowns.push({
-              role: 'admin_toko',
-              desc,
-              amount,
-            });
-          } else if (config.type === 'fixed_amount') {
-            const amount = effectiveRate;
-            totalIncentives += amount;
-            operationalIncentives += amount;
-            incentiveBreakdowns.push({
-              role: 'admin_toko',
-              desc: isTierAchieved ? `✨ Target Tier: Insentif Admin Flat Rp ${effectiveRate.toLocaleString('id-ID')}` : `Insentif Tetap Admin Toko`,
-              amount,
-            });
-          }
-        } else if (role === 'sortir' || role === 'steam' || role === 'bongkar_ball') {
-          const workerLogs = steamSortirLogs.filter(log => {
-            const isMatchRole =
-              role === 'bongkar_ball'
-                ? log.processType === 'bongkar_ball'
-                : log.processType === role || log.processType === 'sortir_dan_steam';
-            const isMatchEmp = log.employeeIds?.includes(emp.id) || 
-              log.employeeNames?.some(en => en.toLowerCase().includes(emp.name.toLowerCase()));
-            return isMatchRole && isMatchEmp;
-          });
-          // Hanya hitung pcs yang layak jual (reject tidak dihitung)
-          const totalPcsWorked = workerLogs.reduce((acc, l) => {
-            const pcsLayak = l.pcsLayakJual !== undefined ? l.pcsLayakJual : Math.max(0, (l.pcsTotal || 0) - (l.pcsReject || 0));
-            return acc + pcsLayak;
-          }, 0);
-
-          const roleDisplay = role === 'bongkar_ball' ? 'Bongkar Ball' : role;
-
-          if (config.type === 'per_ball_pcs') {
-            const amount = totalPcsWorked * (config.rate || 0);
-            totalIncentives += amount;
-            hppSortirSteamIncentives += amount;
-            incentiveBreakdowns.push({
-              role,
-              desc: `${totalPcsWorked} pcs layak jual (${roleDisplay}) x Rp ${(config.rate || 0).toLocaleString('id-ID')} (Masuk HPP)`,
-              amount,
-              isHppIncentive: true,
-            });
-          } else if (config.type === 'fixed_amount') {
-            const amount = config.rate || 0;
-            totalIncentives += amount;
-            hppSortirSteamIncentives += amount;
-            incentiveBreakdowns.push({
-              role,
-              desc: `Insentif Tetap ${roleDisplay} (Masuk HPP)`,
-              amount,
-              isHppIncentive: true,
-            });
-          }
-        } else if (config.type === 'fixed_amount') {
-          const amount = config.rate || 0;
-          totalIncentives += amount;
-          operationalIncentives += amount;
-          incentiveBreakdowns.push({
-            role,
-            desc: `Insentif Tetap (${role === 'training' ? 'Training' : role})`,
-            amount,
-          });
-        }
-      });
-
-      // Bonus Rangkap Role Penjualan Paket
-      let multiRoleBonus = 0;
-      let multiRoleBonusDesc = '';
-      if (emp.roles.length > 1 && emp.multiRoleSalesRule?.active) {
-        const rule = emp.multiRoleSalesRule;
-        const evaluatedPackages = empTotalPackages > 0 ? empTotalPackages : totalStorePackages;
-        const evaluatedPcs = empTotalPcs > 0 ? empTotalPcs : totalStorePcs;
-
-        if (evaluatedPackages >= (rule.thresholdPackages || 0)) {
-          if (rule.benefitType === 'bonus_per_package') {
-            multiRoleBonus = evaluatedPackages * (rule.benefitValue || 0);
-            multiRoleBonusDesc = `Bonus Rangkap Role (${evaluatedPackages} paket x Rp ${(rule.benefitValue || 0).toLocaleString('id-ID')})`;
-          } else if (rule.benefitType === 'bonus_per_pcs') {
-            multiRoleBonus = evaluatedPcs * (rule.benefitValue || 0);
-            multiRoleBonusDesc = `Bonus Rangkap Role (${evaluatedPcs} pcs x Rp ${(rule.benefitValue || 0).toLocaleString('id-ID')})`;
-          } else if (rule.benefitType === 'hourly_rate_override') {
-            multiRoleBonus = hoursWorked * (rule.benefitValue || 0);
-            multiRoleBonusDesc = `Kenaikan Gaji Pokok Rangkap Role (${hoursWorked} jam x Rp ${(rule.benefitValue || 0).toLocaleString('id-ID')})`;
-          } else {
-            multiRoleBonus = rule.benefitValue || 0;
-            multiRoleBonusDesc = `Bonus Tetap Rangkap Role (Tembus ${rule.thresholdPackages} paket)`;
-          }
-        }
-      }
+      const incRes = incentiveResultMap.get(emp.id);
 
       return {
         employee: emp,
@@ -3972,12 +3619,14 @@ export class StorageService {
         baseSalary: operationalBaseSalary,
         hoursWorked,
         daysPresent,
-        incentiveBreakdowns,
-        totalIncentives,
-        operationalIncentives,
-        hppSortirSteamIncentives,
-        multiRoleBonus,
-        multiRoleBonusDesc,
+        incentiveBreakdowns: incRes ? [...incRes.incentiveBreakdowns] : [],
+        totalIncentives: incRes?.totalIncentives || 0,
+        operationalIncentives: incRes?.operationalIncentives || 0,
+        hppSortirSteamIncentives: incRes?.hppSortirSteamIncentives || 0,
+        multiRoleBonus: incRes?.multiRoleBonus || 0,
+        multiRoleBonusDesc: incRes?.multiRoleBonusDesc || '',
+        transferredOutToTrainer: Boolean(incRes?.transferredOutToTrainer),
+        primaryTrainerEmployeeIds: incRes?.primaryTrainerEmployeeIds || [],
       };
     });
 
@@ -4004,27 +3653,55 @@ export class StorageService {
     const pengeluaranKas = allCashflows.filter(c => c.type === 'outflow').reduce((acc, c) => acc + c.amount, 0);
     const estimatedStoreNetProfit = Math.max(0, labaKotor - pengeluaranKas - (subtotalOperBaseSalary + subtotalOperIncentives + subtotalMultiRoleBonus));
 
-    // Calculate Monthly Omzet Bonus for each employee
-    const employeeSalaries = employeeDrafts.map(draft => {
+    // Calculate Monthly Omzet Bonus (if training account has trainer, redirect bonus to trainer)
+    const transferredMonthlyBonusByTrainer = new Map<string, { amount: number; descs: string[] }>();
+    const rawMonthlyBonuses = new Map<string, { amount: number; desc: string }>();
+
+    employeeDrafts.forEach(draft => {
       const emp = draft.employee;
+      if (!emp.monthlyOmzetBonusRule?.active) return;
+      const rule = emp.monthlyOmzetBonusRule;
+      if (totalStoreOmzet < (rule.targetOmzet || 0)) return;
+
       let monthlyOmzetBonus = 0;
       let monthlyOmzetBonusDesc = '';
-
-      if (emp.monthlyOmzetBonusRule?.active) {
-        const rule = emp.monthlyOmzetBonusRule;
-        if (totalStoreOmzet >= (rule.targetOmzet || 0)) {
-          if (rule.bonusType === 'percentage') {
-            monthlyOmzetBonus = Math.round(((rule.bonusValue || 0) / 100) * totalStoreOmzet);
-            monthlyOmzetBonusDesc = `Bonus Target Omzet Toko (${rule.bonusValue}% dari Omzet Rp ${totalStoreOmzet.toLocaleString('id-ID')})`;
-          } else if (rule.bonusType === 'percentage_laba_bersih') {
-            monthlyOmzetBonus = Math.round(((rule.bonusValue || 0) / 100) * estimatedStoreNetProfit);
-            monthlyOmzetBonusDesc = `Bonus Target Omzet (${rule.bonusValue}% dari Laba Bersih Toko Rp ${estimatedStoreNetProfit.toLocaleString('id-ID')})`;
-          } else {
-            monthlyOmzetBonus = rule.bonusValue || 0;
-            monthlyOmzetBonusDesc = `Bonus Target Omzet Bulanan (Tembus Target)`;
-          }
-        }
+      if (rule.bonusType === 'percentage') {
+        monthlyOmzetBonus = Math.round(((rule.bonusValue || 0) / 100) * totalStoreOmzet);
+        monthlyOmzetBonusDesc = `Bonus Target Omzet Toko (${rule.bonusValue}% dari Omzet Rp ${totalStoreOmzet.toLocaleString('id-ID')})`;
+      } else if (rule.bonusType === 'percentage_laba_bersih') {
+        monthlyOmzetBonus = Math.round(((rule.bonusValue || 0) / 100) * estimatedStoreNetProfit);
+        monthlyOmzetBonusDesc = `Bonus Target Omzet (${rule.bonusValue}% dari Laba Bersih Toko Rp ${estimatedStoreNetProfit.toLocaleString('id-ID')})`;
+      } else {
+        monthlyOmzetBonus = rule.bonusValue || 0;
+        monthlyOmzetBonusDesc = `Bonus Target Omzet Bulanan (Tembus Target)`;
       }
+
+      if (monthlyOmzetBonus <= 0) return;
+
+      if (draft.transferredOutToTrainer) {
+        const targetTrainerIds = draft.primaryTrainerEmployeeIds;
+        if (targetTrainerIds.length > 0) {
+          const share = Math.round(monthlyOmzetBonus / targetTrainerIds.length);
+          targetTrainerIds.forEach(tid => {
+            const cur = transferredMonthlyBonusByTrainer.get(tid) || { amount: 0, descs: [] };
+            cur.amount += share;
+            cur.descs.push(`🎓 Trainer via ${emp.name}: ${monthlyOmzetBonusDesc}`);
+            transferredMonthlyBonusByTrainer.set(tid, cur);
+          });
+        }
+      } else {
+        rawMonthlyBonuses.set(emp.id, { amount: monthlyOmzetBonus, desc: monthlyOmzetBonusDesc });
+      }
+    });
+
+    const employeeSalaries = employeeDrafts.map(draft => {
+      const emp = draft.employee;
+      const ownBonus = rawMonthlyBonuses.get(emp.id);
+      const trainerBonus = transferredMonthlyBonusByTrainer.get(emp.id);
+
+      const monthlyOmzetBonus = (ownBonus?.amount || 0) + (trainerBonus?.amount || 0);
+      const descParts = [ownBonus?.desc, ...(trainerBonus?.descs || [])].filter(Boolean);
+      const monthlyOmzetBonusDesc = descParts.join(' • ');
 
       // Total take home pay includes full earnings: base + hpp labor + all incentives + bonuses
       const totalTakeHomePay = draft.operationalBaseSalary + draft.hppLaborSalary + draft.totalIncentives + draft.multiRoleBonus + monthlyOmzetBonus;

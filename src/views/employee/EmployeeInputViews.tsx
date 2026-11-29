@@ -147,9 +147,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     const baseHrs = defaultEmp?.salaryType === 'hourly' ? 4 : 1;
     return initialList.slice(0, 1).map((n) => ({ name: n, hours: baseHrs }));
   });
-  const [attTrainingTrainerId, setAttTrainingTrainerId] = useState('');
+  const [attTrainingTrainerId, setAttTrainingTrainerId] = useState(
+    defaultEmp?.roles?.includes('training') ? defaultEmp.trainingTrainerId || '' : ''
+  );
   const [attTrainingTrainerName, setAttTrainingTrainerName] = useState(
-    defaultEmp?.roles?.includes('training') ? defaultEmp.trainingTrainerName || defaultEmp.name || '' : ''
+    defaultEmp?.roles?.includes('training') ? defaultEmp.trainingTrainerName || '' : ''
   );
 
   useEffect(() => {
@@ -232,7 +234,10 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           }
         }
         if (!attTrainingTrainerName) {
-          setAttTrainingTrainerName(selectedAttEmp?.trainingTrainerName || selectedAttEmp?.name || currentUser.name || '');
+          setAttTrainingTrainerName(selectedAttEmp?.trainingTrainerName || '');
+          if (selectedAttEmp?.trainingTrainerId) {
+            setAttTrainingTrainerId(selectedAttEmp.trainingTrainerId);
+          }
         }
       }
     }
@@ -422,7 +427,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     }
   }, [editingSale]);
 
-  const hostEmployees = employees.filter((e) => e.roles?.includes('host'));
+  const hostEmployees = employees.filter(
+    (e) => e.roles?.includes('host') || e.roles?.includes('training')
+  );
   const adminEmployees = employees.filter((e) => e.roles?.includes('admin_toko') || e.roles?.includes('manager'));
 
   const handleSaveSale = (e: React.FormEvent) => {
@@ -1191,8 +1198,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                         const firstDefault =
                           found.trainingTraineeNames?.[0] || found.trainingTraineeName || '';
                         setAttTrainingTrainees([{ name: firstDefault, hours: found.salaryType === 'hourly' ? 4 : 1 }]);
-                        setAttTrainingTrainerName(found.trainingTrainerName || found.name || '');
-                        setAttTrainingTrainerId('');
+                        setAttTrainingTrainerName(found.trainingTrainerName || '');
+                        setAttTrainingTrainerId(found.trainingTrainerId || '');
                       } else {
                         setAttTrainingTrainees([{ name: '', hours: 4 }]);
                         setAttTrainingTrainerName('');
@@ -1360,11 +1367,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       >
                         <option value="">-- Pilih Trainer / Ketik Manual --</option>
                         <option value="__owner__">{currentUser.name} (Akun Aktif)</option>
-                        {employees.map((em) => (
-                          <option key={em.id} value={em.id}>
-                            {em.name} ({em.roles.map((r) => roleLabels[r] || r).join(', ')})
-                          </option>
-                        ))}
+                        {employees
+                          .filter((em) => em.id !== selectedAttEmp?.id && em.name !== currentUser.name)
+                          .map((em) => (
+                            <option key={em.id} value={em.id}>
+                              {em.name} ({em.roles.map((r) => roleLabels[r] || r).join(', ')})
+                            </option>
+                          ))}
                         <option value="__manual__">Ketik Nama Manual...</option>
                       </select>
                       <input

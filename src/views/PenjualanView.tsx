@@ -12,7 +12,10 @@ import {
   paymentMethodLabels 
 } from '../utils/formatters';
 import { CommaNumberInput } from '../components/CommaNumberInput';
-import { calculateHostIncentiveForSale } from '../utils/incentiveCalculator';
+import {
+  calculateHostIncentiveForSale,
+  resolveTrainingAccountTrainerDisplay,
+} from '../utils/incentiveCalculator';
 import { 
   TrendingUp, 
   Trash2, 
@@ -182,7 +185,9 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
 
   // Fallback lists to ensure host and admin options are never empty
   const availableHosts = useMemo(() => {
-    const list = employees.filter(e => e.roles?.includes('host') || e.roles?.includes('owner'));
+    const list = employees.filter(
+      e => e.roles?.includes('host') || e.roles?.includes('owner') || e.roles?.includes('training')
+    );
     if (!list.some(e => e.id === currentUser.id)) {
       list.unshift({
         id: currentUser.id || 'curr-host',
@@ -226,9 +231,15 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
     const empList = StorageService.getEmployees(currentUser.storeId);
     setEmployees(empList);
 
-    // Default select first host if available
+    // Default select first host if available (prioritize non-training host/owner)
     const hosts = empList.filter(e => e.roles?.includes('host') || e.roles?.includes('owner'));
-    const defaultHostId = hosts.length > 0 ? hosts[0].id : currentUser.id;
+    const fallbackTrainingHosts = empList.filter(e => e.roles?.includes('training'));
+    const defaultHostId =
+      hosts.length > 0
+        ? hosts[0].id
+        : fallbackTrainingHosts.length > 0
+        ? fallbackTrainingHosts[0].id
+        : currentUser.id;
     if (defaultHostId) {
       setSelectedHostIds(prev => prev.length === 0 ? [defaultHostId] : prev);
     }
@@ -439,18 +450,35 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       hostNames: selectedHostIds.map(id => employees.find(e => e.id === id)?.name || id),
     };
 
+    const attendanceList = StorageService.getAttendance(currentUser.storeId);
+
     return selectedHostIds.map(id => {
       const emp = employees.find(e => e.id === id);
       if (!emp) return null;
       const res = calculateHostIncentiveForSale(tempSale, emp);
-      const hostCfg = emp.incentiveConfigs?.host;
+      const rawHostCfg = emp.incentiveConfigs?.host;
+      const hostCfg =
+        rawHostCfg && rawHostCfg.type !== 'none'
+          ? rawHostCfg
+          : emp.roles?.includes('training')
+          ? emp.incentiveConfigs?.training
+          : rawHostCfg;
+      const trainerInfo = emp.roles?.includes('training')
+        ? resolveTrainingAccountTrainerDisplay(employees, attendanceList, emp, date)
+        : { trainerEmp: null, trainerName: '', isExternal: false };
       return {
         emp,
         res,
         hostCfg,
+        trainerInfo,
       };
-    }).filter(Boolean) as { emp: Employee; res: ReturnType<typeof calculateHostIncentiveForSale>; hostCfg: any }[];
-  }, [viewMode, selectedHostIds, saleFormat, pcsSold, packagesSold, omzet, satuanPcs, satuanPackages, bundlingPcs, bundlingPackages, employees]);
+    }).filter(Boolean) as {
+      emp: Employee;
+      res: ReturnType<typeof calculateHostIncentiveForSale>;
+      hostCfg: any;
+      trainerInfo: ReturnType<typeof resolveTrainingAccountTrainerDisplay>;
+    }[];
+  }, [viewMode, selectedHostIds, saleFormat, pcsSold, packagesSold, omzet, satuanPcs, satuanPackages, bundlingPcs, bundlingPackages, employees, currentUser.storeId, date]);
 
   const handleNextLiveStep = () => {
     setErrorMessage('');
@@ -1984,11 +2012,13 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {liveIncentivePreview.map(({ emp, res, hostCfg }) => {
+                        {liveIncentivePreview.map(({ emp, res, hostCfg, trainerInfo }) => {
                           const hasSeparate = Boolean(hostCfg?.hasSeparateBundlingSatuan);
                           const activeRate = saleFormat === 'satuan' 
                             ? (hasSeparate ? (hostCfg?.satuanRate || hostCfg?.rate || 0) : (hostCfg?.rate || 0))
                             : (hasSeparate ? (hostCfg?.bundlingRate || hostCfg?.rate || 0) : (hostCfg?.rate || 0));
+                          const satuanUnit = (hostCfg?.satuanIncentiveType || hostCfg?.type) === 'per_package_sold' ? 'paket' : 'pcs';
+                          const bundlingUnit = (hostCfg?.bundlingIncentiveType || hostCfg?.type) === 'per_pcs_sold' ? 'pcs' : 'paket';
 
                           return (
                             <div key={emp.id} className="p-3.5 rounded-xl bg-[#161823] border border-white/10 space-y-2">
@@ -1999,15 +2029,21 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                                 </span>
                               </div>
 
+                              {trainerInfo.isExternal && (
+                                <div className="px-2.5 py-1.5 rounded-lg bg-orange-500/15 border border-orange-500/30 text-[10.5px] font-bold text-orange-300">
+                                  🎓 Akun Training • Insentif masuk ke Trainer: {trainerInfo.trainerName}
+                                </div>
+                              )}
+
                               <div className="text-[11px] text-zinc-300 space-y-1">
                                 <div className="flex items-center justify-between text-zinc-400 text-[10px]">
                                   <span>Tarif Profil Pegawai:</span>
                                   <span className="text-white font-bold">
                                     {saleFormat === 'satuan'
-                                      ? `Satuan: Rp ${activeRate.toLocaleString('id-ID')} / ${hostCfg?.satuanIncentiveType === 'per_package_sold' ? 'paket' : 'pcs'}`
+                                      ? `Satuan: Rp ${activeRate.toLocaleString('id-ID')} / ${satuanUnit}`
                                       : saleFormat === 'bundling'
-                                      ? `Bundling: Rp ${activeRate.toLocaleString('id-ID')} / ${hostCfg?.bundlingIncentiveType === 'per_pcs_sold' ? 'pcs' : 'paket'}`
-                                      : `Satuan @ Rp ${(hostCfg?.satuanRate || 0).toLocaleString('id-ID')} • Bundling @ Rp ${(hostCfg?.bundlingRate || 0).toLocaleString('id-ID')}`}
+                                      ? `Bundling: Rp ${activeRate.toLocaleString('id-ID')} / ${bundlingUnit}`
+                                      : `Satuan @ Rp ${(hostCfg?.satuanRate || hostCfg?.rate || 0).toLocaleString('id-ID')} • Bundling @ Rp ${(hostCfg?.bundlingRate || hostCfg?.rate || 0).toLocaleString('id-ID')}`}
                                   </span>
                                 </div>
                                 <div className="text-[10px] text-zinc-400">

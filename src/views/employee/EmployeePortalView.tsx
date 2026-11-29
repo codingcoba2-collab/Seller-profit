@@ -519,6 +519,8 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                 <span className="text-xs text-slate-500">
                   {permissions.canViewAllData
                     ? 'Semua data toko'
+                    : permissions.isTraining && !permissions.isOwner
+                    ? 'Kehadiran Anda & data penjualan (lihat saja)'
                     : permissions.canViewSalesData
                     ? 'Data penjualan & inputan Anda'
                     : 'Hanya data yang Anda inputkan'}
@@ -629,6 +631,10 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
             onNotify={onNotify}
             onGoToInput={(tab) => openInputTab(tab)}
             onEditAttendance={(att) => {
+              if (!permissions.canEditAttendance) {
+                onNotify('Anda tidak memiliki izin untuk mengubah data kehadiran.', 'error');
+                return;
+              }
               if (
                 permissions.canOnlySelfAttendance &&
                 !isOwnEmployeeRecord(currentUser, employeeProfile, att.employeeId, att.employeeName)

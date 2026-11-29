@@ -89,6 +89,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
   const [salaryType, setSalaryType] = useState<SalaryType>('hourly');
   const [salaryRate, setSalaryRate] = useState<number>(30000);
   const [trainingTraineeNames, setTrainingTraineeNames] = useState<string[]>(['']);
+  const [trainingTrainerId, setTrainingTrainerId] = useState('');
   const [trainingTrainerName, setTrainingTrainerName] = useState('');
 
   // Modal Buatkan Password Baru untuk Pegawai (saat pegawai minta password baru)
@@ -264,6 +265,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       owner: { type: 'none', rate: 0, description: 'Tanpa insentif tambahan' },
     });
     setTrainingTraineeNames(['']);
+    setTrainingTrainerId('');
     setTrainingTrainerName('');
     setMultiRoleActive(false);
     setMultiRoleThreshold(100);
@@ -299,6 +301,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
           ? emp.trainingTraineeName.split(',').map(s => s.trim()).filter(Boolean)
           : [''];
     setTrainingTraineeNames(savedNames.length > 0 ? savedNames : ['']);
+    setTrainingTrainerId(emp.trainingTrainerId || '');
     setTrainingTrainerName(emp.trainingTrainerName || '');
     if (emp.incentiveConfigs) {
       setIncentiveMap(prev => ({
@@ -437,7 +440,10 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
           }
         : {}),
       ...(selectedRoles.includes('training') && trainingTrainerName.trim()
-        ? { trainingTrainerName: trainingTrainerName.trim() }
+        ? {
+            trainingTrainerName: trainingTrainerName.trim(),
+            ...(trainingTrainerId ? { trainingTrainerId } : {}),
+          }
         : {}),
       incentiveConfigs: formattedIncentiveConfigs,
       multiRoleSalesRule: {
@@ -928,35 +934,42 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-zinc-300 mb-1">
-                          Atas Nama Siapa yang Trainingnya (Trainer / Pendamping)
+                          Atas Nama Siapa yang Trainingnya (Trainer / Pendamping — Penerima Insentif)
                         </label>
                         <div className="space-y-1.5">
                           <select
                             value={
-                              trainingTrainerName === currentUser.name || employees.some(em => em.name === trainingTrainerName)
-                                ? trainingTrainerName
-                                : trainingTrainerName
-                                  ? '__manual__'
-                                  : ''
+                              trainingTrainerId
+                                ? trainingTrainerId === currentUser.id
+                                  ? '__owner__'
+                                  : trainingTrainerId
+                                : trainingTrainerName === currentUser.name
+                                  ? '__owner__'
+                                  : employees.find(em => em.id !== editingId && em.name === trainingTrainerName)?.id ||
+                                    (trainingTrainerName ? '__manual__' : '')
                             }
                             onChange={e => {
                               const v = e.target.value;
-                              if (v === '__manual__') {
-                                if (trainingTrainerName === currentUser.name || employees.some(em => em.name === trainingTrainerName)) {
-                                  setTrainingTrainerName('');
-                                }
+                              if (v === '__owner__') {
+                                setTrainingTrainerId(currentUser.id);
+                                setTrainingTrainerName(currentUser.name);
+                              } else if (v === '__manual__' || v === '') {
+                                setTrainingTrainerId('');
+                                setTrainingTrainerName('');
                               } else {
-                                setTrainingTrainerName(v);
+                                const foundTrainer = employees.find(em => em.id === v);
+                                setTrainingTrainerId(v);
+                                setTrainingTrainerName(foundTrainer?.name || '');
                               }
                             }}
                             className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white focus:border-orange-400"
                           >
                             <option value="">-- Pilih Trainer / Ketik Manual --</option>
-                            <option value={currentUser.name}>{currentUser.name} (Owner / Akun Aktif)</option>
+                            <option value="__owner__">{currentUser.name} (Owner / Akun Aktif)</option>
                             {employees
-                              .filter(em => em.name !== currentUser.name)
+                              .filter(em => em.id !== editingId && em.name !== currentUser.name)
                               .map(em => (
-                                <option key={em.id} value={em.name}>
+                                <option key={em.id} value={em.id}>
                                   {em.name} ({em.roles.map(r => roleLabels[r] || r).join(', ')})
                                 </option>
                               ))}
@@ -965,7 +978,10 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                           <input
                             type="text"
                             value={trainingTrainerName}
-                            onChange={e => setTrainingTrainerName(e.target.value)}
+                            onChange={e => {
+                              setTrainingTrainerId('');
+                              setTrainingTrainerName(e.target.value);
+                            }}
                             placeholder="Nama trainer / penanggung jawab training"
                             className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white focus:border-orange-400"
                           />
@@ -1046,6 +1062,12 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                           </span>
                         </div>
 
+                        {role === 'training' && (
+                          <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/30 text-[11px] text-orange-200 leading-relaxed">
+                            🎓 <strong>Aturan Insentif Training:</strong> Seluruh insentif dari akun/sesi Training (termasuk komisi jual/sortir/steam jika akun training bertugas) otomatis <strong>masuk ke gaji Trainer</strong> ({trainingTrainerName.trim() || 'pendamping yang dipilih saat presensi'}), bukan ke calon pegawai. Calon pegawai hanya menerima Gaji Pokok.
+                          </div>
+                        )}
+
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-[11px] font-bold text-zinc-400 mb-1">
@@ -1069,7 +1091,13 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                                 ...((role === 'sortir' || role === 'steam' || role === 'bongkar_ball') ? [
                                   { value: 'per_ball_pcs', label: 'Per Pcs Layak Jual (Reject Tidak Dihitung)' },
                                 ] : []),
-                                { value: 'fixed_amount', label: 'Nominal Tetap (Flat)' },
+                                ...(role === 'training' ? [
+                                  { value: 'per_training_session', label: 'Per Sesi / Calon Hadir (Masuk ke Trainer)' },
+                                  { value: 'per_pcs_sold', label: 'Per Pcs Terjual Live (Masuk ke Trainer)' },
+                                  { value: 'per_package_sold', label: 'Per Paket Terjual (Masuk ke Trainer)' },
+                                  { value: 'per_ball_pcs', label: 'Per Pcs Sortir / Steam Layak Jual (Masuk ke Trainer)' },
+                                ] : []),
+                                { value: 'fixed_amount', label: role === 'training' ? 'Nominal Tetap (Flat) — Masuk ke Trainer' : 'Nominal Tetap (Flat)' },
                               ]}
                               className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-white/10 text-white font-semibold"
                             />
@@ -1078,13 +1106,23 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                           {config.type !== 'none' && !(role === 'host' && config.hasSeparateBundlingSatuan) && (
                             <div>
                               <label className="block text-[11px] font-bold text-zinc-400 mb-1">
-                                {config.type === 'fixed_amount' 
-                                  ? 'Nominal Komisi Flat (Rp)' 
+                                {config.type === 'fixed_amount'
+                                  ? role === 'training'
+                                    ? 'Nominal Insentif Trainer Flat (Rp)'
+                                    : 'Nominal Komisi Flat (Rp)'
                                   : role === 'host'
                                     ? (config.type === 'per_pcs_sold' ? 'Tarif Komisi Dasar per Pcs Live (Rp)' : 'Tarif Komisi Dasar per Paket Live (Rp)')
                                     : role === 'admin_toko'
                                       ? (config.type === 'per_package_sold' ? 'Tarif per Paket Packing (Rp)' : 'Tarif per Pcs Dicatat (Rp)')
-                                      : 'Tarif Komisi (Rp)'}
+                                      : role === 'training'
+                                        ? config.type === 'per_training_session'
+                                          ? 'Tarif Trainer per Sesi / Calon Hadir (Rp)'
+                                          : config.type === 'per_pcs_sold'
+                                            ? 'Tarif Trainer per Pcs Terjual (Rp)'
+                                            : config.type === 'per_package_sold'
+                                              ? 'Tarif Trainer per Paket Terjual (Rp)'
+                                              : 'Tarif Trainer per Pcs Sortir/Steam (Rp)'
+                                        : 'Tarif Komisi (Rp)'}
                               </label>
                               <CommaNumberInput
                                 value={config.rate}

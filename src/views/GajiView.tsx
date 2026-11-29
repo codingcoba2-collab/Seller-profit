@@ -717,14 +717,65 @@ export const GajiView: React.FC<GajiViewProps> = ({
                       </strong>
                     </div>
 
-                    <div className="p-3 rounded-2xl bg-[#0b0c10] border border-emerald-500/20 flex items-center justify-between">
-                      <span className="text-emerald-400 font-medium">
-                        Total Insentif:
-                      </span>
-                      <strong className="text-emerald-400 font-bold">
-                        {formatRupiah(viewData.totalIncentive)}
-                      </strong>
-                    </div>
+                    {(() => {
+                      const trainerNamesForHint = activeTrainee
+                        ? activeTrainee.trainerNames
+                        : selectedItem.transferredTrainerNames || [];
+                      const showTransferredHint =
+                        viewData.totalIncentive === 0 &&
+                        (Boolean(activeTrainee) || Boolean(selectedItem.transferredOutToTrainer)) &&
+                        trainerNamesForHint.length > 0;
+                      const breakdownsToShow = activeTrainee ? [] : selectedItem.incentiveBreakdowns;
+
+                      return (
+                        <div className="p-3 rounded-2xl bg-[#0b0c10] border border-emerald-500/20 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-emerald-400 font-medium">
+                              Total Insentif:
+                            </span>
+                            <strong className="text-emerald-400 font-bold">
+                              {formatRupiah(viewData.totalIncentive)}
+                            </strong>
+                          </div>
+
+                          {showTransferredHint && (
+                            <div className="text-[10.5px] text-orange-300 bg-orange-500/10 border border-orange-500/25 rounded-xl px-2.5 py-1.5">
+                              🎓 Insentif dari sesi/tugas Training otomatis masuk ke Trainer:{' '}
+                              <strong>{trainerNamesForHint.join(', ')}</strong>
+                            </div>
+                          )}
+
+                          {breakdownsToShow.length > 0 && (
+                            <div className="pt-1.5 border-t border-white/5 space-y-1">
+                              {breakdownsToShow.map((inc, idx) => (
+                                <div
+                                  key={idx}
+                                  className="flex items-start justify-between gap-2 text-[10.5px]"
+                                >
+                                  <div className="min-w-0">
+                                    <span
+                                      className={`font-bold ${
+                                        inc.role === 'trainer' ? 'text-orange-300' : 'text-emerald-300'
+                                      }`}
+                                    >
+                                      {roleLabels[inc.role] || inc.role}:
+                                    </span>{' '}
+                                    <span className="text-zinc-400">{inc.desc}</span>
+                                  </div>
+                                  <strong
+                                    className={`shrink-0 ${
+                                      inc.role === 'trainer' ? 'text-orange-300' : 'text-emerald-400'
+                                    }`}
+                                  >
+                                    +{formatRupiah(inc.amount)}
+                                  </strong>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {viewData.previousUnpaidCarryover > 0 && (
                       <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-1">
@@ -971,23 +1022,51 @@ export const GajiView: React.FC<GajiViewProps> = ({
                 </div>
 
                 {/* Rincian Insentif */}
-                {detailData.incentiveBreakdowns.length > 0 && (
+                {detailData.incentiveBreakdowns.length > 0 ? (
                   <div>
                     <h4 className="font-bold text-white mb-2">Rincian Komisi Insentif:</h4>
                     <div className="space-y-1.5">
                       {detailData.incentiveBreakdowns.map((inc, i) => (
-                        <div key={i} className="p-2.5 rounded-xl bg-[#0b0c10] border border-emerald-500/30 flex items-center justify-between text-[11px]">
+                        <div
+                          key={i}
+                          className={`p-2.5 rounded-xl bg-[#0b0c10] border flex items-center justify-between gap-2 text-[11px] ${
+                            inc.role === 'trainer' ? 'border-orange-500/35' : 'border-emerald-500/30'
+                          }`}
+                        >
                           <div>
-                            <span className="font-bold text-emerald-400 block">{roleLabels[inc.role]}</span>
+                            <span
+                              className={`font-bold block ${
+                                inc.role === 'trainer' ? 'text-orange-300' : 'text-emerald-400'
+                              }`}
+                            >
+                              {roleLabels[inc.role] || inc.role}
+                            </span>
                             <span className="text-zinc-400">{inc.desc}</span>
                           </div>
-                          <strong className="text-emerald-400 text-xs font-extrabold">
+                          <strong
+                            className={`text-xs font-extrabold shrink-0 ${
+                              inc.role === 'trainer' ? 'text-orange-300' : 'text-emerald-400'
+                            }`}
+                          >
                             {formatRupiah(inc.amount)}
                           </strong>
                         </div>
                       ))}
                     </div>
                   </div>
+                ) : (
+                  ((activeDetailTrainee && activeDetailTrainee.trainerNames.length > 0) ||
+                    (empData.transferredOutToTrainer && (empData.transferredTrainerNames?.length || 0) > 0)) && (
+                    <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/30 text-[11px] text-orange-300">
+                      🎓 Insentif dari akun/sesi Training tidak masuk ke calon pegawai, melainkan masuk ke gaji Trainer:{' '}
+                      <strong>
+                        {(activeDetailTrainee
+                          ? activeDetailTrainee.trainerNames
+                          : empData.transferredTrainerNames || []
+                        ).join(', ')}
+                      </strong>
+                    </div>
+                  )
                 )}
 
                 {/* STATUS PEMBAYARAN & SISA GAJI */}

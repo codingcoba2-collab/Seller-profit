@@ -392,7 +392,13 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
               {formatRupiah(displaySummary.totalIncentive)}
             </div>
             <div className="text-[11px] text-slate-400 mt-0.5">
-              {activeTrainee ? 'Sesuai calon terpilih' : `${salary.incentiveBreakdowns.length} komponen komisi`}
+              {activeTrainee
+                ? activeTrainee.trainerNames.length > 0
+                  ? `Masuk ke Trainer (${activeTrainee.trainerNames.join(', ')})`
+                  : 'Masuk ke Trainer'
+                : salary.transferredOutToTrainer
+                  ? `Masuk ke Trainer: ${salary.transferredTrainerNames?.join(', ') || 'Pendamping'}`
+                  : `${salary.incentiveBreakdowns.length} komponen komisi`}
             </div>
           </div>
 
@@ -432,9 +438,21 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
           </div>
 
           {(activeTrainee ? [] : salary.incentiveBreakdowns).length === 0 ? (
-            <p className="text-xs text-slate-400 py-4 text-center">
-              Belum ada insentif atau bonus yang tercatat pada periode ini.
-            </p>
+            (activeTrainee || salary.transferredOutToTrainer) ? (
+              <div className="p-3 rounded-xl bg-orange-50 border border-orange-200 text-xs text-orange-800 text-center">
+                Insentif dari tugas Training otomatis masuk ke gaji Trainer
+                {(activeTrainee?.trainerNames.length
+                  ? ` (${activeTrainee.trainerNames.join(', ')})`
+                  : salary.transferredTrainerNames?.length
+                    ? ` (${salary.transferredTrainerNames.join(', ')})`
+                    : '')}
+                .
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400 py-4 text-center">
+                Belum ada insentif atau bonus yang tercatat pada periode ini.
+              </p>
+            )
           ) : (
             <div className="divide-y divide-slate-100">
               {salary.incentiveBreakdowns.map((item, idx) => (

@@ -71,6 +71,7 @@ export const roleLabels: Record<string, string> = {
   steam: 'Steam',
   bongkar_ball: 'Bongkar Ball',
   training: 'Training',
+  trainer: 'Insentif Trainer (Training)',
   multi_role: 'Bonus Rangkap Role',
   monthly_bonus: 'Bonus Target Omzet Bulanan',
 };
@@ -85,6 +86,7 @@ export const roleBadgeColors: Record<string, string> = {
   steam: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
   bongkar_ball: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
   training: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
+  trainer: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
   multi_role: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
 };
 

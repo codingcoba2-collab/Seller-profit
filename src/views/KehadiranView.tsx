@@ -124,8 +124,8 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
         const firstDefault =
           matched.trainingTraineeNames?.[0] || matched.trainingTraineeName || '';
         setTrainingTrainees([{ name: firstDefault, hours: baseHrs }]);
-        setTrainingTrainerName(matched.trainingTrainerName || matched.name || '');
-        setTrainingTrainerId('');
+        setTrainingTrainerName(matched.trainingTrainerName || '');
+        setTrainingTrainerId(matched.trainingTrainerId || '');
       }
     }
   };
@@ -162,8 +162,8 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
         const firstDefault =
           emp.trainingTraineeNames?.[0] || emp.trainingTraineeName || '';
         setTrainingTrainees([{ name: firstDefault, hours: baseHrs }]);
-        setTrainingTrainerName(emp.trainingTrainerName || emp.name || '');
-        setTrainingTrainerId('');
+        setTrainingTrainerName(emp.trainingTrainerName || '');
+        setTrainingTrainerId(emp.trainingTrainerId || '');
       } else {
         setTrainingTrainees([{ name: '', hours: baseHrs }]);
         setTrainingTrainerName('');
@@ -190,7 +190,10 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
           setTrainingTrainees([{ name: firstDefault, hours: hoursWorked || 4 }]);
         }
         if (!trainingTrainerName) {
-          setTrainingTrainerName(currentEmp.trainingTrainerName || currentEmp.name || '');
+          setTrainingTrainerName(currentEmp.trainingTrainerName || '');
+          if (currentEmp.trainingTrainerId) {
+            setTrainingTrainerId(currentEmp.trainingTrainerId);
+          }
         }
       }
     }
@@ -251,8 +254,8 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     setDate(getTodayString());
     setNotes('');
     setTrainingTrainees([{ name: '', hours: 4 }]);
-    setTrainingTrainerId('');
-    setTrainingTrainerName('');
+    setTrainingTrainerId(currentEmp?.roles.includes('training') ? currentEmp.trainingTrainerId || '' : '');
+    setTrainingTrainerName(currentEmp?.roles.includes('training') ? currentEmp.trainingTrainerName || '' : '');
     setInputStep(1);
   };
 
@@ -836,11 +839,13 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                               >
                                 <option value="">-- Pilih Trainer / Ketik Manual --</option>
                                 <option value="__owner__">{currentUser.name} (Owner / Akun Aktif)</option>
-                                {employees.map(em => (
-                                  <option key={em.id} value={em.id}>
-                                    {em.name} ({em.roles.map(r => roleLabels[r] || r).join(', ')})
-                                  </option>
-                                ))}
+                                {employees
+                                  .filter(em => em.id !== currentEmp?.id && em.name !== currentUser.name)
+                                  .map(em => (
+                                    <option key={em.id} value={em.id}>
+                                      {em.name} ({em.roles.map(r => roleLabels[r] || r).join(', ')})
+                                    </option>
+                                  ))}
                                 <option value="__manual__">Ketik Nama Manual...</option>
                               </select>
                               <input

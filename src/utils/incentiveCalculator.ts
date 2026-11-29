@@ -1,5 +1,12 @@
-import { Employee, SalesRecord } from '../types';
-import { formatRupiah } from './formatters';
+import {
+  AttendanceRecord,
+  Employee,
+  IncentiveConfig,
+  SalesRecord,
+  SteamSortirRecord,
+  UserRole,
+} from '../types';
+import { formatRupiah, roleLabels } from './formatters';
 
 export interface SingleSaleIncentiveResult {
   totalIncentive: number;
@@ -32,7 +39,14 @@ export function calculateHostIncentiveForSale(
   employee: Employee,
   options?: { isTierAchieved?: boolean }
 ): SingleSaleIncentiveResult {
-  const config = employee.incentiveConfigs?.host;
+  const hostCfg = employee.incentiveConfigs?.host;
+  const trainingCfg = employee.roles?.includes('training') ? employee.incentiveConfigs?.training : undefined;
+  const config =
+    hostCfg && hostCfg.type !== 'none'
+      ? hostCfg
+      : trainingCfg && (trainingCfg.type === 'per_pcs_sold' || trainingCfg.type === 'per_package_sold' || trainingCfg.type === 'fixed_amount')
+      ? trainingCfg
+      : hostCfg;
   
   const emptyResult: SingleSaleIncentiveResult = {
     totalIncentive: 0,
@@ -424,3 +438,822 @@ export function calculateHostPeriodIncentives(
     isTierAchieved,
   };
 }
+
+export interface StoreIncentiveBreakdownLine {
+  role: UserRole | 'multi_role' | 'monthly_bonus' | 'trainer';
+  desc: string;
+  amount: number;
+  isHppIncentive?: boolean;
+}
+
+export interface EmployeePeriodIncentiveResult {
+  totalIncentives: number;
+  operationalIncentives: number;
+  hppSortirSteamIncentives: number;
+  multiRoleBonus: number;
+  multiRoleBonusDesc: string;
+  incentiveBreakdowns: StoreIncentiveBreakdownLine[];
+  empTotalPackages: number;
+  empTotalPcs: number;
+  transferredOutToTrainer: boolean;
+  transferredTrainerNames: string[];
+  primaryTrainerEmployeeIds: string[];
+}
+
+interface TrainerBucket {
+  trainerEmp: Employee | null;
+  trainerName: string;
+  key: string;
+  weight: number;
+  trainees: string[];
+}
+
+function extractAttendanceTrainees(att: AttendanceRecord): string[] {
+  const fromArr = (att.trainingTraineeNames || []).map((n) => n.trim()).filter(Boolean);
+  if (fromArr.length > 0) return fromArr;
+  const single = (att.trainingTraineeName || '').trim();
+  return single ? [single] : [];
+}
+
+export function findTrainerEmployeeForTraining(
+  allEmployees: Employee[],
+  trainingEmp: Employee,
+  trainerId?: string,
+  trainerName?: string
+): Employee | null {
+  const cleanId = (trainerId || '').trim();
+  if (cleanId && cleanId !== trainingEmp.id) {
+    const byId = allEmployees.find((e) => e.id === cleanId);
+    if (byId && byId.id !== trainingEmp.id) return byId;
+  }
+
+  const cleanName = (trainerName || '').trim().toLowerCase();
+  if (cleanName && cleanName !== (trainingEmp.name || '').trim().toLowerCase()) {
+    const byName = allEmployees.find(
+      (e) =>
+        e.id !== trainingEmp.id &&
+        ((e.name || '').trim().toLowerCase() === cleanName ||
+          (e.username || '').trim().toLowerCase() === cleanName)
+    );
+    if (byName) return byName;
+  }
+
+  return null;
+}
+
+export function resolveTrainingAccountTrainerDisplay(
+  allEmployees: Employee[],
+  attendanceList: AttendanceRecord[],
+  trainingEmp: Employee,
+  targetDate?: string
+): { trainerEmp: Employee | null; trainerName: string; isExternal: boolean } {
+  const empNameLower = (trainingEmp.name || '').trim().toLowerCase();
+  const matchedAtts = attendanceList
+    .filter(
+      (a) =>
+        (a.employeeId === trainingEmp.id ||
+          (a.employeeName || '').trim().toLowerCase() === empNameLower) &&
+        Boolean((a.trainingTrainerName || '').trim() || (a.trainingTrainerId || '').trim())
+    )
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  const sameDateAtt = targetDate
+    ? matchedAtts.find((a) => (a.date || '').slice(0, 10) === targetDate.slice(0, 10))
+    : undefined;
+  const chosenAtt = sameDateAtt || matchedAtts[0];
+
+  const tId = chosenAtt?.trainingTrainerId || trainingEmp.trainingTrainerId;
+  const tName = (chosenAtt?.trainingTrainerName || trainingEmp.trainingTrainerName || '').trim();
+  const trainerEmp = findTrainerEmployeeForTraining(allEmployees, trainingEmp, tId, tName);
+  const resolvedName = trainerEmp?.name || tName;
+  const isExternal = Boolean(
+    (tId && tId !== trainingEmp.id) ||
+      (resolvedName && resolvedName.toLowerCase() !== empNameLower)
+  );
+  return {
+    trainerEmp,
+    trainerName: isExternal ? resolvedName : '',
+    isExternal,
+  };
+}
+
+function isSaleMatchedToEmployee(s: SalesRecord, emp: Employee): boolean {
+  const empNameLower = (emp.name || '').trim().toLowerCase();
+  return Boolean(
+    s.hostIds?.includes(emp.id) ||
+      s.hostNames?.some((hn) => hn.toLowerCase().includes(empNameLower)) ||
+      s.adminIds?.includes(emp.id) ||
+      s.adminId === emp.id ||
+      s.adminNames?.some((an) => an.toLowerCase().includes(empNameLower)) ||
+      (s.adminName && s.adminName.toLowerCase().includes(empNameLower))
+  );
+}
+
+function isSaleHostMatchedToEmployee(s: SalesRecord, emp: Employee): boolean {
+  const empNameLower = (emp.name || '').trim().toLowerCase();
+  return Boolean(
+    s.hostIds?.includes(emp.id) ||
+      s.hostNames?.some((hn) => hn.toLowerCase().includes(empNameLower))
+  );
+}
+
+function isSaleAdminMatchedToEmployee(s: SalesRecord, emp: Employee): boolean {
+  const empNameLower = (emp.name || '').trim().toLowerCase();
+  return Boolean(
+    s.adminIds?.includes(emp.id) ||
+      s.adminId === emp.id ||
+      s.adminNames?.some((an) => an.toLowerCase().includes(empNameLower)) ||
+      (s.adminName && s.adminName.toLowerCase().includes(empNameLower))
+  );
+}
+
+function computeEmployeeSingleSliceRoleIncentives(
+  emp: Employee,
+  empSales: SalesRecord[],
+  empSortirLogs: SteamSortirRecord[],
+  totalStorePackages: number,
+  totalStorePcs: number,
+  empHoursWorked: number,
+  hasAnyActivity: boolean,
+  requireActivityForFixed: boolean,
+  excludedRoles: UserRole[] = []
+): {
+  lines: StoreIncentiveBreakdownLine[];
+  empTotalPackages: number;
+  empTotalPcs: number;
+  multiRoleBonus: number;
+  multiRoleBonusDesc: string;
+} {
+  const lines: StoreIncentiveBreakdownLine[] = [];
+  let empTotalPackages = 0;
+  let empTotalPcs = 0;
+  const empNameLower = (emp.name || '').trim().toLowerCase();
+
+  emp.roles.forEach((role) => {
+    if (excludedRoles.includes(role)) return;
+    const config = emp.incentiveConfigs?.[role];
+    if (!config || config.type === 'none') return;
+
+    if (role === 'host') {
+      const hostRes = calculateHostPeriodIncentives(empSales, emp);
+      empTotalPackages += hostRes.totalPackages;
+      empTotalPcs += hostRes.totalPcs;
+      hostRes.breakdown.forEach((b) => {
+        lines.push({
+          role: 'host',
+          desc: b.desc,
+          amount: b.amount,
+          isHppIncentive: false,
+        });
+      });
+    } else if (role === 'admin_toko') {
+      const adminSales = empSales.filter((s) => isSaleAdminMatchedToEmployee(s, emp));
+      const adminPkgs = adminSales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
+      const adminPcs = adminSales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
+      empTotalPackages += adminPkgs;
+      empTotalPcs += adminPcs;
+
+      const threshold = config.tierThresholdPackages || 0;
+      const isTierAchieved = Boolean(config.hasTierRule && threshold > 0 && adminPkgs >= threshold);
+      const tierMode = config.tierCalculationMode || 'excess_only';
+      const effectiveRate = isTierAchieved && config.tierRate ? config.tierRate : config.rate || 0;
+
+      if (config.type === 'per_package_sold') {
+        let amount = 0;
+        let desc = '';
+        if (isTierAchieved && tierMode === 'excess_only') {
+          const basePkgs = Math.min(adminPkgs, threshold);
+          const excessPkgs = Math.max(0, adminPkgs - threshold);
+          amount = basePkgs * (config.rate || 0) + excessPkgs * (config.tierRate || 0);
+          desc = `Tier Progresif (Target ${threshold} paket): ${basePkgs} paket dasar x ${formatRupiah(config.rate)} + ${excessPkgs} paket selisih x ${formatRupiah(config.tierRate)}`;
+        } else if (isTierAchieved && tierMode === 'all_units') {
+          amount = adminPkgs * effectiveRate;
+          desc = `Target Tier Tercapai (≥ ${threshold} paket): ${adminPkgs} paket x ${formatRupiah(effectiveRate)}`;
+        } else {
+          amount = adminPkgs * (config.rate || 0);
+          desc = `${adminPkgs} paket dicatat x ${formatRupiah(config.rate)}`;
+        }
+        if (amount > 0 || adminPkgs > 0) {
+          lines.push({ role: 'admin_toko', desc, amount, isHppIncentive: false });
+        }
+      } else if (config.type === 'per_pcs_sold') {
+        let amount = 0;
+        let desc = '';
+        if (isTierAchieved && tierMode === 'excess_only') {
+          const excessRatio = adminPkgs > 0 ? Math.max(0, adminPkgs - threshold) / adminPkgs : 0;
+          const excessPcs = Math.round(adminPcs * excessRatio);
+          const basePcs = Math.max(0, adminPcs - excessPcs);
+          amount = basePcs * (config.rate || 0) + excessPcs * (config.tierRate || 0);
+          desc = `Tier Progresif (Target ${threshold} paket): ${basePcs} pcs dasar x ${formatRupiah(config.rate)} + ${excessPcs} pcs selisih x ${formatRupiah(config.tierRate)}`;
+        } else if (isTierAchieved && tierMode === 'all_units') {
+          amount = adminPcs * effectiveRate;
+          desc = `Target Tier Tercapai (≥ ${threshold} paket): ${adminPcs} pcs x ${formatRupiah(effectiveRate)}`;
+        } else {
+          amount = adminPcs * (config.rate || 0);
+          desc = `${adminPcs} pcs dicatat x ${formatRupiah(config.rate)}`;
+        }
+        if (amount > 0 || adminPcs > 0) {
+          lines.push({ role: 'admin_toko', desc, amount, isHppIncentive: false });
+        }
+      } else if (config.type === 'fixed_amount') {
+        if (!requireActivityForFixed || hasAnyActivity) {
+          lines.push({
+            role: 'admin_toko',
+            desc: isTierAchieved
+              ? `Target Tier Tercapai: Insentif Admin Flat ${formatRupiah(effectiveRate)}`
+              : 'Insentif Tetap Admin Toko',
+            amount: effectiveRate,
+            isHppIncentive: false,
+          });
+        }
+      }
+    } else if (role === 'sortir' || role === 'steam' || role === 'bongkar_ball') {
+      const workerLogs = empSortirLogs.filter((log) => {
+        const isMatchRole =
+          role === 'bongkar_ball'
+            ? log.processType === 'bongkar_ball'
+            : log.processType === role || log.processType === 'sortir_dan_steam';
+        const isMatchEmp =
+          log.employeeIds?.includes(emp.id) ||
+          log.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower));
+        return isMatchRole && isMatchEmp;
+      });
+
+      const totalPcsWorked = workerLogs.reduce((acc, l) => {
+        const pcsLayak =
+          l.pcsLayakJual !== undefined
+            ? l.pcsLayakJual
+            : Math.max(0, (l.pcsTotal || 0) - (l.pcsReject || 0));
+        return acc + pcsLayak;
+      }, 0);
+
+      if (config.type === 'per_ball_pcs') {
+        const amount = totalPcsWorked * (config.rate || 0);
+        if (amount > 0 || totalPcsWorked > 0) {
+          lines.push({
+            role,
+            desc: `${totalPcsWorked} pcs layak jual (${roleLabels[role] || role}) x ${formatRupiah(config.rate)} (Masuk HPP)`,
+            amount,
+            isHppIncentive: true,
+          });
+        }
+      } else if (config.type === 'fixed_amount') {
+        if (!requireActivityForFixed || hasAnyActivity) {
+          lines.push({
+            role,
+            desc: `Insentif Tetap ${roleLabels[role] || role} (Masuk HPP)`,
+            amount: config.rate || 0,
+            isHppIncentive: true,
+          });
+        }
+      }
+    } else if (config.type === 'fixed_amount') {
+      if (!requireActivityForFixed || hasAnyActivity) {
+        lines.push({
+          role,
+          desc: `Insentif Tetap ${roleLabels[role] || role}`,
+          amount: config.rate || 0,
+          isHppIncentive: false,
+        });
+      }
+    }
+  });
+
+  // Bonus Rangkap Role
+  let multiRoleBonus = 0;
+  let multiRoleBonusDesc = '';
+  if (emp.roles.length > 1 && emp.multiRoleSalesRule?.active) {
+    const rule = emp.multiRoleSalesRule;
+    const evaluatedPackages = empTotalPackages > 0 ? empTotalPackages : totalStorePackages;
+    const evaluatedPcs = empTotalPcs > 0 ? empTotalPcs : totalStorePcs;
+
+    if (evaluatedPackages >= (rule.thresholdPackages || 0)) {
+      if (rule.benefitType === 'bonus_per_package') {
+        multiRoleBonus = evaluatedPackages * (rule.benefitValue || 0);
+        multiRoleBonusDesc = `Bonus Rangkap Role (${evaluatedPackages} paket x ${formatRupiah(rule.benefitValue)})`;
+      } else if (rule.benefitType === 'bonus_per_pcs') {
+        multiRoleBonus = evaluatedPcs * (rule.benefitValue || 0);
+        multiRoleBonusDesc = `Bonus Rangkap Role (${evaluatedPcs} pcs x ${formatRupiah(rule.benefitValue)})`;
+      } else if (rule.benefitType === 'hourly_rate_override') {
+        multiRoleBonus = empHoursWorked * (rule.benefitValue || 0);
+        multiRoleBonusDesc = `Kenaikan Gaji Pokok Rangkap Role (${empHoursWorked} jam x ${formatRupiah(rule.benefitValue)})`;
+      } else {
+        multiRoleBonus = rule.benefitValue || 0;
+        multiRoleBonusDesc = `Bonus Tetap Rangkap Role (Tembus ${rule.thresholdPackages} paket)`;
+      }
+    }
+  }
+
+  return {
+    lines,
+    empTotalPackages,
+    empTotalPcs,
+    multiRoleBonus,
+    multiRoleBonusDesc,
+  };
+}
+
+/**
+ * Menghitung seluruh insentif periode dengan aturan:
+ * Seluruh insentif yang berasal dari peran/akun Training otomatis masuk ke gaji Trainer (pendamping),
+ * bukan ke calon pegawai / akun training.
+ */
+export function evaluateStoreIncentivesForPeriod(
+  allEmployees: Employee[],
+  periodAttendance: AttendanceRecord[],
+  periodSales: SalesRecord[],
+  periodSteamSortirLogs: SteamSortirRecord[],
+  options?: { requireActivityForFixedAndStoreBonus?: boolean }
+): Map<string, EmployeePeriodIncentiveResult> {
+  const requireFixedActivity = Boolean(options?.requireActivityForFixedAndStoreBonus);
+  const resultMap = new Map<string, EmployeePeriodIncentiveResult>();
+
+  allEmployees.forEach((emp) => {
+    resultMap.set(emp.id, {
+      totalIncentives: 0,
+      operationalIncentives: 0,
+      hppSortirSteamIncentives: 0,
+      multiRoleBonus: 0,
+      multiRoleBonusDesc: '',
+      incentiveBreakdowns: [],
+      empTotalPackages: 0,
+      empTotalPcs: 0,
+      transferredOutToTrainer: false,
+      transferredTrainerNames: [],
+      primaryTrainerEmployeeIds: [],
+    });
+  });
+
+  const totalStorePackages = periodSales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
+  const totalStorePcs = periodSales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
+
+  const creditToEmployee = (
+    targetEmpId: string,
+    line: StoreIncentiveBreakdownLine,
+    asMultiRole = false
+  ) => {
+    const entry = resultMap.get(targetEmpId);
+    if (!entry) return;
+    if (asMultiRole) {
+      entry.multiRoleBonus += line.amount;
+      entry.multiRoleBonusDesc = entry.multiRoleBonusDesc
+        ? `${entry.multiRoleBonusDesc} • ${line.desc}`
+        : line.desc;
+      entry.incentiveBreakdowns.push(line);
+      return;
+    }
+    entry.incentiveBreakdowns.push(line);
+    entry.totalIncentives += line.amount;
+    if (line.isHppIncentive) {
+      entry.hppSortirSteamIncentives += line.amount;
+    } else {
+      entry.operationalIncentives += line.amount;
+    }
+  };
+
+  allEmployees.forEach((emp) => {
+    const empNameLower = (emp.name || '').trim().toLowerCase();
+    const empAttendance = periodAttendance.filter(
+      (a) =>
+        a.employeeId === emp.id ||
+        (a.employeeName || '').trim().toLowerCase() === empNameLower
+    );
+
+    const empHoursWorked = empAttendance.reduce(
+      (sum, a) => sum + (a.salaryType === 'hourly' ? a.hoursWorked || 0 : 0),
+      0
+    );
+
+    const empSales = periodSales.filter((s) => isSaleMatchedToEmployee(s, emp));
+    const empSortirLogs = periodSteamSortirLogs.filter(
+      (l) =>
+        l.employeeIds?.includes(emp.id) ||
+        l.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower))
+    );
+
+    const hasAnyActivity =
+      empAttendance.length > 0 || empSales.length > 0 || empSortirLogs.length > 0;
+
+    const empTrainingAttendance = empAttendance.filter(
+      (a) =>
+        (a.role || '').toLowerCase().includes('training') ||
+        a.rolesExecuted?.includes('training') ||
+        Boolean((a.trainingTrainerName || '').trim()) ||
+        Boolean((a.trainingTrainerId || '').trim()) ||
+        extractAttendanceTrainees(a).length > 0
+    );
+
+    const isTrainingAccount = emp.roles.includes('training');
+
+    // Bangun peta trainer per tanggal & akumulasi sesi periode untuk akun/sesi training ini
+    const trainersByDate = new Map<string, TrainerBucket[]>();
+    const periodTrainerMap = new Map<string, TrainerBucket>();
+
+    empTrainingAttendance.forEach((att) => {
+      const tEmp = findTrainerEmployeeForTraining(
+        allEmployees,
+        emp,
+        att.trainingTrainerId,
+        att.trainingTrainerName
+      );
+      const tName = (tEmp?.name || att.trainingTrainerName || '').trim();
+      const isExt = Boolean(
+        (att.trainingTrainerId && att.trainingTrainerId !== emp.id) ||
+          (tName && tName.toLowerCase() !== empNameLower)
+      );
+      if (!isExt) return;
+
+      const trainees = extractAttendanceTrainees(att);
+      const sessionQty = Math.max(1, trainees.length);
+      const key = tEmp ? `id:${tEmp.id}` : `name:${tName.toLowerCase()}`;
+
+      const existingPeriod = periodTrainerMap.get(key) || {
+        trainerEmp: tEmp,
+        trainerName: tName || tEmp?.name || 'Trainer',
+        key,
+        weight: 0,
+        trainees: [],
+      };
+      existingPeriod.weight += sessionQty;
+      trainees.forEach((tn) => {
+        if (!existingPeriod.trainees.includes(tn)) existingPeriod.trainees.push(tn);
+      });
+      periodTrainerMap.set(key, existingPeriod);
+
+      const dKey = (att.date || '').slice(0, 10);
+      if (dKey) {
+        const list = trainersByDate.get(dKey) || [];
+        const existingDateBucket = list.find((b) => b.key === key);
+        if (existingDateBucket) {
+          existingDateBucket.weight += sessionQty;
+          trainees.forEach((tn) => {
+            if (!existingDateBucket.trainees.includes(tn)) existingDateBucket.trainees.push(tn);
+          });
+        } else {
+          list.push({
+            trainerEmp: tEmp,
+            trainerName: tName || tEmp?.name || 'Trainer',
+            key,
+            weight: sessionQty,
+            trainees: [...trainees],
+          });
+        }
+        trainersByDate.set(dKey, list);
+      }
+    });
+
+    const defaultTrainerEmp = findTrainerEmployeeForTraining(
+      allEmployees,
+      emp,
+      emp.trainingTrainerId,
+      emp.trainingTrainerName
+    );
+    const defaultTrainerName = (defaultTrainerEmp?.name || emp.trainingTrainerName || '').trim();
+    const hasDefaultExternalTrainer = Boolean(
+      (emp.trainingTrainerId && emp.trainingTrainerId !== emp.id) ||
+        (defaultTrainerName && defaultTrainerName.toLowerCase() !== empNameLower)
+    );
+
+    const periodTrainerBuckets: TrainerBucket[] =
+      periodTrainerMap.size > 0
+        ? Array.from(periodTrainerMap.values())
+        : hasDefaultExternalTrainer
+        ? [
+            {
+              trainerEmp: defaultTrainerEmp,
+              trainerName: defaultTrainerName || defaultTrainerEmp?.name || 'Trainer',
+              key: defaultTrainerEmp
+                ? `id:${defaultTrainerEmp.id}`
+                : `name:${defaultTrainerName.toLowerCase()}`,
+              weight: 1,
+              trainees: emp.trainingTraineeNames?.filter(Boolean) || (emp.trainingTraineeName ? [emp.trainingTraineeName] : []),
+            },
+          ]
+        : [];
+
+    const hasExternalTrainer = periodTrainerBuckets.length > 0;
+    const getBucketsForDate = (dateStr?: string): TrainerBucket[] => {
+      const dKey = (dateStr || '').slice(0, 10);
+      const dateBuckets = dKey ? trainersByDate.get(dKey) : undefined;
+      if (dateBuckets && dateBuckets.length > 0) return dateBuckets;
+      return periodTrainerBuckets;
+    };
+
+    const empResult = resultMap.get(emp.id)!;
+    if (isTrainingAccount && hasExternalTrainer) {
+      empResult.transferredOutToTrainer = true;
+      empResult.transferredTrainerNames = Array.from(
+        new Set(periodTrainerBuckets.map((b) => b.trainerName).filter(Boolean))
+      );
+      empResult.primaryTrainerEmployeeIds = Array.from(
+        new Set(periodTrainerBuckets.map((b) => b.trainerEmp?.id).filter(Boolean) as string[])
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // 1. EVALUASI INSENTIF KHUSUS ROLE 'training' -> MASUK KE TRAINER
+    // ------------------------------------------------------------------
+    const empTrainingCfg: IncentiveConfig | undefined = emp.incentiveConfigs?.training;
+    const hasActiveTrainingCfgOnEmp = Boolean(
+      empTrainingCfg && empTrainingCfg.type !== 'none' && (empTrainingCfg.rate || 0) > 0
+    );
+
+    if (isTrainingAccount && hasActiveTrainingCfgOnEmp && empTrainingCfg) {
+      const rate = empTrainingCfg.rate || 0;
+      const tType = empTrainingCfg.type;
+
+      if (tType === 'per_training_session') {
+        empTrainingAttendance.forEach((att) => {
+          const trainees = extractAttendanceTrainees(att);
+          const qty = Math.max(1, trainees.length);
+          const amt = Math.round(qty * rate);
+          if (amt <= 0) return;
+
+          const tEmp = findTrainerEmployeeForTraining(
+            allEmployees,
+            emp,
+            att.trainingTrainerId,
+            att.trainingTrainerName
+          ) || defaultTrainerEmp;
+          const traineeLabel = trainees.length > 0 ? trainees.join(', ') : emp.name;
+
+          if (tEmp) {
+            creditToEmployee(tEmp.id, {
+              role: 'trainer',
+              desc: `🎓 Pendampingan Training (${traineeLabel} via ${emp.name} • ${qty} sesi x ${formatRupiah(rate)})`,
+              amount: amt,
+              isHppIncentive: false,
+            });
+          }
+        });
+      } else if (tType === 'per_pcs_sold' || tType === 'per_package_sold') {
+        empSales.forEach((s) => {
+          const isHost = isSaleHostMatchedToEmployee(s, emp);
+          const shareCount = isHost
+            ? Math.max(
+                1,
+                s.hostIds && s.hostIds.length > 0
+                  ? s.hostIds.length
+                  : s.hostNames && s.hostNames.length > 0
+                  ? s.hostNames.length
+                  : 1
+              )
+            : 1;
+          const units =
+            tType === 'per_pcs_sold'
+              ? (s.pcsSold || 0) / shareCount
+              : (s.packagesSold || 0) / shareCount;
+          const amt = Math.round(units * rate);
+          if (amt <= 0) return;
+
+          const buckets = getBucketsForDate(s.date);
+          const totalW = buckets.reduce((sum, b) => sum + b.weight, 0) || 1;
+          buckets.forEach((b) => {
+            const part = Math.round(amt * (b.weight / totalW));
+            if (b.trainerEmp && part > 0) {
+              const tLabel = b.trainees.length > 0 ? ` (${b.trainees.join(', ')})` : '';
+              creditToEmployee(b.trainerEmp.id, {
+                role: 'trainer',
+                desc: `🎓 Trainer Live Training${tLabel} via ${emp.name}: ${Math.round(units * (b.weight / totalW))} ${tType === 'per_pcs_sold' ? 'pcs' : 'paket'} x ${formatRupiah(rate)}`,
+                amount: part,
+                isHppIncentive: false,
+              });
+            }
+          });
+        });
+      } else if (tType === 'per_ball_pcs') {
+        empSortirLogs.forEach((log) => {
+          const pcsLayak =
+            log.pcsLayakJual !== undefined
+              ? log.pcsLayakJual
+              : Math.max(0, (log.pcsTotal || 0) - (log.pcsReject || 0));
+          const amt = Math.round(pcsLayak * rate);
+          if (amt <= 0) return;
+
+          const buckets = getBucketsForDate(log.date);
+          const totalW = buckets.reduce((sum, b) => sum + b.weight, 0) || 1;
+          buckets.forEach((b) => {
+            const part = Math.round(amt * (b.weight / totalW));
+            if (b.trainerEmp && part > 0) {
+              const tLabel = b.trainees.length > 0 ? ` (${b.trainees.join(', ')})` : '';
+              creditToEmployee(b.trainerEmp.id, {
+                role: 'trainer',
+                desc: `🎓 Trainer Sortir/Steam Training${tLabel} via ${emp.name}: ${Math.round(pcsLayak * (b.weight / totalW))} pcs x ${formatRupiah(rate)} (Masuk HPP)`,
+                amount: part,
+                isHppIncentive: true,
+              });
+            }
+          });
+        });
+      } else if (tType === 'fixed_amount') {
+        if (!requireFixedActivity || hasAnyActivity) {
+          const totalW = periodTrainerBuckets.reduce((sum, b) => sum + b.weight, 0) || 1;
+          periodTrainerBuckets.forEach((b) => {
+            const part = Math.round(rate * (b.weight / totalW));
+            if (b.trainerEmp && part > 0) {
+              const tLabel = b.trainees.length > 0 ? ` (${b.trainees.join(', ')})` : '';
+              creditToEmployee(b.trainerEmp.id, {
+                role: 'trainer',
+                desc: `🎓 Insentif Tetap Trainer Training${tLabel} via ${emp.name}`,
+                amount: part,
+                isHppIncentive: false,
+              });
+            }
+          });
+        }
+      }
+    } else if (empTrainingAttendance.length > 0) {
+      // Fallback: apabila akun training tidak mengatur insentif role 'training',
+      // cek apakah trainer memiliki tarif insentif role 'training' di profil trainer sendiri
+      const fixedAwardedTrainers = new Set<string>();
+      empTrainingAttendance.forEach((att) => {
+        const tEmp = findTrainerEmployeeForTraining(
+          allEmployees,
+          emp,
+          att.trainingTrainerId,
+          att.trainingTrainerName
+        );
+        if (!tEmp) return;
+        const trainerCfg = tEmp.incentiveConfigs?.training;
+        if (!trainerCfg || trainerCfg.type === 'none' || (trainerCfg.rate || 0) <= 0) return;
+
+        const trainees = extractAttendanceTrainees(att);
+        const traineeLabel = trainees.length > 0 ? trainees.join(', ') : emp.name;
+
+        if (trainerCfg.type === 'per_training_session') {
+          const qty = Math.max(1, trainees.length);
+          const amt = Math.round(qty * (trainerCfg.rate || 0));
+          if (amt > 0) {
+            creditToEmployee(tEmp.id, {
+              role: 'trainer',
+              desc: `🎓 Pendampingan Training (${traineeLabel} via ${emp.name} • ${qty} sesi x ${formatRupiah(trainerCfg.rate)})`,
+              amount: amt,
+              isHppIncentive: false,
+            });
+          }
+        } else if (trainerCfg.type === 'fixed_amount' && !fixedAwardedTrainers.has(tEmp.id)) {
+          fixedAwardedTrainers.add(tEmp.id);
+          creditToEmployee(tEmp.id, {
+            role: 'trainer',
+            desc: `🎓 Insentif Tetap Trainer Training (${traineeLabel} via ${emp.name})`,
+            amount: trainerCfg.rate || 0,
+            isHppIncentive: false,
+          });
+        }
+      });
+    }
+
+    // ------------------------------------------------------------------
+    // 2. EVALUASI ROLE LAIN (Host / Admin / Sortir / Steam / Bongkar Ball / Multi-Role)
+    //    Jika akun ini adalah akun Training & ada Trainer, insentifnya masuk ke Trainer!
+    // ------------------------------------------------------------------
+    if (isTrainingAccount && hasExternalTrainer) {
+      // Jika hanya 1 trainer di periode ini, hitung penuh agar tier rule akurat
+      if (periodTrainerBuckets.length === 1) {
+        const onlyTrainer = periodTrainerBuckets[0];
+        const sliced = computeEmployeeSingleSliceRoleIncentives(
+          emp,
+          empSales,
+          empSortirLogs,
+          totalStorePackages,
+          totalStorePcs,
+          empHoursWorked,
+          hasAnyActivity,
+          requireFixedActivity,
+          ['training']
+        );
+        empResult.empTotalPackages += sliced.empTotalPackages;
+        empResult.empTotalPcs += sliced.empTotalPcs;
+
+        if (onlyTrainer.trainerEmp) {
+          const tLabel = onlyTrainer.trainees.length > 0 ? ` (${onlyTrainer.trainees.join(', ')})` : '';
+          sliced.lines.forEach((line) => {
+            if (line.amount <= 0) return;
+            creditToEmployee(onlyTrainer.trainerEmp!.id, {
+              role: 'trainer',
+              desc: `🎓 Trainer [${roleLabels[line.role] || line.role}]${tLabel} via ${emp.name}: ${line.desc}`,
+              amount: line.amount,
+              isHppIncentive: line.isHppIncentive,
+            });
+          });
+          if (sliced.multiRoleBonus > 0) {
+            creditToEmployee(
+              onlyTrainer.trainerEmp.id,
+              {
+                role: 'trainer',
+                desc: `🎓 Trainer${tLabel} via ${emp.name}: ${sliced.multiRoleBonusDesc}`,
+                amount: sliced.multiRoleBonus,
+                isHppIncentive: false,
+              },
+              true
+            );
+          }
+        }
+      } else {
+        // Multi-trainer pada periode yang sama -> distribusikan penjualan & sortir per tanggal ke masing-masing trainer
+        const salesByTrainerKey = new Map<string, { bucket: TrainerBucket; sales: SalesRecord[] }>();
+        const logsByTrainerKey = new Map<string, { bucket: TrainerBucket; logs: SteamSortirRecord[] }>();
+
+        empSales.forEach((s) => {
+          const buckets = getBucketsForDate(s.date);
+          const primary = buckets[0];
+          if (!primary) return;
+          const cur = salesByTrainerKey.get(primary.key) || { bucket: primary, sales: [] };
+          cur.sales.push(s);
+          salesByTrainerKey.set(primary.key, cur);
+        });
+
+        empSortirLogs.forEach((l) => {
+          const buckets = getBucketsForDate(l.date);
+          const primary = buckets[0];
+          if (!primary) return;
+          const cur = logsByTrainerKey.get(primary.key) || { bucket: primary, logs: [] };
+          cur.logs.push(l);
+          logsByTrainerKey.set(primary.key, cur);
+        });
+
+        const totalW = periodTrainerBuckets.reduce((sum, b) => sum + b.weight, 0) || 1;
+        periodTrainerBuckets.forEach((b) => {
+          const tSales = salesByTrainerKey.get(b.key)?.sales || [];
+          const tLogs = logsByTrainerKey.get(b.key)?.logs || [];
+          const sliced = computeEmployeeSingleSliceRoleIncentives(
+            emp,
+            tSales,
+            tLogs,
+            totalStorePackages,
+            totalStorePcs,
+            Math.round((empHoursWorked * b.weight / totalW) * 100) / 100,
+            hasAnyActivity,
+            requireFixedActivity,
+            ['training']
+          );
+          empResult.empTotalPackages += sliced.empTotalPackages;
+          empResult.empTotalPcs += sliced.empTotalPcs;
+
+          if (b.trainerEmp) {
+            const tLabel = b.trainees.length > 0 ? ` (${b.trainees.join(', ')})` : '';
+            sliced.lines.forEach((line) => {
+              if (line.amount <= 0) return;
+              creditToEmployee(b.trainerEmp!.id, {
+                role: 'trainer',
+                desc: `🎓 Trainer [${roleLabels[line.role] || line.role}]${tLabel} via ${emp.name}: ${line.desc}`,
+                amount: line.amount,
+                isHppIncentive: line.isHppIncentive,
+              });
+            });
+            if (sliced.multiRoleBonus > 0) {
+              creditToEmployee(
+                b.trainerEmp.id,
+                {
+                  role: 'trainer',
+                  desc: `🎓 Trainer${tLabel} via ${emp.name}: ${sliced.multiRoleBonusDesc}`,
+                  amount: sliced.multiRoleBonus,
+                  isHppIncentive: false,
+                },
+                true
+              );
+            }
+          }
+        });
+      }
+      // Pastikan akun training / calon pegawai TIDAK menerima insentif sendiri
+      return;
+    }
+
+    // Pegawai non-training (atau akun training tanpa trainer): hitung insentif normalnya sendiri
+    // Catatan: role 'training' tetap tidak dikreditkan ke calon pegawai jika itu bukan penugasan mandiri
+    const sliced = computeEmployeeSingleSliceRoleIncentives(
+      emp,
+      empSales,
+      empSortirLogs,
+      totalStorePackages,
+      totalStorePcs,
+      empHoursWorked,
+      hasAnyActivity,
+      requireFixedActivity,
+      ['training']
+    );
+
+    empResult.empTotalPackages += sliced.empTotalPackages;
+    empResult.empTotalPcs += sliced.empTotalPcs;
+
+    sliced.lines.forEach((line) => {
+      creditToEmployee(emp.id, line);
+    });
+    if (sliced.multiRoleBonus > 0) {
+      creditToEmployee(
+        emp.id,
+        {
+          role: 'multi_role',
+          desc: sliced.multiRoleBonusDesc,
+          amount: sliced.multiRoleBonus,
+          isHppIncentive: false,
+        },
+        true
+      );
+    }
+  });
+
+  return resultMap;
+}
+

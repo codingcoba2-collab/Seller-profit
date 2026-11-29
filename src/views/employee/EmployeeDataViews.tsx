@@ -62,6 +62,16 @@ const DATA_TITLES: Record<EmployeeDataSubTab, string> = {
   pengukuran: 'Data Total Barang Diukur',
 };
 
+const DATA_TAB_LABELS: Record<EmployeeDataSubTab, string> = {
+  kehadiran: 'Kehadiran',
+  penjualan: 'Data Penjualan',
+  stok: 'Stok',
+  steam: 'Steam',
+  bongkar_ball: 'Bongkar Ball',
+  sortir: 'Sortir',
+  pengukuran: 'Pengukuran',
+};
+
 const formatShortDate = (dateStr: string) => {
   if (!dateStr) return '-';
   const parts = dateStr.slice(0, 10).split('-');
@@ -252,6 +262,28 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
 
   return (
     <div className="space-y-4">
+      {permissions.allowedDataTabs.length > 1 && onChangeSubTab && (
+        <div className="flex items-center gap-1.5 p-1.5 bg-white border border-slate-200 rounded-xl overflow-x-auto">
+          {permissions.allowedDataTabs.map((tabKey) => {
+            const active = activeSubTab === tabKey;
+            return (
+              <button
+                key={tabKey}
+                type="button"
+                onClick={() => onChangeSubTab(tabKey)}
+                className={`flex-1 min-w-[110px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                {DATA_TAB_LABELS[tabKey]}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="px-1 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
           {!permissions.canViewAllData && activeSubTab === 'stok'
@@ -261,7 +293,9 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
         {!permissions.canViewAllData && (
           <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600">
             {activeSubTab === 'penjualan'
-              ? 'Akses Data Penjualan Toko'
+              ? permissions.canEditSales
+                ? 'Akses Data Penjualan Toko'
+                : 'Akses Lihat Data Penjualan (Read-Only)'
               : 'Hanya Data Inputan Anda'}
           </span>
         )}
@@ -389,8 +423,9 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                 ) : (
                   filteredAttendance.map((att) => {
                     const canModifyAtt =
-                      !permissions.canOnlySelfAttendance ||
-                      isOwnEmployeeRecord(currentUser, myEmployee, att.employeeId, att.employeeName);
+                      permissions.canEditAttendance &&
+                      (!permissions.canOnlySelfAttendance ||
+                        isOwnEmployeeRecord(currentUser, myEmployee, att.employeeId, att.employeeName));
                     const trainingInfo = formatTrainingSummary(att);
                     return (
                       <tr
@@ -935,8 +970,9 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
       {/* DETAIL MODAL: KEHADIRAN */}
       {detailAttendance && (() => {
         const canModifyDetail =
-          !permissions.canOnlySelfAttendance ||
-          isOwnEmployeeRecord(currentUser, myEmployee, detailAttendance.employeeId, detailAttendance.employeeName);
+          permissions.canEditAttendance &&
+          (!permissions.canOnlySelfAttendance ||
+            isOwnEmployeeRecord(currentUser, myEmployee, detailAttendance.employeeId, detailAttendance.employeeName));
         const isTrainingAtt =
           (detailAttendance.role || '').toLowerCase().includes('training') ||
           Boolean(detailAttendance.trainingTraineeName) ||
