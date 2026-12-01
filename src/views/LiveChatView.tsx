@@ -211,15 +211,19 @@ export const LiveChatView: React.FC<LiveChatViewProps> = ({
       onNotify?.('Riwayat chat grup tim telah dibersihkan.', 'info');
     } else if (selectedContact) {
       if (!window.confirm(`Hapus riwayat obrolan dengan ${selectedContact.name}?`)) return;
-      // Filter out messages for this conversation
+      const toDeleteIds: string[] = [];
       const remaining = messages.filter((m) => {
         const isSentByMe = m.senderId === currentUser.id && (m.recipientId === selectedContact.id || (selectedContact.isOwner && m.recipientId === 'owner'));
         const isSentByContact = (m.senderId === selectedContact.id || (selectedContact.isOwner && m.senderRole === 'owner')) && (m.recipientId === currentUser.id || (currentUser.isOwner && m.recipientId === 'owner'));
-        return !(isSentByMe || isSentByContact);
+        if (isSentByMe || isSentByContact) {
+          toDeleteIds.push(m.id);
+          return false;
+        }
+        return true;
       });
-      StorageService.saveChatMessagesLocally(currentUser.storeId, remaining);
+      await StorageService.deleteChatMessages(currentUser.storeId, toDeleteIds);
       setMessages(remaining);
-      onNotify?.(`Riwayat chat dengan ${selectedContact.name} telah dibersihkan.`, 'info');
+      onNotify?.(`Riwayat chat dengan ${selectedContact.name} telah dihapus permanen.`, 'info');
     }
   };
 

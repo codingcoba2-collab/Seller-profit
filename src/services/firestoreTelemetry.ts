@@ -66,7 +66,11 @@ export const MONITORED_COLLECTIONS: { name: string; label: string; avgBytes: num
   { name: 'stores', label: 'Akun Toko & Pengaturan Biaya Admin', avgBytes: 2100 },
   { name: 'returns', label: 'Data Retur & Paket Dibatalkan', avgBytes: 650 },
   { name: 'steam_sortir', label: 'QC, Steam & Sortir Finishing', avgBytes: 800 },
+  { name: 'ball_data', label: 'Daftar Ball & Grade Kualitas', avgBytes: 750 },
   { name: 'ads_coins', label: 'Deposit Saldo Iklan & Koin Live', avgBytes: 550 },
+  { name: 'tagihan', label: 'Tagihan, Kasbon & Dana Talang', avgBytes: 700 },
+  { name: 'personal_expenses', label: 'Pengeluaran Keuangan Pribadi', avgBytes: 550 },
+  { name: 'personal_budget', label: 'Alokasi Anggaran Pribadi', avgBytes: 450 },
   { name: 'announcements', label: 'Pengumuman Penting (Live Info)', avgBytes: 600 },
   { name: 'chat_messages', label: 'Obrolan Tim Live Chat', avgBytes: 400 },
 ];

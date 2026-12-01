@@ -6,7 +6,7 @@ import {
   SteamSortirRecord,
   UserRole,
 } from '../types';
-import { formatRupiah, roleLabels } from './formatters';
+import { formatDateIndo, formatNumber, formatRupiah, roleLabels } from './formatters';
 
 export interface SingleSaleIncentiveResult {
   totalIncentive: number;
@@ -664,7 +664,8 @@ function computeEmployeeSingleSliceRoleIncentives(
   hasAnyActivity: boolean,
   requireActivityForFixed: boolean,
   excludedRoles: UserRole[] = [],
-  allEmployees?: Employee[]
+  allEmployees?: Employee[],
+  empAttendance: AttendanceRecord[] = []
 ): {
   lines: StoreIncentiveBreakdownLine[];
   empTotalPackages: number;
@@ -676,11 +677,117 @@ function computeEmployeeSingleSliceRoleIncentives(
   let empTotalPackages = 0;
   let empTotalPcs = 0;
   const empNameLower = (emp.name || '').trim().toLowerCase();
+  let assistenExtraJobProcessed = false;
+
+  const evaluateAssistenExtraJobs = (config?: IncentiveConfig) => {
+    assistenExtraJobProcessed = true;
+    const extraJobAtts = empAttendance.filter((a) => Boolean(a.extraJobEnabled));
+
+    if (extraJobAtts.length > 0) {
+      extraJobAtts.forEach((att) => {
+        const mode = att.extraJobMode || config?.extraJobMode || 'fixed_amount';
+        const noteText = (att.extraJobNote || config?.extraJobDescription || '').trim();
+        const noteSuffix = noteText ? ` — ${noteText}` : '';
+        const dateSuffix = att.date ? ` (${formatDateIndo(att.date)})` : '';
+
+        if (mode === 'fixed_amount') {
+          const amt = att.extraJobFixedAmount ?? config?.extraJobFixedRate ?? 0;
+          if (amt > 0) {
+            lines.push({
+              role: 'assisten',
+              desc: `Extra Job Assisten (Nominal Tetap)${dateSuffix}${noteSuffix}`,
+              amount: amt,
+              isHppIncentive: false,
+            });
+          }
+        } else if (mode === 'per_item_count') {
+          const rate = att.extraJobPerItemRate ?? config?.extraJobPerItemRate ?? 0;
+          const dateKey = (att.date || '').slice(0, 10);
+          const sameDayLogs = dateKey
+            ? empSortirLogs.filter((l) => (l.date || '').slice(0, 10) === dateKey)
+            : [];
+          const sameDayPcs = sameDayLogs.reduce(
+            (sum, l) => sum + (l.pcsTotal || l.totalPcsProcessed || l.pcsLayakJual || 0),
+            0
+          );
+          const qty =
+            att.extraJobItemCount !== undefined && att.extraJobItemCount > 0
+              ? att.extraJobItemCount
+              : sameDayPcs;
+          const amt = Math.round(qty * rate);
+          if (amt > 0 || qty > 0) {
+            lines.push({
+              role: 'assisten',
+              desc: `Extra Job Assisten (Isi Barang: ${formatNumber(qty)} pcs × ${formatRupiah(rate)})${dateSuffix}${noteSuffix}`,
+              amount: amt,
+              isHppIncentive: false,
+            });
+          }
+        } else if (mode === 'owner_custom') {
+          const amt = att.extraJobManualAmount ?? config?.extraJobOwnerAmount ?? 0;
+          if (amt > 0) {
+            lines.push({
+              role: 'assisten',
+              desc: `Extra Job Assisten (Nominal Owner)${dateSuffix}${noteSuffix}`,
+              amount: amt,
+              isHppIncentive: false,
+            });
+          }
+        }
+      });
+      return;
+    }
+
+    if (config?.hasExtraJob) {
+      const mode = config.extraJobMode || 'fixed_amount';
+      const noteText = (config.extraJobDescription || '').trim();
+      const noteSuffix = noteText ? ` — ${noteText}` : '';
+
+      if (mode === 'fixed_amount') {
+        const amt = config.extraJobFixedRate || 0;
+        if (amt > 0 && (!requireActivityForFixed || hasAnyActivity)) {
+          lines.push({
+            role: 'assisten',
+            desc: `Extra Job Assisten (Nominal Tetap)${noteSuffix}`,
+            amount: amt,
+            isHppIncentive: false,
+          });
+        }
+      } else if (mode === 'per_item_count') {
+        const rate = config.extraJobPerItemRate || 0;
+        const pcsFromLogs = empSortirLogs.reduce(
+          (sum, l) => sum + (l.pcsTotal || l.totalPcsProcessed || l.pcsLayakJual || 0),
+          0
+        );
+        const manualQty = config.extraJobManualItemCount || 0;
+        const totalQty = pcsFromLogs + manualQty;
+        const amt = Math.round(totalQty * rate);
+        if (amt > 0 || totalQty > 0) {
+          lines.push({
+            role: 'assisten',
+            desc: `Extra Job Assisten (Isi Barang: ${formatNumber(totalQty)} pcs × ${formatRupiah(rate)})${noteSuffix}`,
+            amount: amt,
+            isHppIncentive: false,
+          });
+        }
+      } else if (mode === 'owner_custom') {
+        const amt = config.extraJobOwnerAmount || 0;
+        if (amt > 0 && (!requireActivityForFixed || hasAnyActivity)) {
+          lines.push({
+            role: 'assisten',
+            desc: `Extra Job Assisten (Nominal Ditentukan Owner)${noteSuffix}`,
+            amount: amt,
+            isHppIncentive: false,
+          });
+        }
+      }
+    }
+  };
 
   emp.roles.forEach((role) => {
     if (excludedRoles.includes(role)) return;
     const config = emp.incentiveConfigs?.[role];
-    if (!config || config.type === 'none') return;
+    if (role !== 'assisten' && (!config || config.type === 'none')) return;
 
     if (role === 'host') {
       const hostRes = calculateHostPeriodIncentives(empSales, emp, allEmployees);
@@ -795,7 +902,34 @@ function computeEmployeeSingleSliceRoleIncentives(
           });
         }
       }
-    } else if (config.type === 'fixed_amount') {
+    } else if (role === 'assisten') {
+      if (config && config.type === 'per_ball_pcs') {
+        const totalIsiPcs = empSortirLogs.reduce(
+          (acc, l) => acc + (l.pcsTotal || l.totalPcsProcessed || l.pcsLayakJual || 0),
+          0
+        );
+        const amount = Math.round(totalIsiPcs * (config.rate || 0));
+        if (amount > 0 || totalIsiPcs > 0) {
+          lines.push({
+            role: 'assisten',
+            desc: `Insentif Assisten (${formatNumber(totalIsiPcs)} pcs isi barang × ${formatRupiah(config.rate)})`,
+            amount,
+            isHppIncentive: false,
+          });
+        }
+      } else if (config && config.type === 'fixed_amount') {
+        if (!requireActivityForFixed || hasAnyActivity) {
+          lines.push({
+            role: 'assisten',
+            desc: `Insentif Tetap Assisten`,
+            amount: config.rate || 0,
+            isHppIncentive: false,
+          });
+        }
+      }
+
+      evaluateAssistenExtraJobs(config);
+    } else if (config && config.type === 'fixed_amount') {
       if (!requireActivityForFixed || hasAnyActivity) {
         lines.push({
           role,
@@ -806,6 +940,14 @@ function computeEmployeeSingleSliceRoleIncentives(
       }
     }
   });
+
+  if (
+    !assistenExtraJobProcessed &&
+    !excludedRoles.includes('assisten') &&
+    empAttendance.some((a) => Boolean(a.extraJobEnabled))
+  ) {
+    evaluateAssistenExtraJobs(emp.incentiveConfigs?.assisten);
+  }
 
   // Bonus Rangkap Role
   let multiRoleBonus = 0;
@@ -1200,7 +1342,8 @@ export function evaluateStoreIncentivesForPeriod(
           hasAnyActivity,
           requireFixedActivity,
           ['training'],
-          allEmployees
+          allEmployees,
+          empAttendance
         );
         empResult.empTotalPackages += sliced.empTotalPackages;
         empResult.empTotalPcs += sliced.empTotalPcs;
@@ -1266,7 +1409,8 @@ export function evaluateStoreIncentivesForPeriod(
             hasAnyActivity,
             requireFixedActivity,
             ['training'],
-            allEmployees
+            allEmployees,
+            empAttendance
           );
           empResult.empTotalPackages += sliced.empTotalPackages;
           empResult.empTotalPcs += sliced.empTotalPcs;
@@ -1313,7 +1457,8 @@ export function evaluateStoreIncentivesForPeriod(
       hasAnyActivity,
       requireFixedActivity,
       ['training'],
-      allEmployees
+      allEmployees,
+      empAttendance
     );
 
     empResult.empTotalPackages += sliced.empTotalPackages;

@@ -1,6 +1,8 @@
-export type UserRole = 'owner' | 'manager' | 'investor' | 'host' | 'admin_toko' | 'sortir' | 'steam' | 'bongkar_ball' | 'training';
+export type UserRole = 'owner' | 'manager' | 'investor' | 'host' | 'admin_toko' | 'sortir' | 'steam' | 'bongkar_ball' | 'assisten' | 'training';
 
 export type SalaryType = 'hourly' | 'daily';
+
+export type AssistenExtraJobMode = 'fixed_amount' | 'per_item_count' | 'owner_custom';
 
 export type IncentiveType = 
   | 'none'
@@ -32,6 +34,14 @@ export interface IncentiveConfig {
   satuanIncentiveType?: 'per_pcs_sold' | 'per_package_sold' | 'percentage';
   bundlingRate?: number; // misal Rp 2.500 per paket bundling atau per pcs
   bundlingIncentiveType?: 'per_package_sold' | 'per_pcs_sold' | 'percentage';
+  // Opsi Extra Job khusus Role Assisten
+  hasExtraJob?: boolean;
+  extraJobMode?: AssistenExtraJobMode;
+  extraJobFixedRate?: number;
+  extraJobPerItemRate?: number;
+  extraJobManualItemCount?: number;
+  extraJobOwnerAmount?: number;
+  extraJobDescription?: string;
 }
 
 // Req 8: Logika if rangkap role dan penjualan diatas sekian paket gaji per jam/per bulan/bonus per paket/pcs berubah
@@ -79,6 +89,7 @@ export interface Employee {
   trainingTrainerName?: string;
   isActive: boolean;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface ChannelFeeConfig {
@@ -226,6 +237,14 @@ export interface AttendanceRecord {
   trainingTraineeNames?: string[]; // Daftar nama calon pegawai jika lebih dari 1
   trainingTrainerId?: string; // ID penanggung jawab / trainer (atas nama siapa)
   trainingTrainerName?: string; // Nama penanggung jawab / trainer (atas nama siapa yang trainingnya)
+  // Opsi Extra Job khusus Role Assisten pada shift kehadiran
+  extraJobEnabled?: boolean;
+  extraJobMode?: AssistenExtraJobMode;
+  extraJobFixedAmount?: number;
+  extraJobPerItemRate?: number;
+  extraJobItemCount?: number;
+  extraJobManualAmount?: number;
+  extraJobNote?: string;
   notes?: string;
   recordedById?: string;
   recordedBy?: string;

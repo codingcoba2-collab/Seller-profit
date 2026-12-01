@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService } from '../services/storage';
 import { registerSubViewBackHandler } from '../services/navigation';
-import { AttendanceRecord, CurrentUser, Employee, UserRole } from '../types';
-import { formatDateIndo, getTodayString, roleLabels, roleBadgeColors, formatAttendanceRole, formatTrainingSummary } from '../utils/formatters';
+import { AssistenExtraJobMode, AttendanceRecord, CurrentUser, Employee, UserRole } from '../types';
+import { formatDateIndo, getTodayString, roleLabels, roleBadgeColors, formatAttendanceRole, formatTrainingSummary, formatExtraJobSummary, formatRupiah } from '../utils/formatters';
+import { CommaNumberInput } from '../components/CommaNumberInput';
 import { 
   CalendarCheck, 
   Trash2, 
@@ -105,6 +106,26 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
   ]);
   const [trainingTrainerId, setTrainingTrainerId] = useState('');
   const [trainingTrainerName, setTrainingTrainerName] = useState('');
+  const [extraJobEnabled, setExtraJobEnabled] = useState(false);
+  const [extraJobMode, setExtraJobMode] = useState<AssistenExtraJobMode>('fixed_amount');
+  const [extraJobFixedAmount, setExtraJobFixedAmount] = useState<number>(50000);
+  const [extraJobPerItemRate, setExtraJobPerItemRate] = useState<number>(150);
+  const [extraJobItemCount, setExtraJobItemCount] = useState<number>(0);
+  const [extraJobManualAmount, setExtraJobManualAmount] = useState<number>(0);
+  const [extraJobNote, setExtraJobNote] = useState('');
+
+  const isOwnerUser = Boolean(currentUser.isOwner || currentUser.roles?.includes('owner'));
+
+  const syncAssistenExtraJobDefaults = (emp?: Employee) => {
+    const cfg = emp?.incentiveConfigs?.assisten;
+    setExtraJobEnabled(Boolean(isOwnerUser && cfg?.hasExtraJob));
+    setExtraJobMode(cfg?.extraJobMode || 'fixed_amount');
+    setExtraJobFixedAmount(cfg?.extraJobFixedRate ?? 50000);
+    setExtraJobPerItemRate(cfg?.extraJobPerItemRate ?? 150);
+    setExtraJobItemCount(cfg?.extraJobManualItemCount ?? 0);
+    setExtraJobManualAmount(cfg?.extraJobOwnerAmount ?? 0);
+    setExtraJobNote(cfg?.extraJobDescription || '');
+  };
 
   const loadData = () => {
     const attList = StorageService.getAttendance(currentUser.storeId);
@@ -126,6 +147,9 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
         setTrainingTrainees([{ name: firstDefault, hours: baseHrs }]);
         setTrainingTrainerName(matched.trainingTrainerName || '');
         setTrainingTrainerId(matched.trainingTrainerId || '');
+      }
+      if (matched.roles.includes('assisten')) {
+        syncAssistenExtraJobDefaults(matched);
       }
     }
   };
@@ -168,6 +192,12 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
         setTrainingTrainees([{ name: '', hours: baseHrs }]);
         setTrainingTrainerName('');
         setTrainingTrainerId('');
+      }
+      if (emp.roles.includes('assisten')) {
+        syncAssistenExtraJobDefaults(emp);
+      } else {
+        setExtraJobEnabled(false);
+        setExtraJobNote('');
       }
     }
   };
@@ -245,6 +275,14 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     setTrainingTrainees(editNames.map(n => ({ name: n, hours: editHrs })));
     setTrainingTrainerId(att.trainingTrainerId || '');
     setTrainingTrainerName(att.trainingTrainerName || '');
+    const empCfg = employees.find(e => e.id === att.employeeId)?.incentiveConfigs?.assisten;
+    setExtraJobEnabled(Boolean(att.extraJobEnabled));
+    setExtraJobMode(att.extraJobMode || empCfg?.extraJobMode || 'fixed_amount');
+    setExtraJobFixedAmount(att.extraJobFixedAmount ?? empCfg?.extraJobFixedRate ?? 50000);
+    setExtraJobPerItemRate(att.extraJobPerItemRate ?? empCfg?.extraJobPerItemRate ?? 150);
+    setExtraJobItemCount(att.extraJobItemCount ?? 0);
+    setExtraJobManualAmount(att.extraJobManualAmount ?? empCfg?.extraJobOwnerAmount ?? 0);
+    setExtraJobNote(att.extraJobNote || '');
     setInputStep(1);
     setViewMode('input');
   };
@@ -256,6 +294,12 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     setTrainingTrainees([{ name: '', hours: 4 }]);
     setTrainingTrainerId(currentEmp?.roles.includes('training') ? currentEmp.trainingTrainerId || '' : '');
     setTrainingTrainerName(currentEmp?.roles.includes('training') ? currentEmp.trainingTrainerName || '' : '');
+    if (currentEmp?.roles.includes('assisten')) {
+      syncAssistenExtraJobDefaults(currentEmp);
+    } else {
+      setExtraJobEnabled(false);
+      setExtraJobNote('');
+    }
     setInputStep(1);
   };
 
@@ -284,6 +328,35 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     const baseTimestamp = Date.now();
     const editingOrig = editingId ? attendanceList.find(a => a.id === editingId) : undefined;
 
+    const isAssistenExtraJob = isOwnerUser && selectedRolesList.includes('assisten') && extraJobEnabled;
+    const extraJobFields: Partial<AttendanceRecord> = isOwnerUser
+      ? isAssistenExtraJob
+        ? {
+            extraJobEnabled: true,
+            extraJobMode,
+            ...(extraJobMode === 'fixed_amount' ? { extraJobFixedAmount: Number(extraJobFixedAmount) || 0 } : {}),
+            ...(extraJobMode === 'per_item_count'
+              ? {
+                  extraJobPerItemRate: Number(extraJobPerItemRate) || 0,
+                  extraJobItemCount: Number(extraJobItemCount) || 0,
+                }
+              : {}),
+            ...(extraJobMode === 'owner_custom' ? { extraJobManualAmount: Number(extraJobManualAmount) || 0 } : {}),
+            ...(extraJobNote.trim() ? { extraJobNote: extraJobNote.trim() } : {}),
+          }
+        : { extraJobEnabled: false }
+      : editingOrig
+        ? {
+            extraJobEnabled: Boolean(editingOrig.extraJobEnabled),
+            ...(editingOrig.extraJobMode ? { extraJobMode: editingOrig.extraJobMode } : {}),
+            ...(editingOrig.extraJobFixedAmount !== undefined ? { extraJobFixedAmount: editingOrig.extraJobFixedAmount } : {}),
+            ...(editingOrig.extraJobPerItemRate !== undefined ? { extraJobPerItemRate: editingOrig.extraJobPerItemRate } : {}),
+            ...(editingOrig.extraJobItemCount !== undefined ? { extraJobItemCount: editingOrig.extraJobItemCount } : {}),
+            ...(editingOrig.extraJobManualAmount !== undefined ? { extraJobManualAmount: editingOrig.extraJobManualAmount } : {}),
+            ...(editingOrig.extraJobNote ? { extraJobNote: editingOrig.extraJobNote } : {}),
+          }
+        : { extraJobEnabled: false };
+
     const recordsToSave: AttendanceRecord[] = isTraining
       ? cleanTrainees.map((trainee, idx) => ({
           id:
@@ -309,6 +382,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
           trainingTraineeName: trainee.name,
           trainingTrainerName: trainingTrainerName.trim(),
           ...(trainingTrainerId ? { trainingTrainerId } : {}),
+          ...extraJobFields,
           createdAt:
             editingId && idx === 0 && editingOrig
               ? editingOrig.createdAt
@@ -328,6 +402,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
             notes,
             recordedById: editingOrig?.recordedById || currentUser.id,
             recordedBy: editingOrig?.recordedBy || currentUser.name,
+            ...extraJobFields,
             createdAt: editingId && editingOrig ? editingOrig.createdAt : new Date().toISOString(),
           },
         ];
@@ -690,7 +765,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {(['host', 'admin_toko', 'sortir', 'steam', 'bongkar_ball', 'training'] as UserRole[]).map(roleKey => {
+                      {(['host', 'admin_toko', 'sortir', 'steam', 'bongkar_ball', 'assisten', 'training'] as UserRole[]).map(roleKey => {
                         const isRegistered = currentEmp.roles.includes(roleKey);
                         const isChecked = selectedRolesList.includes(roleKey);
                         return (
@@ -862,6 +937,155 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                             </div>
                           </div>
                         </div>
+                      </div>
+                    )}
+
+                    {isOwnerUser && selectedRolesList.includes('assisten') && (
+                      <div className="mt-3 p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="flex items-center gap-2 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={extraJobEnabled}
+                              onChange={e => setExtraJobEnabled(e.target.checked)}
+                              className="w-4 h-4 rounded accent-sky-400"
+                            />
+                            <span className="text-xs font-black text-sky-300">
+                              💼 Aktifkan Extra Job (Role Assisten)
+                            </span>
+                          </label>
+                          {extraJobEnabled && (
+                            <span className="text-[10px] font-bold text-sky-200 bg-sky-500/20 px-2 py-0.5 rounded-md border border-sky-400/30">
+                              {extraJobMode === 'fixed_amount'
+                                ? formatRupiah(extraJobFixedAmount)
+                                : extraJobMode === 'per_item_count'
+                                  ? `${extraJobItemCount > 0 ? formatRupiah(extraJobItemCount * extraJobPerItemRate) : `${formatRupiah(extraJobPerItemRate)}/pcs`}`
+                                  : formatRupiah(extraJobManualAmount)}
+                            </span>
+                          )}
+                        </div>
+
+                        {extraJobEnabled && (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              {([
+                                { value: 'fixed_amount', label: 'Nominal Tetap' },
+                                { value: 'per_item_count', label: 'Berdasarkan Isi Barang' },
+                                { value: 'owner_custom', label: 'Ketik Nominal Owner' },
+                              ] as { value: AssistenExtraJobMode; label: string }[]).map(opt => (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() => setExtraJobMode(opt.value)}
+                                  className={`px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                                    extraJobMode === opt.value
+                                      ? 'bg-sky-500/20 border-sky-400 text-white'
+                                      : 'bg-[#0b0c10] border-white/10 text-zinc-400 hover:border-white/25'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {extraJobMode === 'fixed_amount' && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                                    Nominal Tetap Extra Job (Rp)
+                                  </label>
+                                  <CommaNumberInput
+                                    value={extraJobFixedAmount}
+                                    onChange={setExtraJobFixedAmount}
+                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-sky-500/30 text-white font-bold"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                                    Catatan Extra Job (Opsional)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={extraJobNote}
+                                    onChange={e => setExtraJobNote(e.target.value)}
+                                    placeholder="Misal: Bantu bongkar & beres stok"
+                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white"
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            {extraJobMode === 'per_item_count' && (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                                    Tarif per Pcs Isi Barang (Rp)
+                                  </label>
+                                  <CommaNumberInput
+                                    value={extraJobPerItemRate}
+                                    onChange={setExtraJobPerItemRate}
+                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-sky-500/30 text-white font-bold"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                                    Jumlah Isi Barang (Pcs)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={extraJobItemCount}
+                                    onChange={e => setExtraJobItemCount(Number(e.target.value) || 0)}
+                                    placeholder="0 = ikut data sortir/steam"
+                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white font-bold"
+                                  />
+                                  <p className="text-[10px] text-zinc-400 mt-0.5">
+                                    Isi 0 jika mengikuti isi barang di menu Sortir/Steam tanggal ini.
+                                  </p>
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                                    Catatan Extra Job (Opsional)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={extraJobNote}
+                                    onChange={e => setExtraJobNote(e.target.value)}
+                                    placeholder="Misal: Hitung isi barang ball"
+                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white"
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            {extraJobMode === 'owner_custom' && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                                    Nominal Ditentukan Owner (Rp)
+                                  </label>
+                                  <CommaNumberInput
+                                    value={extraJobManualAmount}
+                                    onChange={setExtraJobManualAmount}
+                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-sky-500/30 text-white font-bold"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                                    Keterangan Extra Job (Opsional)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={extraJobNote}
+                                    onChange={e => setExtraJobNote(e.target.value)}
+                                    placeholder="Misal: Tambahan lembur khusus"
+                                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1049,6 +1273,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                   { key: 'steam', label: 'Steam' },
                   { key: 'bongkar_ball', label: 'Bongkar Ball' },
                   { key: 'admin', label: 'Admin Toko' },
+                  { key: 'assisten', label: 'Assisten' },
                   { key: 'training', label: 'Training' },
                 ].map(f => (
                   <button
@@ -1193,6 +1418,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                         const iconBg = 'bg-[#062c2f] border border-[#0d6e6f] text-[#00f2fe]';
                         const firstChar = (att.employeeName || 'P').charAt(0).toUpperCase();
                         const trainingInfo = formatTrainingSummary(att);
+                        const extraJobInfo = formatExtraJobSummary(att);
 
                         return (
                           <tr
@@ -1222,6 +1448,11 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                                   {trainingInfo && (
                                     <span className="block mt-0.5 text-[6px] xs:text-[6.5px] sm:text-[8px] text-orange-300 font-semibold truncate">
                                       🎓 {trainingInfo}
+                                    </span>
+                                  )}
+                                  {extraJobInfo && (
+                                    <span className="block mt-0.5 text-[6px] xs:text-[6.5px] sm:text-[8px] text-sky-300 font-semibold truncate">
+                                      💼 {extraJobInfo}
                                     </span>
                                   )}
                                 </div>
@@ -1320,6 +1551,15 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                           </span>
                         </div>
                       </>
+                    )}
+
+                    {selectedDetailAtt.extraJobEnabled && (
+                      <div className="flex justify-between items-center pt-2 gap-3">
+                        <span className="text-sky-300">Extra Job Assisten:</span>
+                        <span className="font-bold text-sky-200 text-right">
+                          {formatExtraJobSummary(selectedDetailAtt) || 'Aktif'}
+                        </span>
+                      </div>
                     )}
 
                     <div className="flex justify-between items-center pt-2">

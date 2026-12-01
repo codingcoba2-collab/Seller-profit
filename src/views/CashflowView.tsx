@@ -215,9 +215,14 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
   const loadData = () => {
     let list = StorageService.getCashflow(currentUser.storeId);
     
-    // Check if the screenshot demo items exist
+    // Seed initial demo transactions only on a brand-new local store before cloud sync or demo seed flag
     const hasDemo = list && list.some(item => item.id === 'cf-demo-1');
-    if (!hasDemo) {
+    if (
+      !hasDemo &&
+      !StorageService.hasCloudSyncedOnce('cashflow') &&
+      !StorageService.hasCashflowDemoSeeded(currentUser.storeId) &&
+      (!list || list.length === 0)
+    ) {
       const seedData: CashflowRecord[] = [
         {
           id: 'cf-demo-base-inflow',
@@ -348,7 +353,10 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
           customSaldo: 15000000,
         },
       ];
-      seedData.forEach(item => StorageService.addCashflow(item));
+      seedData
+        .filter(item => !StorageService.isRecordDeleted('cashflow', item.id))
+        .forEach(item => StorageService.addCashflow(item));
+      StorageService.markCashflowDemoSeeded(currentUser.storeId);
       list = StorageService.getCashflow(currentUser.storeId);
     }
     setCashflowList(list || []);
@@ -760,6 +768,7 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
               notes: record.description,
               proofImageUrl: record.proofImageUrl,
               recordToCashflow: false,
+              sourceRefId: record.id,
             });
           } else if (record.category === 'dana_talang' && record.type === 'inflow') {
             const tagihanRecord: TagihanRecord = {

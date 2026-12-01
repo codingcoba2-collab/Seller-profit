@@ -15,6 +15,7 @@ import { resolveSaleHostCount } from '../../utils/incentiveCalculator';
 import {
   formatAttendanceRole,
   formatDateIndo,
+  formatExtraJobSummary,
   formatNumber,
   formatRupiah,
   formatTrainingSummary,
@@ -535,6 +536,11 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
                       {trainingInfo && (
                         <div className="text-[11px] text-orange-700 font-semibold truncate mt-0.5">
                           {trainingInfo}
+                        </div>
+                      )}
+                      {formatExtraJobSummary(att) && (
+                        <div className="text-[11px] text-sky-700 font-semibold truncate mt-0.5">
+                          {formatExtraJobSummary(att)}
                         </div>
                       )}
                     </div>

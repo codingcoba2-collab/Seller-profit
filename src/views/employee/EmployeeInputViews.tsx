@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService } from '../../services/storage';
 import {
+  AssistenExtraJobMode,
   AttendanceRecord,
   BallInventory,
   CurrentUser,
@@ -71,7 +72,7 @@ const INPUT_TABS: { key: EmployeeInputSubTab; label: string; icon: React.Compone
   { key: 'pengukuran', label: 'Pengukuran', icon: Ruler },
 ];
 
-const ALL_WORK_ROLES: UserRole[] = ['host', 'admin_toko', 'sortir', 'steam', 'bongkar_ball', 'training'];
+const ALL_WORK_ROLES: UserRole[] = ['host', 'admin_toko', 'sortir', 'steam', 'bongkar_ball', 'assisten', 'training'];
 
 export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   activeSubTab,
@@ -153,6 +154,38 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const [attTrainingTrainerName, setAttTrainingTrainerName] = useState(
     defaultEmp?.roles?.includes('training') ? defaultEmp.trainingTrainerName || '' : ''
   );
+  const [attExtraJobEnabled, setAttExtraJobEnabled] = useState<boolean>(
+    Boolean(permissions.isOwner && defaultEmp?.roles?.includes('assisten') && defaultEmp?.incentiveConfigs?.assisten?.hasExtraJob)
+  );
+  const [attExtraJobMode, setAttExtraJobMode] = useState<AssistenExtraJobMode>(
+    defaultEmp?.incentiveConfigs?.assisten?.extraJobMode || 'fixed_amount'
+  );
+  const [attExtraJobFixedAmount, setAttExtraJobFixedAmount] = useState<number>(
+    defaultEmp?.incentiveConfigs?.assisten?.extraJobFixedRate ?? 50000
+  );
+  const [attExtraJobPerItemRate, setAttExtraJobPerItemRate] = useState<number>(
+    defaultEmp?.incentiveConfigs?.assisten?.extraJobPerItemRate ?? 150
+  );
+  const [attExtraJobItemCount, setAttExtraJobItemCount] = useState<number>(
+    defaultEmp?.incentiveConfigs?.assisten?.extraJobManualItemCount ?? 0
+  );
+  const [attExtraJobManualAmount, setAttExtraJobManualAmount] = useState<number>(
+    defaultEmp?.incentiveConfigs?.assisten?.extraJobOwnerAmount ?? 0
+  );
+  const [attExtraJobNote, setAttExtraJobNote] = useState<string>(
+    defaultEmp?.incentiveConfigs?.assisten?.extraJobDescription || ''
+  );
+
+  const syncEmpExtraJobDefaults = (emp?: Employee) => {
+    const cfg = emp?.incentiveConfigs?.assisten;
+    setAttExtraJobEnabled(Boolean(permissions.isOwner && cfg?.hasExtraJob));
+    setAttExtraJobMode(cfg?.extraJobMode || 'fixed_amount');
+    setAttExtraJobFixedAmount(cfg?.extraJobFixedRate ?? 50000);
+    setAttExtraJobPerItemRate(cfg?.extraJobPerItemRate ?? 150);
+    setAttExtraJobItemCount(cfg?.extraJobManualItemCount ?? 0);
+    setAttExtraJobManualAmount(cfg?.extraJobOwnerAmount ?? 0);
+    setAttExtraJobNote(cfg?.extraJobDescription || '');
+  };
 
   useEffect(() => {
     if (permissions.canOnlySelfAttendance) {
@@ -202,6 +235,14 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       setAttTrainingTrainees(editNames.map((n) => ({ name: n, hours: editHrs })));
       setAttTrainingTrainerId(editingAttendance.trainingTrainerId || '');
       setAttTrainingTrainerName(editingAttendance.trainingTrainerName || '');
+      const empCfg = employees.find((e) => e.id === editingAttendance.employeeId)?.incentiveConfigs?.assisten;
+      setAttExtraJobEnabled(Boolean(editingAttendance.extraJobEnabled));
+      setAttExtraJobMode(editingAttendance.extraJobMode || empCfg?.extraJobMode || 'fixed_amount');
+      setAttExtraJobFixedAmount(editingAttendance.extraJobFixedAmount ?? empCfg?.extraJobFixedRate ?? 50000);
+      setAttExtraJobPerItemRate(editingAttendance.extraJobPerItemRate ?? empCfg?.extraJobPerItemRate ?? 150);
+      setAttExtraJobItemCount(editingAttendance.extraJobItemCount ?? 0);
+      setAttExtraJobManualAmount(editingAttendance.extraJobManualAmount ?? empCfg?.extraJobOwnerAmount ?? 0);
+      setAttExtraJobNote(editingAttendance.extraJobNote || '');
     }
   }, [editingAttendance]);
 
@@ -305,6 +346,35 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     const empSalaryType = targetEmp?.salaryType || 'hourly';
     const baseTimestamp = Date.now();
 
+    const isAssistenExtraJob = permissions.isOwner && attRoles.includes('assisten') && attExtraJobEnabled;
+    const extraJobFields: Partial<AttendanceRecord> = permissions.isOwner
+      ? isAssistenExtraJob
+        ? {
+            extraJobEnabled: true,
+            extraJobMode: attExtraJobMode,
+            ...(attExtraJobMode === 'fixed_amount' ? { extraJobFixedAmount: Number(attExtraJobFixedAmount) || 0 } : {}),
+            ...(attExtraJobMode === 'per_item_count'
+              ? {
+                  extraJobPerItemRate: Number(attExtraJobPerItemRate) || 0,
+                  extraJobItemCount: Number(attExtraJobItemCount) || 0,
+                }
+              : {}),
+            ...(attExtraJobMode === 'owner_custom' ? { extraJobManualAmount: Number(attExtraJobManualAmount) || 0 } : {}),
+            ...(attExtraJobNote.trim() ? { extraJobNote: attExtraJobNote.trim() } : {}),
+          }
+        : { extraJobEnabled: false }
+      : editingAttendance
+        ? {
+            extraJobEnabled: Boolean(editingAttendance.extraJobEnabled),
+            ...(editingAttendance.extraJobMode ? { extraJobMode: editingAttendance.extraJobMode } : {}),
+            ...(editingAttendance.extraJobFixedAmount !== undefined ? { extraJobFixedAmount: editingAttendance.extraJobFixedAmount } : {}),
+            ...(editingAttendance.extraJobPerItemRate !== undefined ? { extraJobPerItemRate: editingAttendance.extraJobPerItemRate } : {}),
+            ...(editingAttendance.extraJobItemCount !== undefined ? { extraJobItemCount: editingAttendance.extraJobItemCount } : {}),
+            ...(editingAttendance.extraJobManualAmount !== undefined ? { extraJobManualAmount: editingAttendance.extraJobManualAmount } : {}),
+            ...(editingAttendance.extraJobNote ? { extraJobNote: editingAttendance.extraJobNote } : {}),
+          }
+        : { extraJobEnabled: false };
+
     const recordsToSave: AttendanceRecord[] = isTraining
       ? cleanTrainees.map((trainee, idx) => ({
           id:
@@ -330,6 +400,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           trainingTraineeName: trainee.name,
           trainingTrainerName: attTrainingTrainerName.trim(),
           ...(attTrainingTrainerId ? { trainingTrainerId: attTrainingTrainerId } : {}),
+          ...extraJobFields,
           createdAt:
             editingAttendance && idx === 0
               ? editingAttendance.createdAt
@@ -349,6 +420,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             notes: attNotes.trim(),
             recordedById: editingAttendance?.recordedById || currentUser.id,
             recordedBy: editingAttendance?.recordedBy || currentUser.name,
+            ...extraJobFields,
             createdAt: editingAttendance ? editingAttendance.createdAt : new Date().toISOString(),
           },
         ];
@@ -383,6 +455,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         setAttTrainingTrainees([{ name: '', hours: attHours || 4 }]);
         setAttTrainingTrainerId('');
         setAttTrainingTrainerName('');
+        syncEmpExtraJobDefaults(targetEmp);
         onDoneNavigateToData('kehadiran');
       },
     });
@@ -1330,6 +1403,12 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                         setAttTrainingTrainerName('');
                         setAttTrainingTrainerId('');
                       }
+                      if (found.roles.includes('assisten')) {
+                        syncEmpExtraJobDefaults(found);
+                      } else {
+                        setAttExtraJobEnabled(false);
+                        setAttExtraJobNote('');
+                      }
                     }
                   }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
@@ -1515,6 +1594,176 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     </div>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {permissions.isOwner && attRoles.includes('assisten') && (
+              <div className="mt-3 p-4 rounded-xl bg-sky-50/80 border border-sky-200 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={attExtraJobEnabled}
+                      onChange={(e) => setAttExtraJobEnabled(e.target.checked)}
+                      className="w-4 h-4 rounded accent-sky-600"
+                    />
+                    <span className="text-xs font-bold text-sky-900">
+                      Opsi Extra Job (Role Assisten)
+                    </span>
+                  </label>
+                  {attExtraJobEnabled && (
+                    <span className="text-[11px] font-bold text-sky-800 bg-sky-100 px-2.5 py-0.5 rounded-md border border-sky-200">
+                      {attExtraJobMode === 'fixed_amount'
+                        ? formatRupiah(attExtraJobFixedAmount)
+                        : attExtraJobMode === 'per_item_count'
+                          ? `${attExtraJobItemCount > 0 ? formatRupiah(attExtraJobItemCount * attExtraJobPerItemRate) : `${formatRupiah(attExtraJobPerItemRate)}/pcs`}`
+                          : formatRupiah(attExtraJobManualAmount)}
+                    </span>
+                  )}
+                </div>
+
+                {attExtraJobEnabled && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {([
+                        { value: 'fixed_amount', label: 'Nominal Tetap' },
+                        { value: 'per_item_count', label: 'Berdasarkan Isi Barang' },
+                        { value: 'owner_custom', label: 'Nominal Ditentukan Owner' },
+                      ] as { value: AssistenExtraJobMode; label: string }[]).map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setAttExtraJobMode(opt.value)}
+                          className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                            attExtraJobMode === opt.value
+                              ? 'bg-sky-600 border-sky-600 text-white'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {attExtraJobMode === 'fixed_amount' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Nominal Tetap (Rp)
+                          </label>
+                          {permissions.isOwner ? (
+                            <CommaNumberInput
+                              value={attExtraJobFixedAmount}
+                              onChange={setAttExtraJobFixedAmount}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                            />
+                          ) : (
+                            <div className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-sm font-bold text-slate-800">
+                              {formatRupiah(attExtraJobFixedAmount)}
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Catatan Extra Job (Opsional)
+                          </label>
+                          <input
+                            type="text"
+                            value={attExtraJobNote}
+                            onChange={(e) => setAttExtraJobNote(e.target.value)}
+                            placeholder="Misal: Bantu beres stok / packing"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {attExtraJobMode === 'per_item_count' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Tarif / Pcs Isi Barang
+                          </label>
+                          {permissions.isOwner ? (
+                            <CommaNumberInput
+                              value={attExtraJobPerItemRate}
+                              onChange={setAttExtraJobPerItemRate}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                            />
+                          ) : (
+                            <div className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-sm font-bold text-slate-800">
+                              {formatRupiah(attExtraJobPerItemRate)} / pcs
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Jumlah Isi Barang (Pcs)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={attExtraJobItemCount}
+                            onChange={(e) => setAttExtraJobItemCount(Number(e.target.value) || 0)}
+                            placeholder="0 = ikut data sortir/steam"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold font-mono-num"
+                          />
+                          <p className="text-[10px] text-slate-500 mt-0.5">
+                            Kosong/0 = mengikuti isi barang Sortir/Steam tanggal ini.
+                          </p>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Catatan Extra Job (Opsional)
+                          </label>
+                          <input
+                            type="text"
+                            value={attExtraJobNote}
+                            onChange={(e) => setAttExtraJobNote(e.target.value)}
+                            placeholder="Misal: Cek isi barang ball"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {attExtraJobMode === 'owner_custom' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Nominal Ditentukan Owner (Rp)
+                          </label>
+                          {permissions.isOwner ? (
+                            <CommaNumberInput
+                              value={attExtraJobManualAmount}
+                              onChange={setAttExtraJobManualAmount}
+                              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                            />
+                          ) : (
+                            <div className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-sm font-bold text-slate-800">
+                              {formatRupiah(attExtraJobManualAmount)}
+                              <span className="block text-[10px] font-normal text-slate-500">
+                                Nominal ini diisi / diubah oleh Owner di menu Role atau Gaji.
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Keterangan Extra Job (Opsional)
+                          </label>
+                          <input
+                            type="text"
+                            value={attExtraJobNote}
+                            onChange={(e) => setAttExtraJobNote(e.target.value)}
+                            placeholder="Misal: Tugas tambahan khusus"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

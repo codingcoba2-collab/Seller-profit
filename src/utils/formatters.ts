@@ -1,7 +1,7 @@
 /**
  * Helper functions for formatting numbers, currency, and dates
  */
-import { BallQualityGrade } from '../types';
+import { AssistenExtraJobMode, BallQualityGrade } from '../types';
 
 export const formatRupiah = (amount: number | string | undefined | null): string => {
   const num = typeof amount === 'string' ? parseFloat(amount.replace(/[^0-9.-]+/g, '')) || 0 : amount || 0;
@@ -70,6 +70,7 @@ export const roleLabels: Record<string, string> = {
   sortir: 'Sortir',
   steam: 'Steam',
   bongkar_ball: 'Bongkar Ball',
+  assisten: 'Assisten',
   training: 'Training',
   trainer: 'Insentif Trainer (Training)',
   multi_role: 'Bonus Rangkap Role',
@@ -85,6 +86,7 @@ export const roleBadgeColors: Record<string, string> = {
   sortir: 'bg-teal-500/15 text-teal-300 border-teal-500/30',
   steam: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
   bongkar_ball: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+  assisten: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
   training: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
   trainer: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
   multi_role: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
@@ -165,6 +167,38 @@ export const formatTrainingSummary = (att: {
   if (trainee && trainer) return `Calon: ${trainee} • a.n. ${trainer}`;
   if (trainee) return `Calon: ${trainee}`;
   return `a.n. ${trainer}`;
+};
+
+export const assistenExtraJobModeLabels: Record<AssistenExtraJobMode, string> = {
+  fixed_amount: 'Nominal Tetap',
+  per_item_count: 'Berdasarkan Isi Barang',
+  owner_custom: 'Ketik Nominal Owner',
+};
+
+export const formatExtraJobSummary = (att: {
+  extraJobEnabled?: boolean;
+  extraJobMode?: AssistenExtraJobMode;
+  extraJobFixedAmount?: number;
+  extraJobPerItemRate?: number;
+  extraJobItemCount?: number;
+  extraJobManualAmount?: number;
+  extraJobNote?: string;
+}): string | null => {
+  if (!att.extraJobEnabled) return null;
+  const mode = att.extraJobMode || 'fixed_amount';
+  const notePart = att.extraJobNote?.trim() ? ` (${att.extraJobNote.trim()})` : '';
+  if (mode === 'fixed_amount') {
+    const amt = att.extraJobFixedAmount || 0;
+    return `Extra Job Tetap: ${formatRupiah(amt)}${notePart}`;
+  }
+  if (mode === 'per_item_count') {
+    const qty = att.extraJobItemCount || 0;
+    const rate = att.extraJobPerItemRate || 0;
+    const total = Math.round(qty * rate);
+    return `Extra Job Isi Barang: ${formatNumber(qty)} pcs x ${formatRupiah(rate)} = ${formatRupiah(total)}${notePart}`;
+  }
+  const manual = att.extraJobManualAmount || 0;
+  return `Extra Job Owner: ${formatRupiah(manual)}${notePart}`;
 };
 
 /**

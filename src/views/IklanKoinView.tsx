@@ -195,9 +195,7 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
       setConfirmModal(prev => ({ ...prev, isOpen: false }));
       try {
         if (editingId) {
-          const all = StorageService.getAdsCoins(currentUser.storeId);
-          const updated = all.map(d => d.id === editingId ? record : d);
-          StorageService.saveAdsCoins(updated);
+          StorageService.updateAdsCoin(record);
           onNotify('Perubahan saldo iklan & koin berhasil disimpan!', 'success');
         } else {
           StorageService.addAdsCoin(record);

@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { StorageService } from '../services/storage';
 import { registerSubViewBackHandler } from '../services/navigation';
-import { Employee, AttendanceRecord, SalesRecord, BallInventory, CurrentUser, PeriodFilter, UserRole, CashflowRecord, SteamSortirRecord } from '../types';
-import { formatRupiah, formatNumber, formatDateIndo, getTodayString, roleLabels, roleBadgeColors, formatAttendanceRole, formatTrainingSummary } from '../utils/formatters';
+import { Employee, AttendanceRecord, SalesRecord, BallInventory, CurrentUser, PeriodFilter, UserRole, CashflowRecord, SteamSortirRecord, AssistenExtraJobMode } from '../types';
+import { formatRupiah, formatNumber, formatDateIndo, getTodayString, roleLabels, roleBadgeColors, formatAttendanceRole, formatTrainingSummary, formatExtraJobSummary } from '../utils/formatters';
 import { calculateSingleEmployeeSalary } from '../utils/employeeSalary';
 import { CommaNumberInput } from '../components/CommaNumberInput';
 import { 
@@ -73,6 +73,16 @@ export const GajiView: React.FC<GajiViewProps> = ({
   const [payProofImage, setPayProofImage] = useState('');
   const quickPayFileInputRef = useRef<HTMLInputElement>(null);
 
+  // Quick Extra Job Editor Modal State (for Owner on Assisten role)
+  const [extraJobModalEmp, setExtraJobModalEmp] = useState<Employee | null>(null);
+  const [ejHasExtraJob, setEjHasExtraJob] = useState<boolean>(true);
+  const [ejMode, setEjMode] = useState<AssistenExtraJobMode>('owner_custom');
+  const [ejFixedRate, setEjFixedRate] = useState<number>(50000);
+  const [ejPerItemRate, setEjPerItemRate] = useState<number>(150);
+  const [ejManualItemCount, setEjManualItemCount] = useState<number>(0);
+  const [ejOwnerAmount, setEjOwnerAmount] = useState<number>(0);
+  const [ejDescription, setEjDescription] = useState<string>('');
+
   // Confirmation Modal State
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
@@ -119,6 +129,48 @@ export const GajiView: React.FC<GajiViewProps> = ({
 
     const steamList = StorageService.getSteamSortir(currentUser.storeId);
     setSteamSortirLogs(steamList);
+  };
+
+  const handleOpenExtraJobModal = (emp: Employee) => {
+    const cfg = emp.incentiveConfigs?.assisten;
+    setExtraJobModalEmp(emp);
+    setEjHasExtraJob(cfg?.hasExtraJob ?? true);
+    setEjMode(cfg?.extraJobMode || 'owner_custom');
+    setEjFixedRate(cfg?.extraJobFixedRate ?? 50000);
+    setEjPerItemRate(cfg?.extraJobPerItemRate ?? 150);
+    setEjManualItemCount(cfg?.extraJobManualItemCount ?? 0);
+    setEjOwnerAmount(cfg?.extraJobOwnerAmount ?? 0);
+    setEjDescription(cfg?.extraJobDescription || '');
+  };
+
+  const handleSaveExtraJobConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!extraJobModalEmp) return;
+    const prevAssisten = extraJobModalEmp.incentiveConfigs?.assisten || {
+      type: 'none',
+      rate: 0,
+      description: 'Pendukung operasional / assisten + opsi Extra Job',
+    };
+    const updatedEmp: Employee = {
+      ...extraJobModalEmp,
+      incentiveConfigs: {
+        ...extraJobModalEmp.incentiveConfigs,
+        assisten: {
+          ...prevAssisten,
+          hasExtraJob: ejHasExtraJob,
+          extraJobMode: ejMode,
+          extraJobFixedRate: Number(ejFixedRate) || 0,
+          extraJobPerItemRate: Number(ejPerItemRate) || 0,
+          extraJobManualItemCount: Number(ejManualItemCount) || 0,
+          extraJobOwnerAmount: Number(ejOwnerAmount) || 0,
+          extraJobDescription: ejDescription.trim(),
+        },
+      },
+    };
+    StorageService.addOrUpdateEmployee(updatedEmp);
+    loadData();
+    setExtraJobModalEmp(null);
+    onNotify?.('Pengaturan Extra Job Assisten berhasil diperbarui!', 'success');
   };
 
   const isEmployeeUnlocked = (emp: Employee): boolean => {
@@ -799,6 +851,19 @@ export const GajiView: React.FC<GajiViewProps> = ({
                               ))}
                             </div>
                           )}
+
+                          {currentUser.isOwner && selectedItem.emp.roles.includes('assisten') && (
+                            <div className="pt-1.5 border-t border-white/5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenExtraJobModal(selectedItem.emp)}
+                                className="w-full py-1.5 px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span>Atur / Ketik Nominal Extra Job Assisten</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       );
                     })()}
@@ -1062,6 +1127,11 @@ export const GajiView: React.FC<GajiViewProps> = ({
                             {trainingInfo && (
                               <div className="text-[10.5px] text-orange-300 font-semibold">
                                 🎓 {trainingInfo}
+                              </div>
+                            )}
+                            {formatExtraJobSummary(att) && (
+                              <div className="text-[10.5px] text-sky-300 font-semibold">
+                                💼 {formatExtraJobSummary(att)}
                               </div>
                             )}
                           </div>
@@ -1578,6 +1648,146 @@ export const GajiView: React.FC<GajiViewProps> = ({
         </div>
         );
       })()}
+
+      {/* Modal Owner Atur / Ketik Nominal Extra Job Assisten */}
+      {extraJobModalEmp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-[#161823] p-6 shadow-2xl border border-sky-500/30 space-y-4 text-white max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-white">💼 Extra Job Assisten</h3>
+                <p className="text-[11px] text-zinc-400">{extraJobModalEmp.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExtraJobModalEmp(null)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveExtraJobConfig} className="space-y-4 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={ejHasExtraJob}
+                  onChange={e => setEjHasExtraJob(e.target.checked)}
+                  className="w-4 h-4 rounded accent-sky-400"
+                />
+                <span className="font-bold text-sky-300">Aktifkan Extra Job di Slip Gaji</span>
+              </label>
+
+              {ejHasExtraJob && (
+                <>
+                  <div className="grid grid-cols-1 gap-2">
+                    {([
+                      { value: 'fixed_amount', label: 'Nominal Tetap' },
+                      { value: 'per_item_count', label: 'Berdasarkan Isi Barang' },
+                      { value: 'owner_custom', label: 'Ketik Nominal Ditentukan Owner' },
+                    ] as { value: AssistenExtraJobMode; label: string }[]).map(opt => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setEjMode(opt.value)}
+                        className={`px-3 py-2.5 rounded-xl border text-left font-bold transition cursor-pointer ${
+                          ejMode === opt.value
+                            ? 'bg-sky-500/20 border-sky-400 text-white'
+                            : 'bg-[#0b0c10] border-white/10 text-zinc-400 hover:border-white/25'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {ejMode === 'fixed_amount' && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-sky-300 mb-1">
+                        Nominal Tetap (Rp)
+                      </label>
+                      <CommaNumberInput
+                        value={ejFixedRate}
+                        onChange={setEjFixedRate}
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#0b0c10] border border-sky-500/30 text-white font-bold"
+                      />
+                    </div>
+                  )}
+
+                  {ejMode === 'per_item_count' && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-sky-300 mb-1">
+                          Tarif / Pcs Isi Barang (Rp)
+                        </label>
+                        <CommaNumberInput
+                          value={ejPerItemRate}
+                          onChange={setEjPerItemRate}
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#0b0c10] border border-sky-500/30 text-white font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                          Isi Barang Manual (Pcs)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={ejManualItemCount}
+                          onChange={e => setEjManualItemCount(Number(e.target.value) || 0)}
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#0b0c10] border border-white/10 text-white font-bold"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {ejMode === 'owner_custom' && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-sky-300 mb-1">
+                        Ketik Nominal Ditentukan Owner (Rp)
+                      </label>
+                      <CommaNumberInput
+                        value={ejOwnerAmount}
+                        onChange={setEjOwnerAmount}
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#0b0c10] border border-sky-500/30 text-white font-bold"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                      Keterangan Extra Job (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={ejDescription}
+                      onChange={e => setEjDescription(e.target.value)}
+                      placeholder="Misal: Bantu packing & beres gudang"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#0b0c10] border border-white/10 text-white"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setExtraJobModalEmp(null)}
+                  className="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black cursor-pointer"
+                >
+                  Simpan Extra Job
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal Preview Bukti Foto Penuh */}
       {previewPhotoUrl && (

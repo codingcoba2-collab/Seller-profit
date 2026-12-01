@@ -90,9 +90,7 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
       setConfirmModal(prev => ({ ...prev, isOpen: false }));
       try {
         if (editId) {
-          const all = StorageService.getAdsCoins(currentUser.storeId);
-          const updated = all.map(d => d.id === editId ? newDeposit : d);
-          StorageService.saveAdsCoins(updated);
+          StorageService.updateAdsCoin(newDeposit);
           onNotify('Perubahan saldo topup iklan/koin berhasil disimpan!', 'success');
         } else {
           StorageService.addAdsCoin(newDeposit);

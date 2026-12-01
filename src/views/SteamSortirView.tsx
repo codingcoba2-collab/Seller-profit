@@ -124,9 +124,9 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
   const employeeList = StorageService.getEmployees(storeId);
   const steamSortirRecords = StorageService.getSteamSortir(storeId);
 
-  // Filter employees with sortir/steam/bongkar_ball/training/owner role
+  // Filter employees with sortir/steam/bongkar_ball/assisten/training/owner role
   const sortirSteamEmployees = employeeList.filter(
-    e => e.roles?.includes('sortir') || e.roles?.includes('steam') || e.roles?.includes('bongkar_ball') || e.roles?.includes('training') || e.roles?.includes('owner') || e.roles?.includes('admin_toko')
+    e => e.roles?.includes('sortir') || e.roles?.includes('steam') || e.roles?.includes('bongkar_ball') || e.roles?.includes('assisten') || e.roles?.includes('training') || e.roles?.includes('owner') || e.roles?.includes('admin_toko')
   );
 
   const notify = (msg: string, type: 'success' | 'error' | 'info' = 'info') => {

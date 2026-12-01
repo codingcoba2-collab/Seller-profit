@@ -69,6 +69,13 @@
         "trainingTraineeNames": { "type": "array" },
         "trainingTrainerId": { "type": "string" },
         "trainingTrainerName": { "type": "string" },
+        "extraJobEnabled": { "type": "boolean" },
+        "extraJobMode": { "type": "string" },
+        "extraJobFixedAmount": { "type": "number" },
+        "extraJobPerItemRate": { "type": "number" },
+        "extraJobItemCount": { "type": "number" },
+        "extraJobManualAmount": { "type": "number" },
+        "extraJobNote": { "type": "string" },
         "recordedById": { "type": "string" },
         "recordedBy": { "type": "string" }
       },

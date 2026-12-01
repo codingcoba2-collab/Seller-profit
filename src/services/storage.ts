@@ -61,6 +61,167 @@ const STORAGE_KEYS = {
   PENDING_SALE_UPDATES: 'seller_profit_pending_sale_updates',
   PENDING_SALE_DELETES: 'seller_profit_pending_sale_deletes',
   SYNCED_SALES: 'seller_profit_synced_sale_ids',
+  CASHFLOW_DEMO_SEEDED_PREFIX: 'seller_profit_cashflow_demo_seeded_',
+  DELETED_CHAT_PREFIX: 'seller_profit_deleted_chat_ids_',
+};
+
+export type ManagedCollection =
+  | 'stores'
+  | 'employees'
+  | 'inventory_balls'
+  | 'attendance'
+  | 'sales'
+  | 'returns'
+  | 'ads_coins'
+  | 'cashflow'
+  | 'steam_sortir'
+  | 'ball_data'
+  | 'tagihan'
+  | 'announcements'
+  | 'personal_expenses';
+
+interface ManagedCollectionConfig {
+  storageKey: string;
+  notifyEvent: string;
+  deletedKey: string;
+  pendingAddsKey: string;
+  pendingUpdatesKey: string;
+  pendingDeletesKey: string;
+  syncedIdsKey: string;
+  cloudSyncedFlagKey: string;
+}
+
+const MANAGED_COLLECTION_CONFIG: Record<ManagedCollection, ManagedCollectionConfig> = {
+  stores: {
+    storageKey: STORAGE_KEYS.STORES,
+    notifyEvent: 'stores',
+    deletedKey: 'seller_profit_deleted_map_stores',
+    pendingAddsKey: 'seller_profit_pending_adds_stores',
+    pendingUpdatesKey: 'seller_profit_pending_updates_stores',
+    pendingDeletesKey: 'seller_profit_pending_deletes_stores',
+    syncedIdsKey: 'seller_profit_synced_ids_stores',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_stores',
+  },
+  employees: {
+    storageKey: STORAGE_KEYS.EMPLOYEES,
+    notifyEvent: 'employees',
+    deletedKey: 'seller_profit_deleted_map_employees',
+    pendingAddsKey: 'seller_profit_pending_adds_employees',
+    pendingUpdatesKey: 'seller_profit_pending_updates_employees',
+    pendingDeletesKey: 'seller_profit_pending_deletes_employees',
+    syncedIdsKey: 'seller_profit_synced_ids_employees',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_employees',
+  },
+  inventory_balls: {
+    storageKey: STORAGE_KEYS.INVENTORY,
+    notifyEvent: 'inventory',
+    deletedKey: 'seller_profit_deleted_map_inventory_balls',
+    pendingAddsKey: 'seller_profit_pending_adds_inventory_balls',
+    pendingUpdatesKey: 'seller_profit_pending_updates_inventory_balls',
+    pendingDeletesKey: 'seller_profit_pending_deletes_inventory_balls',
+    syncedIdsKey: 'seller_profit_synced_ids_inventory_balls',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_inventory_balls',
+  },
+  attendance: {
+    storageKey: STORAGE_KEYS.ATTENDANCE,
+    notifyEvent: 'attendance',
+    deletedKey: 'seller_profit_deleted_map_attendance',
+    pendingAddsKey: 'seller_profit_pending_adds_attendance',
+    pendingUpdatesKey: 'seller_profit_pending_updates_attendance',
+    pendingDeletesKey: 'seller_profit_pending_deletes_attendance',
+    syncedIdsKey: 'seller_profit_synced_ids_attendance',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_attendance',
+  },
+  sales: {
+    storageKey: STORAGE_KEYS.SALES,
+    notifyEvent: 'sales',
+    deletedKey: STORAGE_KEYS.DELETED_SALES,
+    pendingAddsKey: STORAGE_KEYS.PENDING_SALE_ADDS,
+    pendingUpdatesKey: STORAGE_KEYS.PENDING_SALE_UPDATES,
+    pendingDeletesKey: STORAGE_KEYS.PENDING_SALE_DELETES,
+    syncedIdsKey: STORAGE_KEYS.SYNCED_SALES,
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_sales',
+  },
+  returns: {
+    storageKey: STORAGE_KEYS.RETURNS,
+    notifyEvent: 'returns',
+    deletedKey: 'seller_profit_deleted_map_returns',
+    pendingAddsKey: 'seller_profit_pending_adds_returns',
+    pendingUpdatesKey: 'seller_profit_pending_updates_returns',
+    pendingDeletesKey: 'seller_profit_pending_deletes_returns',
+    syncedIdsKey: 'seller_profit_synced_ids_returns',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_returns',
+  },
+  ads_coins: {
+    storageKey: STORAGE_KEYS.ADS_COINS,
+    notifyEvent: 'ads_coins',
+    deletedKey: 'seller_profit_deleted_map_ads_coins',
+    pendingAddsKey: 'seller_profit_pending_adds_ads_coins',
+    pendingUpdatesKey: 'seller_profit_pending_updates_ads_coins',
+    pendingDeletesKey: 'seller_profit_pending_deletes_ads_coins',
+    syncedIdsKey: 'seller_profit_synced_ids_ads_coins',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_ads_coins',
+  },
+  cashflow: {
+    storageKey: STORAGE_KEYS.CASHFLOW,
+    notifyEvent: 'cashflow',
+    deletedKey: 'seller_profit_deleted_map_cashflow',
+    pendingAddsKey: 'seller_profit_pending_adds_cashflow',
+    pendingUpdatesKey: 'seller_profit_pending_updates_cashflow',
+    pendingDeletesKey: 'seller_profit_pending_deletes_cashflow',
+    syncedIdsKey: 'seller_profit_synced_ids_cashflow',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_cashflow',
+  },
+  steam_sortir: {
+    storageKey: STORAGE_KEYS.STEAM_SORTIR,
+    notifyEvent: 'steam_sortir',
+    deletedKey: 'seller_profit_deleted_map_steam_sortir',
+    pendingAddsKey: 'seller_profit_pending_adds_steam_sortir',
+    pendingUpdatesKey: 'seller_profit_pending_updates_steam_sortir',
+    pendingDeletesKey: 'seller_profit_pending_deletes_steam_sortir',
+    syncedIdsKey: 'seller_profit_synced_ids_steam_sortir',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_steam_sortir',
+  },
+  ball_data: {
+    storageKey: STORAGE_KEYS.BALL_DATA,
+    notifyEvent: 'ball_data',
+    deletedKey: 'seller_profit_deleted_map_ball_data',
+    pendingAddsKey: 'seller_profit_pending_adds_ball_data',
+    pendingUpdatesKey: 'seller_profit_pending_updates_ball_data',
+    pendingDeletesKey: 'seller_profit_pending_deletes_ball_data',
+    syncedIdsKey: 'seller_profit_synced_ids_ball_data',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_ball_data',
+  },
+  tagihan: {
+    storageKey: STORAGE_KEYS.TAGIHAN,
+    notifyEvent: 'tagihan',
+    deletedKey: 'seller_profit_deleted_map_tagihan',
+    pendingAddsKey: 'seller_profit_pending_adds_tagihan',
+    pendingUpdatesKey: 'seller_profit_pending_updates_tagihan',
+    pendingDeletesKey: 'seller_profit_pending_deletes_tagihan',
+    syncedIdsKey: 'seller_profit_synced_ids_tagihan',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_tagihan',
+  },
+  announcements: {
+    storageKey: STORAGE_KEYS.ANNOUNCEMENTS,
+    notifyEvent: 'announcements',
+    deletedKey: 'seller_profit_deleted_map_announcements',
+    pendingAddsKey: 'seller_profit_pending_adds_announcements',
+    pendingUpdatesKey: 'seller_profit_pending_updates_announcements',
+    pendingDeletesKey: 'seller_profit_pending_deletes_announcements',
+    syncedIdsKey: 'seller_profit_synced_ids_announcements',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_announcements',
+  },
+  personal_expenses: {
+    storageKey: STORAGE_KEYS.PERSONAL_EXPENSES,
+    notifyEvent: 'personal_expenses',
+    deletedKey: 'seller_profit_deleted_map_personal_expenses',
+    pendingAddsKey: 'seller_profit_pending_adds_personal_expenses',
+    pendingUpdatesKey: 'seller_profit_pending_updates_personal_expenses',
+    pendingDeletesKey: 'seller_profit_pending_deletes_personal_expenses',
+    syncedIdsKey: 'seller_profit_synced_ids_personal_expenses',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_personal_expenses',
+  },
 };
 
 export const DEFAULT_CHANNEL_FEES: ChannelFeeConfig[] = [
@@ -603,20 +764,43 @@ export class StorageService {
     } catch {}
   }
 
-  private static saleWriteQueues: Map<string, Promise<void>> = new Map();
-  private static activeSaleCloudOps: Set<string> = new Set();
+  private static collectionOpQueues: Map<string, Promise<void>> = new Map();
+  private static activeCloudOps: Set<string> = new Set();
+  private static onlineFlushRegistered = false;
 
-  private static getSaleTimestampMs(sale?: Partial<SalesRecord> | null): number {
-    if (!sale) return 0;
-    const raw = sale.deletedAt || sale.updatedAt || sale.createdAt || '';
+  private static isNetworkOnline(): boolean {
+    return typeof navigator === 'undefined' || navigator.onLine !== false;
+  }
+
+  public static getRecordTimestampMs(item?: { deletedAt?: string; updatedAt?: string; createdAt?: string } | null): number {
+    if (!item) return 0;
+    const raw = item.deletedAt || item.updatedAt || item.createdAt || '';
     if (!raw) return 0;
     const parsed = Date.parse(raw);
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
-  private static getDeletedSaleMap(): Record<string, string> {
+  private static getSaleTimestampMs(sale?: Partial<SalesRecord> | null): number {
+    return this.getRecordTimestampMs(sale);
+  }
+
+  public static hasCloudSyncedOnce(col: ManagedCollection): boolean {
     try {
-      const raw = this.safeGetItem(STORAGE_KEYS.DELETED_SALES);
+      return this.safeGetItem(MANAGED_COLLECTION_CONFIG[col].cloudSyncedFlagKey) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private static markCloudSyncedOnce(col: ManagedCollection): void {
+    try {
+      this.safeSetItem(MANAGED_COLLECTION_CONFIG[col].cloudSyncedFlagKey, '1');
+    } catch {}
+  }
+
+  private static getDeletedMap(col: ManagedCollection): Record<string, string> {
+    try {
+      const raw = this.safeGetItem(MANAGED_COLLECTION_CONFIG[col].deletedKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
@@ -634,39 +818,46 @@ export class StorageService {
     return {};
   }
 
-  private static saveDeletedSaleMap(map: Record<string, string>): void {
-    this.safeSetItem(STORAGE_KEYS.DELETED_SALES, JSON.stringify(map));
+  private static saveDeletedMap(col: ManagedCollection, map: Record<string, string>): void {
+    this.safeSetItem(MANAGED_COLLECTION_CONFIG[col].deletedKey, JSON.stringify(map));
   }
 
-  public static getDeletedSaleIds(): Set<string> {
-    return new Set<string>(Object.keys(this.getDeletedSaleMap()));
+  public static getDeletedRecordIds(col: ManagedCollection): Set<string> {
+    return new Set<string>(Object.keys(this.getDeletedMap(col)));
   }
 
-  public static recordDeletedSaleId(id: string, deletedAt?: string): void {
+  public static isRecordDeleted(col: ManagedCollection, id: string): boolean {
+    if (!id) return false;
+    const map = this.getDeletedMap(col);
+    const pendingDeletes = this.getPendingDeletesMap(col);
+    return map[id] !== undefined || pendingDeletes[id] !== undefined;
+  }
+
+  public static recordDeletedRecordId(col: ManagedCollection, id: string, deletedAt?: string): void {
     try {
       if (!id) return;
-      const map = this.getDeletedSaleMap();
+      const map = this.getDeletedMap(col);
       const prevTs = map[id] ? Date.parse(map[id]) || 0 : 0;
       const nextIso = deletedAt || new Date(Math.max(Date.now(), prevTs + 1)).toISOString();
       map[id] = nextIso;
-      this.saveDeletedSaleMap(map);
+      this.saveDeletedMap(col, map);
     } catch {}
   }
 
-  public static clearDeletedSaleId(id: string): void {
+  public static clearDeletedRecordId(col: ManagedCollection, id: string): void {
     try {
       if (!id) return;
-      const map = this.getDeletedSaleMap();
+      const map = this.getDeletedMap(col);
       if (id in map) {
         delete map[id];
-        this.saveDeletedSaleMap(map);
+        this.saveDeletedMap(col, map);
       }
     } catch {}
   }
 
-  private static getPendingSaleAdds(): Set<string> {
+  private static getPendingAddsSet(col: ManagedCollection): Set<string> {
     try {
-      const raw = this.safeGetItem(STORAGE_KEYS.PENDING_SALE_ADDS);
+      const raw = this.safeGetItem(MANAGED_COLLECTION_CONFIG[col].pendingAddsKey);
       if (raw) {
         const arr = JSON.parse(raw);
         if (Array.isArray(arr)) return new Set(arr.filter((x): x is string => typeof x === 'string' && Boolean(x)));
@@ -675,30 +866,30 @@ export class StorageService {
     return new Set<string>();
   }
 
-  private static savePendingSaleAdds(set: Set<string>): void {
-    this.safeSetItem(STORAGE_KEYS.PENDING_SALE_ADDS, JSON.stringify(Array.from(set)));
+  private static savePendingAddsSet(col: ManagedCollection, set: Set<string>): void {
+    this.safeSetItem(MANAGED_COLLECTION_CONFIG[col].pendingAddsKey, JSON.stringify(Array.from(set)));
   }
 
-  private static getPendingSaleUpdates(): Record<string, SalesRecord> {
+  private static getPendingUpdatesMap<T = any>(col: ManagedCollection): Record<string, T> {
     try {
-      const raw = this.safeGetItem(STORAGE_KEYS.PENDING_SALE_UPDATES);
+      const raw = this.safeGetItem(MANAGED_COLLECTION_CONFIG[col].pendingUpdatesKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return parsed as Record<string, SalesRecord>;
+          return parsed as Record<string, T>;
         }
       }
     } catch {}
     return {};
   }
 
-  private static savePendingSaleUpdates(map: Record<string, SalesRecord>): void {
-    this.safeSetItem(STORAGE_KEYS.PENDING_SALE_UPDATES, JSON.stringify(map));
+  private static savePendingUpdatesMap<T = any>(col: ManagedCollection, map: Record<string, T>): void {
+    this.safeSetItem(MANAGED_COLLECTION_CONFIG[col].pendingUpdatesKey, JSON.stringify(map));
   }
 
-  private static getPendingSaleDeletes(): Record<string, string> {
+  private static getPendingDeletesMap(col: ManagedCollection): Record<string, string> {
     try {
-      const raw = this.safeGetItem(STORAGE_KEYS.PENDING_SALE_DELETES);
+      const raw = this.safeGetItem(MANAGED_COLLECTION_CONFIG[col].pendingDeletesKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -709,13 +900,13 @@ export class StorageService {
     return {};
   }
 
-  private static savePendingSaleDeletes(map: Record<string, string>): void {
-    this.safeSetItem(STORAGE_KEYS.PENDING_SALE_DELETES, JSON.stringify(map));
+  private static savePendingDeletesMap(col: ManagedCollection, map: Record<string, string>): void {
+    this.safeSetItem(MANAGED_COLLECTION_CONFIG[col].pendingDeletesKey, JSON.stringify(map));
   }
 
-  private static getSyncedSaleIds(): Set<string> {
+  private static getSyncedIdsSet(col: ManagedCollection): Set<string> {
     try {
-      const raw = this.safeGetItem(STORAGE_KEYS.SYNCED_SALES);
+      const raw = this.safeGetItem(MANAGED_COLLECTION_CONFIG[col].syncedIdsKey);
       if (raw) {
         const arr = JSON.parse(raw);
         if (Array.isArray(arr)) return new Set(arr.filter((x): x is string => typeof x === 'string' && Boolean(x)));
@@ -724,133 +915,278 @@ export class StorageService {
     return new Set<string>();
   }
 
-  private static saveSyncedSaleIds(set: Set<string>): void {
-    this.safeSetItem(STORAGE_KEYS.SYNCED_SALES, JSON.stringify(Array.from(set)));
+  private static saveSyncedIdsSet(col: ManagedCollection, set: Set<string>): void {
+    this.safeSetItem(MANAGED_COLLECTION_CONFIG[col].syncedIdsKey, JSON.stringify(Array.from(set)));
   }
 
-  private static enqueueSaleCloudOp(saleId: string, op: () => Promise<void>): Promise<void> {
-    const prev = this.saleWriteQueues.get(saleId) || Promise.resolve();
+  public static getDeletedSaleIds(): Set<string> {
+    return this.getDeletedRecordIds('sales');
+  }
+
+  public static recordDeletedSaleId(id: string, deletedAt?: string): void {
+    this.recordDeletedRecordId('sales', id, deletedAt);
+  }
+
+  public static clearDeletedSaleId(id: string): void {
+    this.clearDeletedRecordId('sales', id);
+  }
+
+  private static enqueueCollectionOp(col: string, id: string, op: () => Promise<void>): Promise<void> {
+    const opKey = `${col}:${id}`;
+    const prev = this.collectionOpQueues.get(opKey) || Promise.resolve();
     const next = prev
       .catch(() => {})
       .then(async () => {
-        this.activeSaleCloudOps.add(saleId);
+        this.activeCloudOps.add(opKey);
         try {
           await op();
         } finally {
-          this.activeSaleCloudOps.delete(saleId);
+          this.activeCloudOps.delete(opKey);
         }
       });
-    this.saleWriteQueues.set(saleId, next);
+    this.collectionOpQueues.set(opKey, next);
     next.finally(() => {
-      if (this.saleWriteQueues.get(saleId) === next) {
-        this.saleWriteQueues.delete(saleId);
+      if (this.collectionOpQueues.get(opKey) === next) {
+        this.collectionOpQueues.delete(opKey);
       }
     });
     return next;
   }
 
-  private static async purgeMismatchedSaleDocs(saleId: string): Promise<void> {
-    if (!db) return;
+  private static async purgeMismatchedDocsInCloud(col: string, docId: string, keepCanonicalDoc: boolean = false): Promise<boolean> {
+    if (!db) return false;
     try {
-      const dupSnap = await getDocs(query(collection(db, 'sales'), where('id', '==', saleId)));
+      const dupSnap = await getDocs(query(collection(db, col), where('id', '==', docId)));
+      let deletedAny = false;
       for (const docItem of dupSnap.docs) {
-        if (docItem.id !== saleId) {
-          await deleteDoc(docItem.ref).catch(() => {});
+        if (!keepCanonicalDoc || docItem.id !== docId) {
+          await deleteDoc(docItem.ref);
+          deletedAny = true;
         }
       }
+      if (deletedAny) {
+        FirestoreTelemetry.recordDeletes(dupSnap.docs.length, col, `Bersihkan duplikat ${col} (${docId})`);
+      }
+      return true;
     } catch {
-      // ignore query cleanup failure
+      return false;
     }
   }
 
-  private static syncSaleToCloud(sale: SalesRecord): Promise<void> {
-    if (!db) return Promise.resolve();
-    return this.enqueueSaleCloudOp(sale.id, async () => {
-      // Never overwrite if a delete happened after this edit was queued
-      const pendingDeletes = this.getPendingSaleDeletes();
-      const deletedMap = this.getDeletedSaleMap();
-      if (pendingDeletes[sale.id] !== undefined || deletedMap[sale.id] !== undefined) {
+  private static syncRecordToCloud<T extends { id: string; updatedAt?: string; createdAt?: string }>(
+    col: ManagedCollection,
+    record: T,
+    merge: boolean = false
+  ): Promise<void> {
+    if (!db || !record?.id) return Promise.resolve();
+    return this.enqueueCollectionOp(col, record.id, async () => {
+      const pendingDeletes = this.getPendingDeletesMap(col);
+      const deletedMap = this.getDeletedMap(col);
+      if (pendingDeletes[record.id] !== undefined || deletedMap[record.id] !== undefined) {
         return;
       }
 
-      const pendingUpdates = this.getPendingSaleUpdates();
-      const latestPending = pendingUpdates[sale.id];
-      const targetSale =
-        latestPending && this.getSaleTimestampMs(latestPending) >= this.getSaleTimestampMs(sale)
+      const pendingUpdates = this.getPendingUpdatesMap<T>(col);
+      const latestPending = pendingUpdates[record.id];
+      const targetRecord =
+        latestPending && this.getRecordTimestampMs(latestPending) >= this.getRecordTimestampMs(record)
           ? latestPending
-          : sale;
+          : record;
 
-      const ok = await this.syncToCloud('sales', targetSale.id, targetSale, false);
+      const ok = await this.syncToCloud(col, targetRecord.id, targetRecord, merge);
       if (ok) {
-        await this.purgeMismatchedSaleDocs(targetSale.id);
+        await this.purgeMismatchedDocsInCloud(col, targetRecord.id, true);
 
-        const adds = this.getPendingSaleAdds();
-        if (adds.has(targetSale.id)) {
-          adds.delete(targetSale.id);
-          this.savePendingSaleAdds(adds);
+        const adds = this.getPendingAddsSet(col);
+        if (adds.delete(targetRecord.id)) {
+          this.savePendingAddsSet(col, adds);
         }
 
-        const curUpdates = this.getPendingSaleUpdates();
-        const stillPending = curUpdates[targetSale.id];
-        if (stillPending && this.getSaleTimestampMs(stillPending) <= this.getSaleTimestampMs(targetSale)) {
-          delete curUpdates[targetSale.id];
-          this.savePendingSaleUpdates(curUpdates);
+        const curUpdates = this.getPendingUpdatesMap<T>(col);
+        const stillPending = curUpdates[targetRecord.id];
+        if (stillPending && this.getRecordTimestampMs(stillPending) <= this.getRecordTimestampMs(targetRecord)) {
+          delete curUpdates[targetRecord.id];
+          this.savePendingUpdatesMap(col, curUpdates);
         }
 
-        const synced = this.getSyncedSaleIds();
-        if (!synced.has(targetSale.id)) {
-          synced.add(targetSale.id);
-          this.saveSyncedSaleIds(synced);
+        const synced = this.getSyncedIdsSet(col);
+        if (!synced.has(targetRecord.id)) {
+          synced.add(targetRecord.id);
+          this.saveSyncedIdsSet(col, synced);
         }
       }
     });
   }
 
-  private static syncSaleDeletionToCloud(id: string, storeId?: string, deletedAt?: string): Promise<void> {
-    if (!db) return Promise.resolve();
-    return this.enqueueSaleCloudOp(id, async () => {
-      const deletedMap = this.getDeletedSaleMap();
-      const resolvedDeletedAt = deletedAt || deletedMap[id] || new Date().toISOString();
-      const tombstone: SalesRecord = {
-        id,
-        storeId: storeId || this.getCurrentUser()?.storeId || '',
-        date: '',
-        omzet: 0,
-        pcsSold: 0,
-        packagesSold: 0,
-        recordedBy: '',
-        createdAt: resolvedDeletedAt,
-        updatedAt: resolvedDeletedAt,
-        deletedAt: resolvedDeletedAt,
-        isDeleted: true,
-      };
-
-      const ok = await this.syncToCloud('sales', id, tombstone, false);
-      if (ok) {
-        await this.purgeMismatchedSaleDocs(id);
-
-        const curPendingDeletes = this.getPendingSaleDeletes();
+  private static deleteRecordInCloud(
+    col: ManagedCollection,
+    id: string,
+    extraCleanup?: () => Promise<void>
+  ): Promise<void> {
+    if (!db || !id) return Promise.resolve();
+    return this.enqueueCollectionOp(col, id, async () => {
+      const deletedOk = await this.deleteFromCloud(col, id);
+      const purgeDupOk = await this.purgeMismatchedDocsInCloud(col, id, false);
+      if (extraCleanup) {
+        await extraCleanup().catch(() => {});
+      }
+      if (deletedOk && purgeDupOk) {
+        const curPendingDeletes = this.getPendingDeletesMap(col);
         if (id in curPendingDeletes) {
           delete curPendingDeletes[id];
-          this.savePendingSaleDeletes(curPendingDeletes);
+          this.savePendingDeletesMap(col, curPendingDeletes);
         }
       }
     });
   }
 
-  /**
-   * Reconciles cloud sales documents with local sales, tombstones, and pending mutations.
-   * Ensures local edits are never overwritten by stale cloud state and deleted records never resurrect.
-   */
-  public static reconcileSalesWithCloud(
-    cloudDocs: Array<{ docId: string; ref?: any; data: SalesRecord }>,
-    options: { isServerConfirmed: boolean; skipCloudCatchup?: boolean }
-  ): SalesRecord[] {
-    const deletedMap = this.getDeletedSaleMap();
-    const pendingAdds = this.getPendingSaleAdds();
-    const pendingUpdates = this.getPendingSaleUpdates();
-    const pendingDeletes = this.getPendingSaleDeletes();
-    const syncedIds = this.getSyncedSaleIds();
+  private static upsertLocalRecord<T extends { id: string; updatedAt?: string; createdAt?: string; isDeleted?: boolean; deletedAt?: string }>(
+    col: ManagedCollection,
+    record: T,
+    options?: { isNew?: boolean; extraClean?: (list: T[]) => T[] }
+  ): T {
+    const cfg = MANAGED_COLLECTION_CONFIG[col];
+    this.clearDeletedRecordId(col, record.id);
+    const pendingDeletes = this.getPendingDeletesMap(col);
+    if (record.id in pendingDeletes) {
+      delete pendingDeletes[record.id];
+      this.savePendingDeletesMap(col, pendingDeletes);
+    }
+
+    const raw = this.safeGetItem(cfg.storageKey);
+    let all: T[] = [];
+    try {
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) all = parsed;
+    } catch {
+      all = [];
+    }
+
+    const idx = all.findIndex(item => item && item.id === record.id);
+    const prevRecord = idx !== -1 ? all[idx] : undefined;
+    const pendingUpdates = this.getPendingUpdatesMap<T>(col);
+    const prevPending = pendingUpdates[record.id];
+
+    const prevMaxTs = Math.max(
+      this.getRecordTimestampMs(prevRecord),
+      this.getRecordTimestampMs(prevPending),
+      this.getRecordTimestampMs(record)
+    );
+    const nowIso = new Date().toISOString();
+    const nextUpdatedAt = options?.isNew
+      ? (record.updatedAt || nowIso)
+      : new Date(Math.max(Date.now(), prevMaxTs + 1)).toISOString();
+
+    const stamped: T = {
+      ...record,
+      createdAt: record.createdAt || prevRecord?.createdAt || nextUpdatedAt,
+      updatedAt: nextUpdatedAt,
+    };
+    if ('isDeleted' in stamped) delete (stamped as any).isDeleted;
+    if ('deletedAt' in stamped) delete (stamped as any).deletedAt;
+
+    const deletedIds = this.getDeletedRecordIds(col);
+    all = all.filter(item => item && item.id && item.id !== stamped.id && !(item as any).isDeleted && !deletedIds.has(item.id));
+    if (idx !== -1 && !options?.isNew) {
+      all.splice(Math.min(idx, all.length), 0, stamped);
+    } else {
+      all.unshift(stamped);
+    }
+    if (options?.extraClean) {
+      all = options.extraClean(all);
+    }
+
+    this.safeSetItem(cfg.storageKey, JSON.stringify(all));
+
+    if (options?.isNew || idx === -1) {
+      const adds = this.getPendingAddsSet(col);
+      adds.add(stamped.id);
+      this.savePendingAddsSet(col, adds);
+    }
+
+    pendingUpdates[stamped.id] = stamped;
+    this.savePendingUpdatesMap(col, pendingUpdates);
+
+    this.syncRecordToCloud(col, stamped, false);
+    this.notifyListeners(cfg.notifyEvent);
+    return stamped;
+  }
+
+  private static deleteLocalAndCloudRecord<T extends { id: string; updatedAt?: string; createdAt?: string }>(
+    col: ManagedCollection,
+    id: string,
+    extraTombstoneIds?: string[],
+    extraCleanup?: () => Promise<void>
+  ): T | undefined {
+    const cfg = MANAGED_COLLECTION_CONFIG[col];
+    const raw = this.safeGetItem(cfg.storageKey);
+    let all: T[] = [];
+    try {
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) all = parsed;
+    } catch {
+      all = [];
+    }
+
+    const target = all.find(item => item && item.id === id);
+    const prevDeletedMap = this.getDeletedMap(col);
+    const prevTs = Math.max(
+      prevDeletedMap[id] ? Date.parse(prevDeletedMap[id]) || 0 : 0,
+      this.getRecordTimestampMs(target)
+    );
+    const deletedAt = new Date(Math.max(Date.now(), prevTs + 1)).toISOString();
+
+    this.recordDeletedRecordId(col, id, deletedAt);
+    (extraTombstoneIds || []).forEach(extraId => {
+      if (extraId) this.recordDeletedRecordId(col, extraId, deletedAt);
+    });
+
+    const pendingAdds = this.getPendingAddsSet(col);
+    if (pendingAdds.delete(id)) {
+      this.savePendingAddsSet(col, pendingAdds);
+    }
+
+    const pendingUpdates = this.getPendingUpdatesMap<T>(col);
+    if (id in pendingUpdates) {
+      delete pendingUpdates[id];
+      this.savePendingUpdatesMap(col, pendingUpdates);
+    }
+
+    const pendingDeletes = this.getPendingDeletesMap(col);
+    pendingDeletes[id] = deletedAt;
+    this.savePendingDeletesMap(col, pendingDeletes);
+
+    const synced = this.getSyncedIdsSet(col);
+    if (synced.delete(id)) {
+      this.saveSyncedIdsSet(col, synced);
+    }
+
+    all = all.filter(item => item && item.id !== id);
+    this.safeSetItem(cfg.storageKey, JSON.stringify(all));
+    this.notifyListeners(cfg.notifyEvent);
+
+    this.deleteRecordInCloud(col, id, extraCleanup);
+    return target;
+  }
+
+  public static reconcileCollectionWithCloud<T extends { id: string; updatedAt?: string; createdAt?: string; isDeleted?: boolean; deletedAt?: string }>(
+    col: ManagedCollection,
+    cloudDocs: Array<{ docId: string; ref?: any; data: T }>,
+    options: {
+      isServerConfirmed: boolean;
+      skipCloudCatchup?: boolean;
+      extraFilter?: (item: T) => boolean;
+      postProcess?: (list: T[]) => T[];
+      isExtraDeleted?: (item: T) => boolean;
+    }
+  ): T[] {
+    const cfg = MANAGED_COLLECTION_CONFIG[col];
+    const deletedMap = this.getDeletedMap(col);
+    const pendingAdds = this.getPendingAddsSet(col);
+    const pendingUpdates = this.getPendingUpdatesMap<T>(col);
+    const pendingDeletes = this.getPendingDeletesMap(col);
+    const syncedIds = this.getSyncedIdsSet(col);
+    const hadSyncedBefore = this.hasCloudSyncedOnce(col);
 
     let deletedChanged = false;
     let pendingAddsChanged = false;
@@ -858,35 +1194,34 @@ export class StorageService {
     let pendingDeletesChanged = false;
     let syncedChanged = false;
 
-    const rawLocal = this.safeGetItem(STORAGE_KEYS.SALES);
-    let localSales: SalesRecord[] = [];
+    const rawLocal = this.safeGetItem(cfg.storageKey);
+    let localItems: T[] = [];
     try {
       const parsed = rawLocal ? JSON.parse(rawLocal) : [];
-      if (Array.isArray(parsed)) localSales = parsed;
+      if (Array.isArray(parsed)) localItems = parsed;
     } catch {
-      localSales = [];
+      localItems = [];
     }
 
-    // 1. Deduplicate cloud docs by resolved sale.id (handles any mismatched Firestore docSnap.id)
-    const cloudById = new Map<string, { docId: string; ref?: any; data: SalesRecord }>();
+    const cloudById = new Map<string, { docId: string; ref?: any; data: T }>();
     const redundantRefs: any[] = [];
 
     (cloudDocs || []).forEach(entry => {
       if (!entry || !entry.data) return;
       const resolvedId = entry.data.id || entry.docId;
       if (!resolvedId) return;
-      const normalized: SalesRecord = entry.data.id ? entry.data : { ...entry.data, id: resolvedId };
+      const normalized: T = entry.data.id ? entry.data : ({ ...entry.data, id: resolvedId } as T);
       const existing = cloudById.get(resolvedId);
       if (!existing) {
         cloudById.set(resolvedId, { docId: entry.docId, ref: entry.ref, data: normalized });
       } else {
-        const existingTs = this.getSaleTimestampMs(existing.data);
-        const candidateTs = this.getSaleTimestampMs(normalized);
+        const existingTs = this.getRecordTimestampMs(existing.data);
+        const candidateTs = this.getRecordTimestampMs(normalized);
         const candidateWins =
           candidateTs > existingTs ||
           (candidateTs === existingTs &&
-            ((normalized.isDeleted && !existing.data.isDeleted) ||
-              (normalized.isDeleted === existing.data.isDeleted && entry.docId === resolvedId && existing.docId !== resolvedId)));
+            ((Boolean(normalized.isDeleted) && !existing.data.isDeleted) ||
+              (Boolean(normalized.isDeleted) === Boolean(existing.data.isDeleted) && entry.docId === resolvedId && existing.docId !== resolvedId)));
         if (candidateWins) {
           if (existing.docId !== resolvedId && existing.ref) redundantRefs.push(existing.ref);
           cloudById.set(resolvedId, { docId: entry.docId, ref: entry.ref, data: normalized });
@@ -902,25 +1237,25 @@ export class StorageService {
       });
     }
 
-    const activeCloudMap = new Map<string, SalesRecord>();
-    const toPushToCloud = new Map<string, SalesRecord>();
-    const toDeleteInCloud = new Map<string, { storeId?: string; deletedAt?: string }>();
+    const activeCloudMap = new Map<string, T>();
+    const toPushToCloud = new Map<string, T>();
+    const toDeleteInCloud = new Set<string>();
 
-    cloudById.forEach(({ docId, data }, id) => {
-      const cloudTs = this.getSaleTimestampMs(data);
+    cloudById.forEach(({ docId, ref, data }, id) => {
+      const cloudTs = this.getRecordTimestampMs(data);
       const pendingEdit = pendingUpdates[id];
       const pendingAddActive = pendingAdds.has(id);
 
-      if (data.isDeleted) {
+      // Purge any legacy soft-deleted cloud documents permanently from Firestore
+      if (data.isDeleted || options.isExtraDeleted?.(data)) {
         const deletedAtIso = data.deletedAt || data.updatedAt || new Date().toISOString();
         const deletedTs = Date.parse(deletedAtIso) || cloudTs;
         const localPendingTs = Math.max(
-          pendingEdit ? this.getSaleTimestampMs(pendingEdit) : 0,
-          pendingAddActive ? this.getSaleTimestampMs(localSales.find(s => s.id === id)) : 0
+          pendingEdit ? this.getRecordTimestampMs(pendingEdit) : 0,
+          pendingAddActive ? this.getRecordTimestampMs(localItems.find(item => item.id === id)) : 0
         );
 
-        if (localPendingTs > deletedTs && pendingEdit) {
-          // Local re-write happened strictly after cloud deletion
+        if (localPendingTs > deletedTs && pendingEdit && !options.isExtraDeleted?.(data)) {
           activeCloudMap.set(id, pendingEdit);
           toPushToCloud.set(id, pendingEdit);
         } else {
@@ -936,29 +1271,26 @@ export class StorageService {
             delete pendingUpdates[id];
             pendingUpdatesChanged = true;
           }
-          if (pendingAdds.has(id)) {
-            pendingAdds.delete(id);
+          if (pendingAdds.delete(id)) {
             pendingAddsChanged = true;
           }
           if (syncedIds.delete(id)) {
             syncedChanged = true;
           }
-          // Clean up duplicate doc if docId !== id
-          if (docId !== id && !options.skipCloudCatchup && db) {
-            const ref = cloudById.get(id)?.ref;
-            if (ref) deleteDoc(ref).catch(() => {});
+          toDeleteInCloud.add(id);
+          if (docId !== id && ref && !options.skipCloudCatchup && db) {
+            deleteDoc(ref).catch(() => {});
           }
         }
         return;
       }
 
-      // Cloud document is active (not marked isDeleted)
       const isLocallyDeleted = deletedMap[id] !== undefined || pendingDeletes[id] !== undefined;
       if (isLocallyDeleted) {
-        toDeleteInCloud.set(id, {
-          storeId: data.storeId,
-          deletedAt: pendingDeletes[id] || deletedMap[id] || new Date().toISOString(),
-        });
+        toDeleteInCloud.add(id);
+        if (docId !== id && ref && !options.skipCloudCatchup && db) {
+          deleteDoc(ref).catch(() => {});
+        }
         return;
       }
 
@@ -967,20 +1299,18 @@ export class StorageService {
         syncedChanged = true;
       }
 
-      if (pendingAddActive && cloudTs >= 0) {
+      if (pendingAddActive) {
         pendingAdds.delete(id);
         pendingAddsChanged = true;
       }
 
       if (pendingEdit) {
-        const pendingTs = this.getSaleTimestampMs(pendingEdit);
+        const pendingTs = this.getRecordTimestampMs(pendingEdit);
         if (cloudTs >= pendingTs) {
-          // Cloud already caught up to (or ahead of) our pending edit
           delete pendingUpdates[id];
           pendingUpdatesChanged = true;
           activeCloudMap.set(id, data);
         } else {
-          // Pending local edit is newer than stale cloud snapshot -> keep pending edit & ensure push
           activeCloudMap.set(id, pendingEdit);
           toPushToCloud.set(id, pendingEdit);
         }
@@ -988,31 +1318,32 @@ export class StorageService {
         activeCloudMap.set(id, data);
       }
 
-      // Normalize legacy mismatched Firestore doc ID into canonical sales/{id}
       if (docId !== id && !options.skipCloudCatchup && db) {
         toPushToCloud.set(id, activeCloudMap.get(id)!);
       }
     });
 
-    const mergedMap = new Map<string, SalesRecord>();
-
-    // Seed with reconciled cloud / pending-over-cloud items first
+    const mergedMap = new Map<string, T>();
     activeCloudMap.forEach((item, id) => {
       mergedMap.set(id, item);
     });
 
-    // Reconcile local items
-    localSales.forEach(localItem => {
+    localItems.forEach(localItem => {
       if (!localItem || !localItem.id) return;
       const id = localItem.id;
-      if (localItem.isDeleted || deletedMap[id] !== undefined || pendingDeletes[id] !== undefined) {
+      if (
+        localItem.isDeleted ||
+        deletedMap[id] !== undefined ||
+        pendingDeletes[id] !== undefined ||
+        options.isExtraDeleted?.(localItem)
+      ) {
         return;
       }
 
       const cloudItem = activeCloudMap.get(id);
       if (cloudItem) {
-        const localTs = this.getSaleTimestampMs(localItem);
-        const cloudTs = this.getSaleTimestampMs(cloudItem);
+        const localTs = this.getRecordTimestampMs(localItem);
+        const cloudTs = this.getRecordTimestampMs(cloudItem);
         if (localTs > cloudTs) {
           mergedMap.set(id, localItem);
           toPushToCloud.set(id, localItem);
@@ -1020,30 +1351,25 @@ export class StorageService {
         return;
       }
 
-      // Item is in localSales, NOT in cloudById (neither active nor soft-deleted tombstone)
+      // Present locally, absent in Cloud
       if (pendingAdds.has(id) || pendingUpdates[id]) {
         const itemToKeep = pendingUpdates[id] || localItem;
         mergedMap.set(id, itemToKeep);
         toPushToCloud.set(id, itemToKeep);
-      } else if (options.isServerConfirmed && syncedIds.has(id)) {
-        // Was previously synced with cloud, now absent from server snapshot -> deleted remotely
-        syncedIds.delete(id);
-        syncedChanged = true;
-        deletedMap[id] = new Date().toISOString();
-        deletedChanged = true;
       } else if (!options.isServerConfirmed) {
-        // Cache-only snapshot: preserve local record until server confirms
         mergedMap.set(id, localItem);
       } else {
-        // Legacy local-only item created prior to SYNCED_SALES tracking: upload once
-        mergedMap.set(id, localItem);
-        pendingAdds.add(id);
-        pendingAddsChanged = true;
-        toPushToCloud.set(id, localItem);
+        // Server confirmed it is NOT in Cloud and not a pending local add/update -> permanently deleted remotely
+        if (syncedIds.delete(id)) {
+          syncedChanged = true;
+        }
+        if (hadSyncedBefore || syncedIds.size > 0 || cloudById.size > 0 || this.hasCloudSyncedOnce('stores')) {
+          deletedMap[id] = new Date().toISOString();
+          deletedChanged = true;
+        }
       }
     });
 
-    // Ensure any pending updates/adds missing from localSales are still preserved
     Object.values(pendingUpdates).forEach(pendingRec => {
       if (
         pendingRec &&
@@ -1051,6 +1377,7 @@ export class StorageService {
         !pendingRec.isDeleted &&
         deletedMap[pendingRec.id] === undefined &&
         pendingDeletes[pendingRec.id] === undefined &&
+        !options.isExtraDeleted?.(pendingRec) &&
         !mergedMap.has(pendingRec.id)
       ) {
         mergedMap.set(pendingRec.id, pendingRec);
@@ -1058,38 +1385,95 @@ export class StorageService {
       }
     });
 
-    // Ensure any pending deletes not seen in cloud still get pushed to cloud
-    Object.entries(pendingDeletes).forEach(([id, delAt]) => {
-      if (!toDeleteInCloud.has(id)) {
-        toDeleteInCloud.set(id, { deletedAt: delAt });
-      }
+    Object.keys(pendingDeletes).forEach(id => {
+      toDeleteInCloud.add(id);
     });
 
-    const result = Array.from(mergedMap.values()).filter(
-      s => s && s.id && !s.isDeleted && deletedMap[s.id] === undefined && pendingDeletes[s.id] === undefined
+    let result = Array.from(mergedMap.values()).filter(
+      item =>
+        item &&
+        item.id &&
+        !item.isDeleted &&
+        deletedMap[item.id] === undefined &&
+        pendingDeletes[item.id] === undefined &&
+        !options.isExtraDeleted?.(item) &&
+        (!options.extraFilter || options.extraFilter(item))
     );
 
-    if (deletedChanged) this.saveDeletedSaleMap(deletedMap);
-    if (pendingAddsChanged) this.savePendingSaleAdds(pendingAdds);
-    if (pendingUpdatesChanged) this.savePendingSaleUpdates(pendingUpdates);
-    if (pendingDeletesChanged) this.savePendingSaleDeletes(pendingDeletes);
-    if (syncedChanged) this.saveSyncedSaleIds(syncedIds);
-    this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(result));
+    if (options.postProcess) {
+      result = options.postProcess(result);
+    }
+
+    if (deletedChanged) this.saveDeletedMap(col, deletedMap);
+    if (pendingAddsChanged) this.savePendingAddsSet(col, pendingAdds);
+    if (pendingUpdatesChanged) this.savePendingUpdatesMap(col, pendingUpdates);
+    if (pendingDeletesChanged) this.savePendingDeletesMap(col, pendingDeletes);
+    if (syncedChanged) this.saveSyncedIdsSet(col, syncedIds);
+    if (options.isServerConfirmed) {
+      this.markCloudSyncedOnce(col);
+    }
+    this.safeSetItem(cfg.storageKey, JSON.stringify(result));
 
     if (!options.skipCloudCatchup && db) {
-      toDeleteInCloud.forEach((meta, id) => {
-        if (!this.activeSaleCloudOps.has(id)) {
-          this.syncSaleDeletionToCloud(id, meta.storeId, meta.deletedAt);
+      toDeleteInCloud.forEach(id => {
+        if (!this.activeCloudOps.has(`${col}:${id}`)) {
+          this.deleteRecordInCloud(col, id);
         }
       });
-      toPushToCloud.forEach((sale, id) => {
-        if (!this.activeSaleCloudOps.has(id)) {
-          this.syncSaleToCloud(sale);
+      toPushToCloud.forEach((record, id) => {
+        if (!this.activeCloudOps.has(`${col}:${id}`)) {
+          this.syncRecordToCloud(col, record, false);
         }
       });
     }
 
     return result;
+  }
+
+  public static reconcileSalesWithCloud(
+    cloudDocs: Array<{ docId: string; ref?: any; data: SalesRecord }>,
+    options: { isServerConfirmed: boolean; skipCloudCatchup?: boolean }
+  ): SalesRecord[] {
+    return this.reconcileCollectionWithCloud<SalesRecord>('sales', cloudDocs, options);
+  }
+
+  public static async flushPendingCloudOps(): Promise<void> {
+    if (!db || !this.isNetworkOnline()) return;
+    const collections = Object.keys(MANAGED_COLLECTION_CONFIG) as ManagedCollection[];
+    for (const col of collections) {
+      const pendingDeletes = this.getPendingDeletesMap(col);
+      for (const id of Object.keys(pendingDeletes)) {
+        if (!this.activeCloudOps.has(`${col}:${id}`)) {
+          await this.deleteRecordInCloud(col, id);
+        }
+      }
+
+      const pendingUpdates = this.getPendingUpdatesMap<any>(col);
+      const pendingAdds = this.getPendingAddsSet(col);
+      const rawLocal = this.safeGetItem(MANAGED_COLLECTION_CONFIG[col].storageKey);
+      let localList: any[] = [];
+      try {
+        const parsed = rawLocal ? JSON.parse(rawLocal) : [];
+        if (Array.isArray(parsed)) localList = parsed;
+      } catch {}
+
+      const toPush = new Map<string, any>();
+      Object.values(pendingUpdates).forEach(rec => {
+        if (rec?.id && !this.isRecordDeleted(col, rec.id)) toPush.set(rec.id, rec);
+      });
+      pendingAdds.forEach(id => {
+        if (!toPush.has(id) && !this.isRecordDeleted(col, id)) {
+          const found = localList.find(item => item?.id === id);
+          if (found) toPush.set(id, found);
+        }
+      });
+
+      for (const [id, rec] of toPush.entries()) {
+        if (!this.activeCloudOps.has(`${col}:${id}`)) {
+          await this.syncRecordToCloud(col, rec, false);
+        }
+      }
+    }
   }
 
   public static deduplicateEmployees(list: Employee[]): Employee[] {
@@ -1141,84 +1525,91 @@ export class StorageService {
     }
   }
 
+  private static isEmployeeExtraDeleted(emp: Employee): boolean {
+    if (!emp || !emp.id) return false;
+    const deletedIds = this.getDeletedEmployeeIds();
+    const cleanUser = emp.username?.trim().toLowerCase().replace(/\s+/g, '');
+    return deletedIds.has(emp.id) || (Boolean(cleanUser) && deletedIds.has(cleanUser));
+  }
+
+  private static async syncManagedCollectionFromCloud<T extends { id: string; updatedAt?: string; createdAt?: string; isDeleted?: boolean; deletedAt?: string }>(
+    col: ManagedCollection,
+    description: string,
+    options?: {
+      isExtraDeleted?: (item: T) => boolean;
+      postProcess?: (list: T[]) => T[];
+    }
+  ): Promise<void> {
+    if (!db) return;
+    const snap = await getDocs(collection(db, col));
+    FirestoreTelemetry.recordReads(snap.size || 1, col, description);
+    const cloudDocs: Array<{ docId: string; ref: any; data: T }> = [];
+    snap.forEach(d => {
+      cloudDocs.push({
+        docId: d.id,
+        ref: d.ref,
+        data: d.data() as T,
+      });
+    });
+    const isServerConfirmed = !snap.metadata?.fromCache && this.isNetworkOnline();
+    this.reconcileCollectionWithCloud<T>(col, cloudDocs, {
+      isServerConfirmed,
+      isExtraDeleted: options?.isExtraDeleted,
+      postProcess: options?.postProcess,
+    });
+  }
+
   /**
-   * Fetch all stores and employees from Firestore with smart merging
-   * so newly registered stores/employees from any phone persist and are available.
+   * Fetch all stores and employees from Firestore with reconciliation
+   * and permanent deletion enforcement.
    */
   public static async syncStoresAndEmployeesFromCloud(): Promise<boolean> {
     if (!db) return false;
     try {
+      await this.flushPendingCloudOps();
+
       // 1. Sync Stores
       const storesSnap = await getDocs(collection(db, 'stores'));
       FirestoreTelemetry.recordReads(storesSnap.size || 1, 'stores', 'Sinkronisasi daftar toko');
-      const localStores = this.getStores();
-      if (!storesSnap.empty) {
-        const cloudStores: StoreAccount[] = [];
-        storesSnap.forEach(d => {
-          cloudStores.push(d.data() as StoreAccount);
-        });
-        const mergedStores = this.mergeLists(cloudStores, localStores);
-        this.safeSetItem(STORAGE_KEYS.STORES, JSON.stringify(mergedStores));
-        // Push any local stores missing in cloud
-        localStores.forEach(st => {
-          if (!cloudStores.some(c => c.id === st.id)) {
-            this.syncToCloud('stores', st.id, st);
-          }
-        });
-      } else {
-        // Seed local stores to Firestore if cloud empty
+      const storesServerConfirmed = !storesSnap.metadata?.fromCache && this.isNetworkOnline();
+
+      if (storesSnap.empty && storesServerConfirmed && !this.hasCloudSyncedOnce('stores')) {
+        const localStores = this.getStores().filter(st => !this.isRecordDeleted('stores', st.id));
         for (const st of localStores) {
-          await this.syncToCloud('stores', st.id, st);
+          await this.syncRecordToCloud('stores', st, false);
         }
+        this.markCloudSyncedOnce('stores');
+      } else {
+        const cloudStoreDocs: Array<{ docId: string; ref: any; data: StoreAccount }> = [];
+        storesSnap.forEach(d => {
+          cloudStoreDocs.push({ docId: d.id, ref: d.ref, data: d.data() as StoreAccount });
+        });
+        this.reconcileCollectionWithCloud<StoreAccount>('stores', cloudStoreDocs, {
+          isServerConfirmed: storesServerConfirmed,
+        });
       }
 
-      // 2. Sync Employees (with strict tombstone respect and deduplication)
+      // 2. Sync Employees
       const empSnap = await getDocs(collection(db, 'employees'));
       FirestoreTelemetry.recordReads(empSnap.size || 1, 'employees', 'Sinkronisasi daftar pegawai');
-      const localEmps = this.getAllEmployeesRaw();
-      const deletedIds = this.getDeletedEmployeeIds();
+      const empServerConfirmed = !empSnap.metadata?.fromCache && this.isNetworkOnline();
 
-      if (!empSnap.empty) {
-        const cloudEmployees: Employee[] = [];
-        empSnap.forEach(d => {
-          const emp = d.data() as Employee;
-          if (emp && emp.id) {
-            const cleanUser = emp.username?.trim().toLowerCase().replace(/\s+/g, '');
-            // If this employee was marked deleted locally, purge it from Firestore
-            if (deletedIds.has(emp.id) || (cleanUser && deletedIds.has(cleanUser))) {
-              this.deleteFromCloud('employees', d.id);
-            } else {
-              cloudEmployees.push(emp);
-            }
-          }
-        });
-
-        const dedupedCloud = this.deduplicateEmployees(cloudEmployees);
-        const filteredLocal = this.deduplicateEmployees(
-          localEmps.filter(e => !deletedIds.has(e.id) && !deletedIds.has(e.username?.trim().toLowerCase().replace(/\s+/g, '')))
-        );
-
-        // Merge without resurrecting deleted items
-        const mergedEmps = this.deduplicateEmployees(this.mergeLists(dedupedCloud, filteredLocal));
-        this.safeSetItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(mergedEmps));
-
-        // Push local employees missing in cloud ONLY if they are not in deletedIds
-        mergedEmps.forEach(emp => {
-          const cleanUser = emp.username?.trim().toLowerCase().replace(/\s+/g, '');
-          const isDeleted = deletedIds.has(emp.id) || (cleanUser && deletedIds.has(cleanUser));
-          if (!isDeleted && !dedupedCloud.some(c => c.id === emp.id)) {
-            this.syncToCloud('employees', emp.id, emp);
-          }
-        });
-      } else {
-        // Seed local employees to Firestore if empty, filtering out deleted ones
-        const validLocal = localEmps.filter(e => {
-          const cleanUser = e.username?.trim().toLowerCase().replace(/\s+/g, '');
-          return !deletedIds.has(e.id) && !(cleanUser && deletedIds.has(cleanUser));
-        });
+      if (empSnap.empty && storesSnap.empty && empServerConfirmed && !this.hasCloudSyncedOnce('employees')) {
+        const validLocal = this.getAllEmployeesRaw().filter(emp => !this.isEmployeeExtraDeleted(emp) && !this.isRecordDeleted('employees', emp.id));
         for (const emp of validLocal) {
-          await this.syncToCloud('employees', emp.id, emp);
+          await this.syncRecordToCloud('employees', emp, false);
         }
+        this.markCloudSyncedOnce('employees');
+      } else {
+        const cloudEmpDocs: Array<{ docId: string; ref: any; data: Employee }> = [];
+        empSnap.forEach(d => {
+          cloudEmpDocs.push({ docId: d.id, ref: d.ref, data: d.data() as Employee });
+        });
+        this.reconcileCollectionWithCloud<Employee>('employees', cloudEmpDocs, {
+          isServerConfirmed: empServerConfirmed,
+          isExtraDeleted: (emp) => this.isEmployeeExtraDeleted(emp),
+          postProcess: (list) => this.deduplicateEmployees(list),
+        });
       }
 
       this.notifyListeners('stores_and_employees');
@@ -1232,132 +1623,41 @@ export class StorageService {
   }
 
   /**
-   * Comprehensive fetch for all store collections with smart merging
+   * Comprehensive fetch for all store collections with tombstone & permanent cloud delete reconciliation
    */
   public static async syncAllFromCloud(storeId?: string): Promise<boolean> {
     if (!db) return false;
     this.isSyncing = true;
     try {
+      await this.flushPendingCloudOps();
       await this.syncStoresAndEmployeesFromCloud();
 
       const currentStoreId = storeId || this.getCurrentUser()?.storeId;
       if (currentStoreId) {
-        // 1. Sync inventory
-        const invSnap = await getDocs(collection(db, 'inventory_balls'));
-        FirestoreTelemetry.recordReads(invSnap.size || 1, 'inventory_balls', 'Sinkronisasi modal stok HPP');
-        const localInvRaw = this.safeGetItem(STORAGE_KEYS.INVENTORY);
-        const localInv: BallInventory[] = localInvRaw ? JSON.parse(localInvRaw) : DEFAULT_INVENTORY;
-        if (!invSnap.empty) {
-          const cloudInv: BallInventory[] = [];
-          invSnap.forEach(d => cloudInv.push(d.data() as BallInventory));
-          const merged = this.mergeLists(cloudInv, localInv);
-          this.safeSetItem(STORAGE_KEYS.INVENTORY, JSON.stringify(merged));
-          localInv.forEach(i => {
-            if (!cloudInv.some(c => c.id === i.id)) {
-              this.syncToCloud('inventory_balls', i.id, i);
-            }
-          });
-        } else if (localInv.length > 0) {
-          localInv.forEach(i => this.syncToCloud('inventory_balls', i.id, i));
-        }
+        await this.syncManagedCollectionFromCloud<BallInventory>('inventory_balls', 'Sinkronisasi modal stok HPP');
+        await this.syncManagedCollectionFromCloud<AttendanceRecord>('attendance', 'Sinkronisasi kehadiran shift');
+        await this.syncManagedCollectionFromCloud<SalesRecord>('sales', 'Sinkronisasi transaksi penjualan');
+        await this.syncManagedCollectionFromCloud<ReturnRecord>('returns', 'Sinkronisasi data retur');
+        await this.syncManagedCollectionFromCloud<AdsCoinDeposit>('ads_coins', 'Sinkronisasi deposit iklan & koin');
+        await this.syncManagedCollectionFromCloud<CashflowRecord>('cashflow', 'Sinkronisasi arus kas');
+        await this.syncManagedCollectionFromCloud<SteamSortirRecord>('steam_sortir', 'Sinkronisasi sortir & steam');
+        await this.syncManagedCollectionFromCloud<BallDataRecord>('ball_data', 'Sinkronisasi daftar ball');
+        await this.syncManagedCollectionFromCloud<TagihanRecord>('tagihan', 'Sinkronisasi catatan tagihan');
+        await this.syncManagedCollectionFromCloud<StoreAnnouncement>('announcements', 'Sinkronisasi pengumuman toko');
+        await this.syncManagedCollectionFromCloud<PersonalExpenseRecord>('personal_expenses', 'Sinkronisasi keuangan pribadi');
 
-        // 2. Sync attendance
-        const attSnap = await getDocs(collection(db, 'attendance'));
-        FirestoreTelemetry.recordReads(attSnap.size || 1, 'attendance', 'Sinkronisasi kehadiran shift');
-        const localAttRaw = this.safeGetItem(STORAGE_KEYS.ATTENDANCE);
-        const localAtt: AttendanceRecord[] = localAttRaw ? JSON.parse(localAttRaw) : [];
-        if (!attSnap.empty) {
-          const cloudAtt: AttendanceRecord[] = [];
-          attSnap.forEach(d => cloudAtt.push(d.data() as AttendanceRecord));
-          const merged = this.mergeLists(cloudAtt, localAtt);
-          this.safeSetItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(merged));
-          localAtt.forEach(a => {
-            if (!cloudAtt.some(c => c.id === a.id)) {
-              this.syncToCloud('attendance', a.id, a);
+        // Sync personal budget allocation for active store
+        try {
+          const budgetSnap = await getDoc(doc(db, 'personal_budget', currentStoreId));
+          FirestoreTelemetry.recordReads(1, 'personal_budget', 'Sinkronisasi alokasi keuangan pribadi');
+          if (budgetSnap.exists()) {
+            const data = budgetSnap.data();
+            if (data) {
+              this.safeSetItem(`${STORAGE_KEYS.PERSONAL_BUDGET}_${currentStoreId}`, JSON.stringify(data));
+              this.notifyListeners('personal_budget');
             }
-          });
-        }
-
-        // 3. Sync sales (timestamp-aware conflict resolution + tombstone enforcement)
-        const salesSnap = await getDocs(collection(db, 'sales'));
-        FirestoreTelemetry.recordReads(salesSnap.size || 1, 'sales', 'Sinkronisasi transaksi penjualan');
-        const cloudSaleDocs: Array<{ docId: string; ref: any; data: SalesRecord }> = [];
-        salesSnap.forEach(d => {
-          cloudSaleDocs.push({
-            docId: d.id,
-            ref: d.ref,
-            data: d.data() as SalesRecord,
-          });
-        });
-        this.reconcileSalesWithCloud(cloudSaleDocs, { isServerConfirmed: true });
-
-        // 4. Sync returns
-        const returnsSnap = await getDocs(collection(db, 'returns'));
-        FirestoreTelemetry.recordReads(returnsSnap.size || 1, 'returns', 'Sinkronisasi data retur');
-        const localRetRaw = this.safeGetItem(STORAGE_KEYS.RETURNS);
-        const localRet: ReturnRecord[] = localRetRaw ? JSON.parse(localRetRaw) : [];
-        if (!returnsSnap.empty) {
-          const cloudRet: ReturnRecord[] = [];
-          returnsSnap.forEach(d => cloudRet.push(d.data() as ReturnRecord));
-          const merged = this.mergeLists(cloudRet, localRet);
-          this.safeSetItem(STORAGE_KEYS.RETURNS, JSON.stringify(merged));
-          localRet.forEach(r => {
-            if (!cloudRet.some(c => c.id === r.id)) {
-              this.syncToCloud('returns', r.id, r);
-            }
-          });
-        }
-
-        // 5. Sync ads & coins
-        const adsSnap = await getDocs(collection(db, 'ads_coins'));
-        FirestoreTelemetry.recordReads(adsSnap.size || 1, 'ads_coins', 'Sinkronisasi deposit iklan & koin');
-        const localAdsRaw = this.safeGetItem(STORAGE_KEYS.ADS_COINS);
-        const localAds: AdsCoinDeposit[] = localAdsRaw ? JSON.parse(localAdsRaw) : [];
-        if (!adsSnap.empty) {
-          const cloudAds: AdsCoinDeposit[] = [];
-          adsSnap.forEach(d => cloudAds.push(d.data() as AdsCoinDeposit));
-          const merged = this.mergeLists(cloudAds, localAds);
-          this.safeSetItem(STORAGE_KEYS.ADS_COINS, JSON.stringify(merged));
-          localAds.forEach(a => {
-            if (!cloudAds.some(c => c.id === a.id)) {
-              this.syncToCloud('ads_coins', a.id, a);
-            }
-          });
-        }
-
-        // 6. Sync cashflow
-        const cashflowSnap = await getDocs(collection(db, 'cashflow'));
-        FirestoreTelemetry.recordReads(cashflowSnap.size || 1, 'cashflow', 'Sinkronisasi arus kas');
-        const localCashRaw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-        const localCash: CashflowRecord[] = localCashRaw ? JSON.parse(localCashRaw) : [];
-        if (!cashflowSnap.empty) {
-          const cloudCash: CashflowRecord[] = [];
-          cashflowSnap.forEach(d => cloudCash.push(d.data() as CashflowRecord));
-          const merged = this.mergeLists(cloudCash, localCash);
-          this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(merged));
-          localCash.forEach(c => {
-            if (!cloudCash.some(cloud => cloud.id === c.id)) {
-              this.syncToCloud('cashflow', c.id, c);
-            }
-          });
-        }
-
-        // 7. Sync steam sortir
-        const steamSnap = await getDocs(collection(db, 'steam_sortir'));
-        FirestoreTelemetry.recordReads(steamSnap.size || 1, 'steam_sortir', 'Sinkronisasi sortir & steam');
-        const localSteamRaw = this.safeGetItem(STORAGE_KEYS.STEAM_SORTIR);
-        const localSteam: SteamSortirRecord[] = localSteamRaw ? JSON.parse(localSteamRaw) : [];
-        if (!steamSnap.empty) {
-          const cloudSteam: SteamSortirRecord[] = [];
-          steamSnap.forEach(d => cloudSteam.push(d.data() as SteamSortirRecord));
-          const merged = this.mergeLists(cloudSteam, localSteam);
-          this.safeSetItem(STORAGE_KEYS.STEAM_SORTIR, JSON.stringify(merged));
-          localSteam.forEach(s => {
-            if (!cloudSteam.some(c => c.id === s.id)) {
-              this.syncToCloud('steam_sortir', s.id, s);
-            }
-          });
-        }
+          }
+        } catch {}
 
         this.notifyListeners('all');
       }
@@ -1372,9 +1672,41 @@ export class StorageService {
     }
   }
 
+  private static attachManagedRealtimeListener<T extends { id: string; updatedAt?: string; createdAt?: string; isDeleted?: boolean; deletedAt?: string }>(
+    col: ManagedCollection,
+    description: string,
+    options?: {
+      isExtraDeleted?: (item: T) => boolean;
+      postProcess?: (list: T[]) => T[];
+      extraNotifyEvents?: string[];
+    }
+  ): void {
+    if (!db) return;
+    const unsub = onSnapshot(collection(db, col), (snapshot) => {
+      const changes = snapshot.docChanges().length;
+      if (changes > 0) FirestoreTelemetry.recordReads(changes, col, description);
+      const cloudDocs: Array<{ docId: string; ref: any; data: T }> = [];
+      snapshot.forEach(docSnap => {
+        cloudDocs.push({
+          docId: docSnap.id,
+          ref: docSnap.ref,
+          data: docSnap.data() as T,
+        });
+      });
+      this.reconcileCollectionWithCloud<T>(col, cloudDocs, {
+        isServerConfirmed: !snapshot.metadata.fromCache && this.isNetworkOnline(),
+        isExtraDeleted: options?.isExtraDeleted,
+        postProcess: options?.postProcess,
+      });
+      this.notifyListeners(MANAGED_COLLECTION_CONFIG[col].notifyEvent);
+      (options?.extraNotifyEvents || []).forEach(ev => this.notifyListeners(ev));
+    }, (err) => console.warn(`Realtime ${col} listener notice:`, err));
+    this.activeUnsubscribes.push(unsub);
+  }
+
   /**
    * Set up real-time Firebase Firestore listeners (onSnapshot)
-   * This automatically receives real-time updates when any device creates or changes data.
+   * Automatically reconciles creates, edits, and permanent deletions across devices.
    */
   public static startRealtimeSync(storeId?: string): () => void {
     if (!db) return () => {};
@@ -1382,171 +1714,67 @@ export class StorageService {
     // Clear existing listeners to prevent duplicates
     this.stopRealtimeSync();
 
+    if (typeof window !== 'undefined' && !this.onlineFlushRegistered) {
+      this.onlineFlushRegistered = true;
+      window.addEventListener('online', () => {
+        this.flushPendingCloudOps().catch(() => {});
+      });
+    }
+
     try {
-      // 1. Realtime listener for Stores
-      const unsubStores = onSnapshot(collection(db, 'stores'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'stores', 'Pembaruan realtime Toko');
-        const cloudStores: StoreAccount[] = [];
-        snapshot.forEach(docSnap => cloudStores.push(docSnap.data() as StoreAccount));
-        const localStores = this.getStores();
-        const merged = this.mergeLists(cloudStores, localStores);
-        this.safeSetItem(STORAGE_KEYS.STORES, JSON.stringify(merged));
-        this.notifyListeners('stores');
-        this.notifyListeners('stores_and_employees');
-      }, (err) => console.warn('Realtime stores listener notice:', err));
-      this.activeUnsubscribes.push(unsubStores);
+      this.flushPendingCloudOps().catch(() => {});
 
-      // 2. Realtime listener for Employees (filtered by tombstones & deduplicated)
-      const unsubEmployees = onSnapshot(collection(db, 'employees'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'employees', 'Pembaruan realtime Pegawai');
-        const cloudEmps: Employee[] = [];
-        const deletedIds = this.getDeletedEmployeeIds();
+      this.attachManagedRealtimeListener<StoreAccount>('stores', 'Pembaruan realtime Toko', {
+        extraNotifyEvents: ['stores_and_employees'],
+      });
+      this.attachManagedRealtimeListener<Employee>('employees', 'Pembaruan realtime Pegawai', {
+        isExtraDeleted: (emp) => this.isEmployeeExtraDeleted(emp),
+        postProcess: (list) => this.deduplicateEmployees(list),
+        extraNotifyEvents: ['stores_and_employees'],
+      });
+      this.attachManagedRealtimeListener<SalesRecord>('sales', 'Pembaruan realtime Penjualan', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<BallInventory>('inventory_balls', 'Pembaruan realtime Stok HPP', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<AttendanceRecord>('attendance', 'Pembaruan realtime Kehadiran', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<ReturnRecord>('returns', 'Pembaruan realtime Retur', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<AdsCoinDeposit>('ads_coins', 'Pembaruan realtime Iklan & Koin', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<CashflowRecord>('cashflow', 'Pembaruan realtime Arus Kas', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<SteamSortirRecord>('steam_sortir', 'Pembaruan realtime Steam & Sortir', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<BallDataRecord>('ball_data', 'Pembaruan realtime Daftar Ball', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<TagihanRecord>('tagihan', 'Pembaruan realtime Tagihan', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<StoreAnnouncement>('announcements', 'Pembaruan realtime Pengumuman');
+      this.attachManagedRealtimeListener<PersonalExpenseRecord>('personal_expenses', 'Pembaruan realtime Keuangan Pribadi', {
+        extraNotifyEvents: ['all'],
+      });
 
-        snapshot.forEach(docSnap => {
-          const emp = docSnap.data() as Employee;
-          if (emp && emp.id) {
-            const cleanUser = emp.username?.trim().toLowerCase().replace(/\s+/g, '');
-            if (deletedIds.has(emp.id) || (cleanUser && deletedIds.has(cleanUser))) {
-              this.deleteFromCloud('employees', docSnap.id);
-            } else {
-              cloudEmps.push(emp);
-            }
+      const targetStoreId = storeId || this.getCurrentUser()?.storeId;
+      if (targetStoreId) {
+        const unsubBudget = onSnapshot(doc(db, 'personal_budget', targetStoreId), (docSnap) => {
+          if (docSnap.exists()) {
+            FirestoreTelemetry.recordReads(1, 'personal_budget', 'Pembaruan realtime Alokasi Keuangan');
+            this.safeSetItem(`${STORAGE_KEYS.PERSONAL_BUDGET}_${targetStoreId}`, JSON.stringify(docSnap.data()));
+            this.notifyListeners('personal_budget');
           }
-        });
-
-        const deduped = this.deduplicateEmployees(cloudEmps);
-        this.safeSetItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(deduped));
-        this.notifyListeners('employees');
-        this.notifyListeners('stores_and_employees');
-      }, (err) => console.warn('Realtime employees listener notice:', err));
-      this.activeUnsubscribes.push(unsubEmployees);
-
-      // 3. Realtime listener for Sales
-      const unsubSales = onSnapshot(collection(db, 'sales'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'sales', 'Pembaruan realtime Penjualan');
-        const cloudSaleDocs: Array<{ docId: string; ref: any; data: SalesRecord }> = [];
-        snapshot.forEach(docSnap => {
-          cloudSaleDocs.push({
-            docId: docSnap.id,
-            ref: docSnap.ref,
-            data: docSnap.data() as SalesRecord,
-          });
-        });
-        this.reconcileSalesWithCloud(cloudSaleDocs, {
-          isServerConfirmed: !snapshot.metadata.fromCache,
-        });
-        this.notifyListeners('sales');
-        this.notifyListeners('all');
-      }, (err) => console.warn('Realtime sales listener notice:', err));
-      this.activeUnsubscribes.push(unsubSales);
-
-      // 4. Realtime listener for Inventory
-      const unsubInventory = onSnapshot(collection(db, 'inventory_balls'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'inventory_balls', 'Pembaruan realtime Stok HPP');
-        const cloudInv: BallInventory[] = [];
-        snapshot.forEach(docSnap => cloudInv.push(docSnap.data() as BallInventory));
-        const localRaw = this.safeGetItem(STORAGE_KEYS.INVENTORY);
-        const localInv: BallInventory[] = localRaw ? JSON.parse(localRaw) : [];
-        const merged = this.mergeLists(cloudInv, localInv);
-        this.safeSetItem(STORAGE_KEYS.INVENTORY, JSON.stringify(merged));
-        this.notifyListeners('inventory');
-        this.notifyListeners('all');
-      }, (err) => console.warn('Realtime inventory listener notice:', err));
-      this.activeUnsubscribes.push(unsubInventory);
-
-      // 5. Realtime listener for Attendance
-      const unsubAttendance = onSnapshot(collection(db, 'attendance'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'attendance', 'Pembaruan realtime Kehadiran');
-        const cloudAtt: AttendanceRecord[] = [];
-        snapshot.forEach(docSnap => cloudAtt.push(docSnap.data() as AttendanceRecord));
-        const localRaw = this.safeGetItem(STORAGE_KEYS.ATTENDANCE);
-        const localAtt: AttendanceRecord[] = localRaw ? JSON.parse(localRaw) : [];
-        const merged = this.mergeLists(cloudAtt, localAtt);
-        this.safeSetItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(merged));
-        this.notifyListeners('attendance');
-        this.notifyListeners('all');
-      }, (err) => console.warn('Realtime attendance listener notice:', err));
-      this.activeUnsubscribes.push(unsubAttendance);
-
-      // 6. Realtime listener for Returns
-      const unsubReturns = onSnapshot(collection(db, 'returns'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'returns', 'Pembaruan realtime Retur');
-        const cloudRet: ReturnRecord[] = [];
-        snapshot.forEach(docSnap => cloudRet.push(docSnap.data() as ReturnRecord));
-        const localRaw = this.safeGetItem(STORAGE_KEYS.RETURNS);
-        const localRet: ReturnRecord[] = localRaw ? JSON.parse(localRaw) : [];
-        const merged = this.mergeLists(cloudRet, localRet);
-        this.safeSetItem(STORAGE_KEYS.RETURNS, JSON.stringify(merged));
-        this.notifyListeners('returns');
-        this.notifyListeners('all');
-      }, (err) => console.warn('Realtime returns listener notice:', err));
-      this.activeUnsubscribes.push(unsubReturns);
-
-      // 7. Realtime listener for Ads & Coins
-      const unsubAds = onSnapshot(collection(db, 'ads_coins'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'ads_coins', 'Pembaruan realtime Iklan & Koin');
-        const cloudAds: AdsCoinDeposit[] = [];
-        snapshot.forEach(docSnap => cloudAds.push(docSnap.data() as AdsCoinDeposit));
-        const localRaw = this.safeGetItem(STORAGE_KEYS.ADS_COINS);
-        const localAds: AdsCoinDeposit[] = localRaw ? JSON.parse(localRaw) : [];
-        const merged = this.mergeLists(cloudAds, localAds);
-        this.safeSetItem(STORAGE_KEYS.ADS_COINS, JSON.stringify(merged));
-        this.notifyListeners('ads_coins');
-        this.notifyListeners('all');
-      }, (err) => console.warn('Realtime ads_coins listener notice:', err));
-      this.activeUnsubscribes.push(unsubAds);
-
-      // 8. Realtime listener for Cashflow
-      const unsubCashflow = onSnapshot(collection(db, 'cashflow'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'cashflow', 'Pembaruan realtime Arus Kas');
-        const cloudCash: CashflowRecord[] = [];
-        snapshot.forEach(docSnap => cloudCash.push(docSnap.data() as CashflowRecord));
-        const localRaw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-        const localCash: CashflowRecord[] = localRaw ? JSON.parse(localRaw) : [];
-        const merged = this.mergeLists(cloudCash, localCash);
-        this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(merged));
-        this.notifyListeners('cashflow');
-        this.notifyListeners('all');
-      }, (err) => console.warn('Realtime cashflow listener notice:', err));
-      this.activeUnsubscribes.push(unsubCashflow);
-
-      // 9. Realtime listener for Steam & Sortir
-      const unsubSteam = onSnapshot(collection(db, 'steam_sortir'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'steam_sortir', 'Pembaruan realtime Steam & Sortir');
-        const cloudSteam: SteamSortirRecord[] = [];
-        snapshot.forEach(docSnap => cloudSteam.push(docSnap.data() as SteamSortirRecord));
-        const localRaw = this.safeGetItem(STORAGE_KEYS.STEAM_SORTIR);
-        const localSteam: SteamSortirRecord[] = localRaw ? JSON.parse(localRaw) : [];
-        const merged = this.mergeLists(cloudSteam, localSteam);
-        this.safeSetItem(STORAGE_KEYS.STEAM_SORTIR, JSON.stringify(merged));
-        this.notifyListeners('steam_sortir');
-        this.notifyListeners('all');
-      }, (err) => console.warn('Realtime steam_sortir listener notice:', err));
-      this.activeUnsubscribes.push(unsubSteam);
-
-      // 10. Realtime listener for Announcements
-      const unsubAnnounce = onSnapshot(collection(db, 'announcements'), (snapshot) => {
-        const changes = snapshot.docChanges().length;
-        if (changes > 0) FirestoreTelemetry.recordReads(changes, 'announcements', 'Pembaruan realtime Pengumuman');
-        const cloudAnn: StoreAnnouncement[] = [];
-        snapshot.forEach(docSnap => cloudAnn.push(docSnap.data() as StoreAnnouncement));
-        const localRaw = this.safeGetItem(STORAGE_KEYS.ANNOUNCEMENTS);
-        const localAnn: StoreAnnouncement[] = localRaw ? JSON.parse(localRaw) : [];
-        const merged = this.mergeLists(cloudAnn, localAnn);
-        this.safeSetItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(merged));
-        this.notifyListeners('announcements');
-      }, (err) => console.warn('Realtime announcements listener notice:', err));
-      this.activeUnsubscribes.push(unsubAnnounce);
-
+        }, (err) => console.warn('Realtime personal_budget listener notice:', err));
+        this.activeUnsubscribes.push(unsubBudget);
+      }
     } catch (err) {
       console.warn('Setup realtime sync listeners notice:', err);
     }
@@ -1568,34 +1796,39 @@ export class StorageService {
   // STORES
   static getStores(): StoreAccount[] {
     const raw = this.safeGetItem(STORAGE_KEYS.STORES);
-    if (!raw) {
-      this.saveStores([DEFAULT_STORE]);
-      return [DEFAULT_STORE];
+    const deletedIds = this.getDeletedRecordIds('stores');
+    if (raw === null) {
+      if (this.hasCloudSyncedOnce('stores')) {
+        return [];
+      }
+      const initial = [DEFAULT_STORE].filter(s => !deletedIds.has(s.id));
+      this.safeSetItem(STORAGE_KEYS.STORES, JSON.stringify(initial));
+      return initial;
     }
     try {
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : [DEFAULT_STORE];
+      if (Array.isArray(parsed)) {
+        return parsed.filter(s => s && s.id && !deletedIds.has(s.id));
+      }
+      return [];
     } catch {
-      return [DEFAULT_STORE];
+      return [];
     }
   }
 
   static saveStores(stores: StoreAccount[]) {
-    this.safeSetItem(STORAGE_KEYS.STORES, JSON.stringify(stores));
-    stores.forEach(st => this.syncToCloud('stores', st.id, st));
+    const deletedIds = this.getDeletedRecordIds('stores');
+    const clean = (stores || []).filter(st => st && st.id && !deletedIds.has(st.id));
+    this.safeSetItem(STORAGE_KEYS.STORES, JSON.stringify(clean));
+    clean.forEach(st => {
+      this.upsertLocalRecord('stores', st, { isNew: false });
+    });
     this.notifyListeners('stores');
   }
 
   static updateStore(updatedStore: StoreAccount) {
-    const stores = this.getStores();
-    const idx = stores.findIndex(s => s.id === updatedStore.id);
-    if (idx !== -1) {
-      stores[idx] = updatedStore;
-    } else {
-      stores.push(updatedStore);
-    }
-    this.saveStores(stores);
-    
+    this.upsertLocalRecord('stores', updatedStore, { isNew: false });
+
     // Also update owner employee password if username matches
     const employees = this.getEmployees(updatedStore.id);
     const ownerEmp = employees.find(e => e.roles.includes('owner') || e.username === updatedStore.ownerUsername);
@@ -1609,10 +1842,78 @@ export class StorageService {
     }
   }
 
-  static deleteStore(storeId: string) {
-    const stores = this.getStores().filter(s => s.id !== storeId);
-    this.saveStores(stores);
-    this.deleteFromCloud('stores', storeId);
+  static async deleteStore(storeId: string): Promise<void> {
+    this.deleteLocalAndCloudRecord<StoreAccount>('stores', storeId, undefined, async () => {
+      if (!db) return;
+      // Purge store's personal budget
+      await this.deleteFromCloud('personal_budget', storeId).catch(() => {});
+
+      // Purge store's chat messages subcollection
+      try {
+        const chatSnap = await getDocs(collection(db, 'stores', storeId, 'chat_messages'));
+        await Promise.all(chatSnap.docs.map(d => deleteDoc(d.ref).catch(() => {})));
+      } catch {}
+
+      // Purge all store-scoped records across collections in Firestore
+      const storeScopedCols: ManagedCollection[] = [
+        'employees',
+        'inventory_balls',
+        'attendance',
+        'sales',
+        'returns',
+        'ads_coins',
+        'cashflow',
+        'steam_sortir',
+        'ball_data',
+        'tagihan',
+        'announcements',
+        'personal_expenses',
+      ];
+      for (const col of storeScopedCols) {
+        try {
+          const snap = await getDocs(query(collection(db, col), where('storeId', '==', storeId)));
+          await Promise.all(snap.docs.map(d => deleteDoc(d.ref).catch(() => {})));
+        } catch {}
+      }
+    });
+
+    // Clean up local store-scoped records and tombstones immediately
+    const storeScopedCols: ManagedCollection[] = [
+      'employees',
+      'inventory_balls',
+      'attendance',
+      'sales',
+      'returns',
+      'ads_coins',
+      'cashflow',
+      'steam_sortir',
+      'ball_data',
+      'tagihan',
+      'announcements',
+      'personal_expenses',
+    ];
+    storeScopedCols.forEach(col => {
+      const cfg = MANAGED_COLLECTION_CONFIG[col];
+      try {
+        const raw = this.safeGetItem(cfg.storageKey);
+        if (!raw) return;
+        const list = JSON.parse(raw);
+        if (!Array.isArray(list)) return;
+        const remaining: any[] = [];
+        list.forEach((item: any) => {
+          if (item?.storeId === storeId) {
+            if (item?.id) this.recordDeletedRecordId(col, item.id);
+          } else {
+            remaining.push(item);
+          }
+        });
+        this.safeSetItem(cfg.storageKey, JSON.stringify(remaining));
+        this.notifyListeners(cfg.notifyEvent);
+      } catch {}
+    });
+    this.safeRemoveItem(`${STORAGE_KEYS.PERSONAL_BUDGET}_${storeId}`);
+    this.safeRemoveItem(`${STORAGE_KEYS.CHAT_MESSAGES}_${storeId}`);
+    this.safeRemoveItem(`${STORAGE_KEYS.CASHFLOW_DEMO_SEEDED_PREFIX}${storeId}`);
   }
 
   static getStoreById(storeId: string): StoreAccount | null {
@@ -1824,19 +2125,19 @@ export class StorageService {
     this.setCurrentUser(updatedUser);
 
     try {
-      // If this user is an employee, update in employees list
+      // If this user is an employee, update only that employee cleanly
       if (!current.isOwner) {
-        const employees = this.getEmployees(current.storeId);
-        const empIdx = employees.findIndex(e => e.id === current.id || e.username === current.username);
+        const allEmployees = this.getAllEmployeesRaw();
+        const empIdx = allEmployees.findIndex(e => e.id === current.id || (e.storeId === current.storeId && e.username === current.username));
         if (empIdx !== -1) {
-          employees[empIdx] = {
-            ...employees[empIdx],
-            name: updates.name || employees[empIdx].name,
-            avatarUrl: updates.avatarUrl !== undefined ? updates.avatarUrl : employees[empIdx].avatarUrl,
-            whatsapp: updates.whatsapp !== undefined ? updates.whatsapp : employees[empIdx].whatsapp,
-            bio: updates.bio !== undefined ? updates.bio : employees[empIdx].bio,
+          const updatedEmp: Employee = {
+            ...allEmployees[empIdx],
+            name: updates.name || allEmployees[empIdx].name,
+            avatarUrl: updates.avatarUrl !== undefined ? updates.avatarUrl : allEmployees[empIdx].avatarUrl,
+            whatsapp: updates.whatsapp !== undefined ? updates.whatsapp : allEmployees[empIdx].whatsapp,
+            bio: updates.bio !== undefined ? updates.bio : allEmployees[empIdx].bio,
           };
-          this.saveEmployees(employees);
+          this.addOrUpdateEmployee(updatedEmp);
         }
       } else {
         // If owner, persist owner profile in user profiles cache & sync
@@ -1844,10 +2145,14 @@ export class StorageService {
         const profiles = rawProfiles ? JSON.parse(rawProfiles) : {};
         profiles[current.id] = { ...profiles[current.id], ...updates };
         this.safeSetItem(STORAGE_KEYS.USER_PROFILES, JSON.stringify(profiles));
-        this.syncToCloud('stores', current.storeId, {
-          ...this.getStoreById(current.storeId),
-          ownerProfile: updates,
-        });
+        const store = this.getStoreById(current.storeId);
+        if (store && !this.isRecordDeleted('stores', current.storeId)) {
+          this.syncRecordToCloud('stores', {
+            ...store,
+            ownerProfile: updates,
+            updatedAt: new Date().toISOString(),
+          });
+        }
       }
     } catch (err) {
       console.warn('Update user profile notice:', err);
@@ -1864,9 +2169,11 @@ export class StorageService {
       if (!raw) {
         return [];
       }
+      const deletedIds = this.getDeletedRecordIds('announcements');
       const all: StoreAnnouncement[] = JSON.parse(raw);
-      // Filter out any previous mock defaults and return only store announcements created by owner
-      return all.filter(a => a.storeId === storeId && !a.id.startsWith('ann-default-'));
+      return Array.isArray(all)
+        ? all.filter(a => a && a.storeId === storeId && !a.id.startsWith('ann-default-') && !deletedIds.has(a.id))
+        : [];
     } catch {
       return [];
     }
@@ -1874,33 +2181,26 @@ export class StorageService {
 
   static saveAnnouncements(announcements: StoreAnnouncement[]) {
     const storeId = this.getCurrentUser()?.storeId;
+    const deletedIds = this.getDeletedRecordIds('announcements');
+    const cleanInput = announcements.filter(a => a && a.id && !deletedIds.has(a.id));
     const raw = this.safeGetItem(STORAGE_KEYS.ANNOUNCEMENTS);
     let all: StoreAnnouncement[] = raw ? JSON.parse(raw) : [];
     if (storeId) {
-      all = all.filter(a => a.storeId !== storeId).concat(announcements);
+      all = all.filter(a => a && a.storeId !== storeId && !deletedIds.has(a.id)).concat(cleanInput);
     } else {
-      all = announcements;
+      all = cleanInput;
     }
     this.safeSetItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(all));
-    announcements.forEach(a => this.syncToCloud('announcements', a.id, a));
+    cleanInput.forEach(a => this.syncRecordToCloud('announcements', a));
     this.notifyListeners('announcements');
   }
 
   static addOrUpdateAnnouncement(item: StoreAnnouncement) {
-    const list = this.getAnnouncements(item.storeId);
-    const idx = list.findIndex(a => a.id === item.id);
-    if (idx !== -1) {
-      list[idx] = item;
-    } else {
-      list.unshift(item);
-    }
-    this.saveAnnouncements(list);
+    this.upsertLocalRecord<StoreAnnouncement>('announcements', item);
   }
 
-  static deleteAnnouncement(id: string, storeId: string) {
-    const list = this.getAnnouncements(storeId).filter(a => a.id !== id);
-    this.saveAnnouncements(list);
-    this.deleteFromCloud('announcements', id);
+  static deleteAnnouncement(id: string, _storeId?: string) {
+    return this.deleteLocalAndCloudRecord('announcements', id);
   }
 
   static getActiveAnnouncements(storeId: string): StoreAnnouncement[] {
@@ -1911,6 +2211,8 @@ export class StorageService {
   private static getAllEmployeesRaw(): Employee[] {
     const raw = this.safeGetItem(STORAGE_KEYS.EMPLOYEES);
     const deletedIds = this.getDeletedEmployeeIds();
+    const genericDeletedIds = this.getDeletedRecordIds('employees');
+    genericDeletedIds.forEach(id => deletedIds.add(id));
     let all: Employee[] = [];
 
     if (raw !== null) {
@@ -1920,10 +2222,12 @@ export class StorageService {
       } catch {
         all = [];
       }
-    } else {
-      // First boot default demo data
+    } else if (!this.hasCloudSyncedOnce('employees')) {
+      // First boot default demo data only before cloud sync has completed
       all = DEFAULT_EMPLOYEES.filter(e => !deletedIds.has(e.id));
       this.safeSetItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(all));
+    } else {
+      all = [];
     }
 
     // Filter out any tombstoned deleted employees
@@ -1972,6 +2276,8 @@ export class StorageService {
   static getEmployees(storeId: string): Employee[] {
     const all = this.getAllEmployeesRaw();
     const deletedIds = this.getDeletedEmployeeIds();
+    const genericDeletedIds = this.getDeletedRecordIds('employees');
+    genericDeletedIds.forEach(id => deletedIds.add(id));
     const filtered = all.filter(e => {
       if (e.storeId !== storeId) return false;
       const cleanUser = e.username?.trim().toLowerCase().replace(/\s+/g, '');
@@ -1982,6 +2288,9 @@ export class StorageService {
 
   static saveEmployees(employees: Employee[]) {
     const deletedIds = this.getDeletedEmployeeIds();
+    const genericDeletedIds = this.getDeletedRecordIds('employees');
+    genericDeletedIds.forEach(id => deletedIds.add(id));
+
     const cleanList = this.deduplicateEmployees(
       employees.filter(e => {
         if (!e || !e.id) return false;
@@ -1991,7 +2300,7 @@ export class StorageService {
     );
 
     this.safeSetItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(cleanList));
-    cleanList.forEach(emp => this.syncToCloud('employees', emp.id, emp));
+    cleanList.forEach(emp => this.syncRecordToCloud('employees', emp));
     this.notifyListeners('employees');
     this.notifyListeners('stores_and_employees');
   }
@@ -2001,26 +2310,51 @@ export class StorageService {
     let all: Employee[] = raw ? JSON.parse(raw) : [];
     const cleanUser = emp.username?.trim().toLowerCase().replace(/\s+/g, '');
 
-    // Clear tombstone if re-registering
+    // Clear tombstones if explicitly creating/re-registering
     this.clearDeletedEmployeeId(emp.id, cleanUser);
+    this.clearDeletedRecordId('employees', emp.id);
 
     // Look up by ID or by (storeId + username) to prevent duplicate entries
-    const idx = all.findIndex(e => 
-      e.id === emp.id || 
+    const idx = all.findIndex(e =>
+      e.id === emp.id ||
       (cleanUser && e.storeId === emp.storeId && e.username?.trim().toLowerCase().replace(/\s+/g, '') === cleanUser)
     );
 
+    const existing = idx !== -1 ? all[idx] : undefined;
+    const resolvedId = existing ? existing.id : emp.id;
+    const nowIso = new Date().toISOString();
+    const stampedEmp: Employee = {
+      ...emp,
+      id: resolvedId,
+      createdAt: emp.createdAt || existing?.createdAt || nowIso,
+      updatedAt: new Date(Math.max(Date.now(), (existing ? this.getRecordTimestampMs(existing) : 0) + 1)).toISOString(),
+    };
+
     if (idx !== -1) {
-      // Retain the existing ID to avoid generating multiple docs in Firestore
-      emp.id = all[idx].id;
-      all[idx] = emp;
+      all[idx] = stampedEmp;
     } else {
-      all.push(emp);
+      all.push(stampedEmp);
     }
 
     const deduped = this.deduplicateEmployees(all);
     this.safeSetItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(deduped));
-    this.syncToCloud('employees', emp.id, emp);
+
+    const adds = this.getPendingAddsSet('employees');
+    if (idx === -1) {
+      adds.add(stampedEmp.id);
+      this.savePendingAddsSet('employees', adds);
+    }
+    const updates = this.getPendingUpdatesMap<Employee>('employees');
+    updates[stampedEmp.id] = stampedEmp;
+    this.savePendingUpdatesMap('employees', updates);
+
+    const pendingDeletes = this.getPendingDeletesMap('employees');
+    if (stampedEmp.id in pendingDeletes) {
+      delete pendingDeletes[stampedEmp.id];
+      this.savePendingDeletesMap('employees', pendingDeletes);
+    }
+
+    this.syncRecordToCloud('employees', stampedEmp);
     this.notifyListeners('employees');
     this.notifyListeners('stores_and_employees');
   }
@@ -2031,15 +2365,20 @@ export class StorageService {
     const target = all.find(e => e.id === id);
     const targetUsername = target?.username?.trim().toLowerCase().replace(/\s+/g, '');
     const targetStoreId = target?.storeId;
+    const deletedAt = new Date().toISOString();
 
-    // 1. Record tombstone immediately so neither onSnapshot nor syncFromCloud will resurrect it
+    // 1. Record tombstone immediately in both employee & managed collection tombstones
     this.recordDeletedEmployeeId(id, targetUsername);
 
-    // 2. Filter local list by ID and matching username in this store
+    // Capture and tombstone any local duplicate IDs sharing the same storeId + username
+    const duplicateLocalIds: string[] = [];
     all = all.filter(e => {
+      if (!e || !e.id) return false;
       if (e.id === id) return false;
       const u = e.username?.trim().toLowerCase().replace(/\s+/g, '');
       if (targetUsername && targetStoreId && e.storeId === targetStoreId && u === targetUsername) {
+        duplicateLocalIds.push(e.id);
+        this.recordDeletedRecordId('employees', e.id, deletedAt);
         return false;
       }
       return true;
@@ -2050,14 +2389,14 @@ export class StorageService {
     this.notifyListeners('employees');
     this.notifyListeners('stores_and_employees');
 
-    // 3. Delete from Firestore cloud
-    await this.deleteFromCloud('employees', id);
-
-    // 4. Also delete any duplicate docs in Firestore that shared this username & storeId
-    if (db && targetUsername && targetStoreId) {
-      try {
+    // 2. Delete primary ID + duplicates permanently from Firestore with offline retry support
+    await this.deleteLocalAndCloudRecord('employees', id, duplicateLocalIds, async () => {
+      for (const dupId of duplicateLocalIds) {
+        await this.deleteRecordInCloud('employees', dupId);
+      }
+      if (db && targetUsername && targetStoreId) {
         const q = query(
-          collection(db, 'employees'), 
+          collection(db, 'employees'),
           where('storeId', '==', targetStoreId),
           where('username', '==', targetUsername)
         );
@@ -2065,10 +2404,8 @@ export class StorageService {
         for (const docSnap of snap.docs) {
           await deleteDoc(doc(db, 'employees', docSnap.id));
         }
-      } catch (err) {
-        console.warn('Delete duplicate employee cloud records notice:', err);
       }
-    }
+    });
 
     return true;
   }
@@ -2076,109 +2413,75 @@ export class StorageService {
   // INVENTORY (BALL MODAL & STOK)
   static getInventory(storeId: string): BallInventory[] {
     const raw = this.safeGetItem(STORAGE_KEYS.INVENTORY);
-    let all: BallInventory[] = raw ? JSON.parse(raw) : DEFAULT_INVENTORY;
-    if (!raw) {
-      this.saveInventory(all);
+    const deletedIds = this.getDeletedRecordIds('inventory_balls');
+    let all: BallInventory[] = [];
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw);
+        all = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        all = [];
+      }
+    } else if (!this.hasCloudSyncedOnce('inventory_balls')) {
+      all = DEFAULT_INVENTORY.filter(i => !deletedIds.has(i.id));
+      this.safeSetItem(STORAGE_KEYS.INVENTORY, JSON.stringify(all));
     }
-    return all.filter(i => i.storeId === storeId);
+    return all.filter(i => i && i.storeId === storeId && !deletedIds.has(i.id));
   }
 
   static saveInventory(list: BallInventory[]) {
-    this.safeSetItem(STORAGE_KEYS.INVENTORY, JSON.stringify(list));
-    list.forEach(inv => {
-      this.syncToCloud('inventory_balls', inv.id, inv);
+    const deletedIds = this.getDeletedRecordIds('inventory_balls');
+    const clean = list.filter(i => i && i.id && !deletedIds.has(i.id));
+    this.safeSetItem(STORAGE_KEYS.INVENTORY, JSON.stringify(clean));
+    clean.forEach(inv => {
+      this.syncRecordToCloud('inventory_balls', inv);
       this.syncInventoryModalToCashflow(inv);
     });
     this.notifyListeners('inventory');
   }
 
   static addInventory(inv: BallInventory) {
-    const raw = this.safeGetItem(STORAGE_KEYS.INVENTORY);
-    let all: BallInventory[] = raw ? JSON.parse(raw) : DEFAULT_INVENTORY;
-    all.unshift(inv);
-    this.saveInventory(all);
-    this.syncToCloud('inventory_balls', inv.id, inv);
+    this.upsertLocalRecord<BallInventory>('inventory_balls', inv);
     this.syncInventoryModalToCashflow(inv);
   }
 
   static updateInventory(inv: BallInventory) {
-    const raw = this.safeGetItem(STORAGE_KEYS.INVENTORY);
-    let all: BallInventory[] = raw ? JSON.parse(raw) : [];
-    const idx = all.findIndex(i => i.id === inv.id);
-    if (idx !== -1) {
-      all[idx] = inv;
-    } else {
-      all.unshift(inv);
-    }
-    this.saveInventory(all);
-    this.syncToCloud('inventory_balls', inv.id, inv);
+    this.upsertLocalRecord<BallInventory>('inventory_balls', inv);
     this.syncInventoryModalToCashflow(inv);
   }
 
-  static deleteInventory(id: string) {
-    const raw = this.safeGetItem(STORAGE_KEYS.INVENTORY);
-    let all: BallInventory[] = raw ? JSON.parse(raw) : [];
-    all = all.filter(i => i.id !== id);
-    this.saveInventory(all);
-    this.deleteFromCloud('inventory_balls', id);
+  static deleteInventory(id: string): boolean {
+    this.deleteLocalAndCloudRecord('inventory_balls', id);
     this.removeInventoryModalFromCashflow(id);
+    return true;
   }
 
   // ATTENDANCE
   static getAttendance(storeId: string): AttendanceRecord[] {
     const raw = this.safeGetItem(STORAGE_KEYS.ATTENDANCE);
-    const all: AttendanceRecord[] = raw ? JSON.parse(raw) : [];
-    return all.filter(a => a.storeId === storeId);
-  }
-
-  static addAttendance(att: AttendanceRecord) {
+    if (!raw) return [];
     try {
-      const raw = this.safeGetItem(STORAGE_KEYS.ATTENDANCE);
-      let all: AttendanceRecord[] = raw ? JSON.parse(raw) : [];
-      all.unshift(att);
-      this.safeSetItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(all));
-      this.syncToCloud('attendance', att.id, att);
-      this.notifyListeners('attendance');
-      return true;
-    } catch (e) {
-      console.error('Error in addAttendance:', e);
-      return false;
+      const deletedIds = this.getDeletedRecordIds('attendance');
+      const all: AttendanceRecord[] = JSON.parse(raw);
+      return Array.isArray(all)
+        ? all.filter(a => a && a.storeId === storeId && !deletedIds.has(a.id))
+        : [];
+    } catch {
+      return [];
     }
   }
 
-  static updateAttendance(att: AttendanceRecord) {
-    try {
-      const raw = this.safeGetItem(STORAGE_KEYS.ATTENDANCE);
-      let all: AttendanceRecord[] = raw ? JSON.parse(raw) : [];
-      const idx = all.findIndex(a => a.id === att.id);
-      if (idx !== -1) {
-        all[idx] = att;
-      } else {
-        all.unshift(att);
-      }
-      this.safeSetItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(all));
-      this.syncToCloud('attendance', att.id, att);
-      this.notifyListeners('attendance');
-      return true;
-    } catch (e) {
-      console.error('Error in updateAttendance:', e);
-      return false;
-    }
+  static addAttendance(att: AttendanceRecord): boolean {
+    return Boolean(this.upsertLocalRecord<AttendanceRecord>('attendance', att));
   }
 
-  static deleteAttendance(id: string) {
-    try {
-      const raw = this.safeGetItem(STORAGE_KEYS.ATTENDANCE);
-      let all: AttendanceRecord[] = raw ? JSON.parse(raw) : [];
-      all = all.filter(a => a.id !== id);
-      this.safeSetItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(all));
-      this.deleteFromCloud('attendance', id);
-      this.notifyListeners('attendance');
-      return true;
-    } catch (e) {
-      console.error('Error in deleteAttendance:', e);
-      return false;
-    }
+  static updateAttendance(att: AttendanceRecord): boolean {
+    return Boolean(this.upsertLocalRecord<AttendanceRecord>('attendance', att));
+  }
+
+  static deleteAttendance(id: string): boolean {
+    this.deleteLocalAndCloudRecord('attendance', id);
+    return true;
   }
 
   // SALES
@@ -2188,150 +2491,28 @@ export class StorageService {
     try {
       const all: SalesRecord[] = JSON.parse(raw);
       if (!Array.isArray(all)) return [];
-      const deletedIds = this.getDeletedSaleIds();
+      const deletedIds = this.getDeletedRecordIds('sales');
       return all.filter(s => s && s.storeId === storeId && !s.isDeleted && !deletedIds.has(s.id));
     } catch {
       return [];
     }
   }
 
-  static addSale(sale: SalesRecord) {
-    try {
-      this.clearDeletedSaleId(sale.id);
-      const pendingDeletes = this.getPendingSaleDeletes();
-      if (sale.id in pendingDeletes) {
-        delete pendingDeletes[sale.id];
-        this.savePendingSaleDeletes(pendingDeletes);
-      }
-
-      const nowIso = new Date().toISOString();
-      const stampedSale: SalesRecord = {
-        ...sale,
-        createdAt: sale.createdAt || nowIso,
-        updatedAt: sale.updatedAt || nowIso,
-        isDeleted: false,
-      };
-      delete stampedSale.deletedAt;
-
-      const raw = this.safeGetItem(STORAGE_KEYS.SALES);
-      let all: SalesRecord[] = raw ? JSON.parse(raw) : [];
-      const deletedIds = this.getDeletedSaleIds();
-      all = all.filter(s => s && s.id !== stampedSale.id && !s.isDeleted && !deletedIds.has(s.id));
-      all.unshift(stampedSale);
-      this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
-
-      const adds = this.getPendingSaleAdds();
-      adds.add(stampedSale.id);
-      this.savePendingSaleAdds(adds);
-
-      const updates = this.getPendingSaleUpdates();
-      updates[stampedSale.id] = stampedSale;
-      this.savePendingSaleUpdates(updates);
-
-      this.syncSaleToCloud(stampedSale);
-      this.notifyListeners('sales');
-      return true;
-    } catch (e) {
-      console.error('Error in addSale:', e);
-      return false;
-    }
+  static addSale(sale: SalesRecord): boolean {
+    const cleanSale: SalesRecord = { ...sale, isDeleted: false };
+    delete cleanSale.deletedAt;
+    return Boolean(this.upsertLocalRecord<SalesRecord>('sales', cleanSale));
   }
 
-  static updateSale(sale: SalesRecord) {
-    try {
-      this.clearDeletedSaleId(sale.id);
-      const pendingDeletes = this.getPendingSaleDeletes();
-      if (sale.id in pendingDeletes) {
-        delete pendingDeletes[sale.id];
-        this.savePendingSaleDeletes(pendingDeletes);
-      }
-
-      const raw = this.safeGetItem(STORAGE_KEYS.SALES);
-      let all: SalesRecord[] = raw ? JSON.parse(raw) : [];
-      const idx = all.findIndex(s => s && s.id === sale.id);
-      const prevRecord = idx !== -1 ? all[idx] : undefined;
-      const pendingUpdates = this.getPendingSaleUpdates();
-      const prevPending = pendingUpdates[sale.id];
-
-      const prevMaxTs = Math.max(
-        this.getSaleTimestampMs(prevRecord),
-        this.getSaleTimestampMs(prevPending),
-        this.getSaleTimestampMs(sale)
-      );
-      const nextUpdatedAt = new Date(Math.max(Date.now(), prevMaxTs + 1)).toISOString();
-
-      const stampedSale: SalesRecord = {
-        ...sale,
-        createdAt: sale.createdAt || prevRecord?.createdAt || nextUpdatedAt,
-        updatedAt: nextUpdatedAt,
-        isDeleted: false,
-      };
-      delete stampedSale.deletedAt;
-
-      if (idx !== -1) {
-        all[idx] = stampedSale;
-      } else {
-        all.unshift(stampedSale);
-      }
-      this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
-
-      pendingUpdates[stampedSale.id] = stampedSale;
-      this.savePendingSaleUpdates(pendingUpdates);
-
-      this.syncSaleToCloud(stampedSale);
-      this.notifyListeners('sales');
-      return true;
-    } catch (e) {
-      console.error('Error in updateSale:', e);
-      return false;
-    }
+  static updateSale(sale: SalesRecord): boolean {
+    const cleanSale: SalesRecord = { ...sale, isDeleted: false };
+    delete cleanSale.deletedAt;
+    return Boolean(this.upsertLocalRecord<SalesRecord>('sales', cleanSale));
   }
 
-  static deleteSale(id: string) {
-    try {
-      const raw = this.safeGetItem(STORAGE_KEYS.SALES);
-      let all: SalesRecord[] = raw ? JSON.parse(raw) : [];
-      const target = all.find(s => s && s.id === id);
-
-      const prevDeletedMap = this.getDeletedSaleMap();
-      const prevTs = Math.max(
-        prevDeletedMap[id] ? Date.parse(prevDeletedMap[id]) || 0 : 0,
-        this.getSaleTimestampMs(target)
-      );
-      const deletedAt = new Date(Math.max(Date.now(), prevTs + 1)).toISOString();
-
-      this.recordDeletedSaleId(id, deletedAt);
-
-      const pendingAdds = this.getPendingSaleAdds();
-      if (pendingAdds.delete(id)) {
-        this.savePendingSaleAdds(pendingAdds);
-      }
-
-      const pendingUpdates = this.getPendingSaleUpdates();
-      if (id in pendingUpdates) {
-        delete pendingUpdates[id];
-        this.savePendingSaleUpdates(pendingUpdates);
-      }
-
-      const pendingDeletes = this.getPendingSaleDeletes();
-      pendingDeletes[id] = deletedAt;
-      this.savePendingSaleDeletes(pendingDeletes);
-
-      const synced = this.getSyncedSaleIds();
-      if (synced.delete(id)) {
-        this.saveSyncedSaleIds(synced);
-      }
-
-      all = all.filter(s => s && s.id !== id);
-      this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
-
-      this.syncSaleDeletionToCloud(id, target?.storeId, deletedAt);
-      this.notifyListeners('sales');
-      return true;
-    } catch (e) {
-      console.error('Error in deleteSale:', e);
-      return false;
-    }
+  static deleteSale(id: string): boolean {
+    this.deleteLocalAndCloudRecord('sales', id);
+    return true;
   }
 
   static async deleteAllSales(storeId: string): Promise<boolean> {
@@ -2341,16 +2522,16 @@ export class StorageService {
       const toDelete = all.filter(s => s && s.storeId === storeId);
       const deletedAt = new Date().toISOString();
 
-      const pendingAdds = this.getPendingSaleAdds();
-      const pendingUpdates = this.getPendingSaleUpdates();
-      const pendingDeletes = this.getPendingSaleDeletes();
-      const synced = this.getSyncedSaleIds();
+      const pendingAdds = this.getPendingAddsSet('sales');
+      const pendingUpdates = this.getPendingUpdatesMap<SalesRecord>('sales');
+      const pendingDeletes = this.getPendingDeletesMap('sales');
+      const synced = this.getSyncedIdsSet('sales');
 
       const idsToDelete = new Set<string>();
       toDelete.forEach(item => {
         if (!item?.id) return;
         idsToDelete.add(item.id);
-        this.recordDeletedSaleId(item.id, deletedAt);
+        this.recordDeletedRecordId('sales', item.id, deletedAt);
         pendingAdds.delete(item.id);
         delete pendingUpdates[item.id];
         pendingDeletes[item.id] = deletedAt;
@@ -2359,32 +2540,50 @@ export class StorageService {
 
       all = all.filter(s => s && s.storeId !== storeId);
       this.safeSetItem(STORAGE_KEYS.SALES, JSON.stringify(all));
-      this.savePendingSaleAdds(pendingAdds);
-      this.savePendingSaleUpdates(pendingUpdates);
-      this.savePendingSaleDeletes(pendingDeletes);
-      this.saveSyncedSaleIds(synced);
+      this.savePendingAddsSet('sales', pendingAdds);
+      this.savePendingUpdatesMap('sales', pendingUpdates);
+      this.savePendingDeletesMap('sales', pendingDeletes);
+      this.saveSyncedIdsSet('sales', synced);
 
-      // Query cloud to capture any store sales not yet in local list
+      // Query cloud to capture any store sales not yet in local list & permanently delete them
+      const directCloudDocIds: string[] = [];
       if (db) {
         try {
           const snap = await getDocs(query(collection(db, 'sales'), where('storeId', '==', storeId)));
           snap.docs.forEach(docItem => {
             const data = docItem.data() as SalesRecord;
             const resolvedId = data?.id || docItem.id;
+            directCloudDocIds.push(docItem.id);
             if (resolvedId) {
               idsToDelete.add(resolvedId);
-              this.recordDeletedSaleId(resolvedId, deletedAt);
+              this.recordDeletedRecordId('sales', resolvedId, deletedAt);
+              pendingAdds.delete(resolvedId);
+              delete pendingUpdates[resolvedId];
               pendingDeletes[resolvedId] = deletedAt;
+              synced.delete(resolvedId);
             }
           });
-          this.savePendingSaleDeletes(pendingDeletes);
+          this.savePendingAddsSet('sales', pendingAdds);
+          this.savePendingUpdatesMap('sales', pendingUpdates);
+          this.savePendingDeletesMap('sales', pendingDeletes);
+          this.saveSyncedIdsSet('sales', synced);
         } catch (cloudErr) {
           console.warn('Cloud batch query notice:', cloudErr);
         }
       }
 
+      if (db && directCloudDocIds.length > 0) {
+        for (const docId of directCloudDocIds) {
+          try {
+            await deleteDoc(doc(db, 'sales', docId));
+          } catch (err) {
+            console.warn(`Failed direct sales doc delete ${docId}:`, err);
+          }
+        }
+      }
+
       for (const id of idsToDelete) {
-        await this.syncSaleDeletionToCloud(id, storeId, deletedAt);
+        await this.deleteRecordInCloud('sales', id);
       }
 
       this.notifyListeners('sales');
@@ -2398,74 +2597,47 @@ export class StorageService {
   // RETURNS
   static getReturns(storeId: string): ReturnRecord[] {
     const raw = this.safeGetItem(STORAGE_KEYS.RETURNS);
-    const all: ReturnRecord[] = raw ? JSON.parse(raw) : [];
-    return all.filter(r => r.storeId === storeId);
-  }
-
-  static addReturn(ret: ReturnRecord) {
+    if (!raw) return [];
     try {
-      const raw = this.safeGetItem(STORAGE_KEYS.RETURNS);
-      let all: ReturnRecord[] = raw ? JSON.parse(raw) : [];
-      all.unshift(ret);
-      this.safeSetItem(STORAGE_KEYS.RETURNS, JSON.stringify(all));
-      this.syncToCloud('returns', ret.id, ret);
-      this.notifyListeners('returns');
-      return true;
-    } catch (e) {
-      console.error('Error in addReturn:', e);
-      return false;
+      const deletedIds = this.getDeletedRecordIds('returns');
+      const all: ReturnRecord[] = JSON.parse(raw);
+      return Array.isArray(all)
+        ? all.filter(r => r && r.storeId === storeId && !deletedIds.has(r.id))
+        : [];
+    } catch {
+      return [];
     }
   }
 
-  static updateReturn(ret: ReturnRecord) {
-    try {
-      const raw = this.safeGetItem(STORAGE_KEYS.RETURNS);
-      let all: ReturnRecord[] = raw ? JSON.parse(raw) : [];
-      const idx = all.findIndex(r => r.id === ret.id);
-      if (idx !== -1) {
-        all[idx] = ret;
-      } else {
-        all.unshift(ret);
-      }
-      this.safeSetItem(STORAGE_KEYS.RETURNS, JSON.stringify(all));
-      this.syncToCloud('returns', ret.id, ret);
-      this.notifyListeners('returns');
-      return true;
-    } catch (e) {
-      console.error('Error in updateReturn:', e);
-      return false;
-    }
+  static addReturn(ret: ReturnRecord): boolean {
+    return Boolean(this.upsertLocalRecord<ReturnRecord>('returns', ret));
   }
 
-  static deleteReturn(id: string) {
-    try {
-      const raw = this.safeGetItem(STORAGE_KEYS.RETURNS);
-      let all: ReturnRecord[] = raw ? JSON.parse(raw) : [];
-      all = all.filter(r => r.id !== id);
-      this.safeSetItem(STORAGE_KEYS.RETURNS, JSON.stringify(all));
-      this.deleteFromCloud('returns', id);
-      this.notifyListeners('returns');
-      return true;
-    } catch (e) {
-      console.error('Error in deleteReturn:', e);
-      return false;
-    }
+  static updateReturn(ret: ReturnRecord): boolean {
+    return Boolean(this.upsertLocalRecord<ReturnRecord>('returns', ret));
+  }
+
+  static deleteReturn(id: string): boolean {
+    this.deleteLocalAndCloudRecord('returns', id);
+    return true;
   }
 
   // Helper to sync Ads & Coin deposits to Cashflow Outflow (biaya top up iklan masuk ke pengeluaran kas riil)
   private static syncAdsDepositToCashflow(item: AdsCoinDeposit) {
     try {
-      // Saldo iklan murni yang bisa dipakai belanja adalah item.adsAmount (yang diinput user)
-      // Sedangkan uang kas yang keluar adalah adsPaymentCost (adsAmount + 10% + 1000)
-      const adsCost = item.adsPaymentCost !== undefined 
-        ? item.adsPaymentCost 
+      const adsCost = item.adsPaymentCost !== undefined
+        ? item.adsPaymentCost
         : (item.adsAmount > 0 ? (item.adsAmount + Math.round(item.adsAmount * 0.1) + 1000) : 0);
       const totalAmount = adsCost + (item.coinAmount || 0);
       const cashflowId = `cf-topup-${item.id}`;
+      const legacyId = `cashflow-topup-${item.id}`;
       const raw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-      let all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
+      const all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
 
       if (totalAmount > 0) {
+        if (this.isRecordDeleted('cashflow', cashflowId) || this.isRecordDeleted('cashflow', legacyId)) {
+          return;
+        }
         const parts: string[] = [];
         if ((item.adsAmount || 0) > 0) {
           parts.push(`Saldo Iklan Rp ${formatNumber(item.adsAmount)} (Bayar Rp ${formatNumber(adsCost)})`);
@@ -2475,9 +2647,9 @@ export class StorageService {
         }
         const desc = `Top-Up Saldo Iklan & Promosi (${parts.join(', ')})${item.notes ? ` - ${item.notes}` : ''}`.trim();
 
-        const existingIdx = all.findIndex(c => c.id === cashflowId || c.id === `cashflow-topup-${item.id}`);
+        const existing = all.find(c => c && (c.id === cashflowId || c.id === legacyId));
         const cfRecord: CashflowRecord = {
-          id: existingIdx !== -1 ? all[existingIdx].id : cashflowId,
+          id: existing ? existing.id : cashflowId,
           storeId: item.storeId,
           date: item.date,
           type: 'outflow',
@@ -2485,23 +2657,14 @@ export class StorageService {
           category: 'topup_iklan',
           description: desc,
           recordedBy: 'Sistem Top-Up Saldo',
-          createdAt: item.createdAt || new Date().toISOString(),
+          createdAt: existing?.createdAt || item.createdAt || new Date().toISOString(),
         };
 
-        if (existingIdx !== -1) {
-          all[existingIdx] = cfRecord;
-        } else {
-          all.unshift(cfRecord);
-        }
-        this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(all));
-        this.syncToCloud('cashflow', cfRecord.id, cfRecord);
-        this.notifyListeners('cashflow');
+        this.upsertLocalRecord<CashflowRecord>('cashflow', cfRecord);
       } else {
-        const nextAll = all.filter(c => c.id !== cashflowId && c.id !== `cashflow-topup-${item.id}`);
-        if (nextAll.length !== all.length) {
-          this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(nextAll));
-          this.deleteFromCloud('cashflow', cashflowId);
-          this.notifyListeners('cashflow');
+        const existing = all.find(c => c && (c.id === cashflowId || c.id === legacyId));
+        if (existing) {
+          this.deleteLocalAndCloudRecord('cashflow', existing.id);
         }
       }
     } catch (e) {
@@ -2512,13 +2675,13 @@ export class StorageService {
   private static removeAdsDepositFromCashflow(adDepositId: string) {
     try {
       const cashflowId = `cf-topup-${adDepositId}`;
+      const legacyId = `cashflow-topup-${adDepositId}`;
       const raw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-      let all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
-      const filtered = all.filter(c => c.id !== cashflowId && c.id !== `cashflow-topup-${adDepositId}`);
-      if (filtered.length !== all.length) {
-        this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(filtered));
-        this.deleteFromCloud('cashflow', cashflowId);
-        this.notifyListeners('cashflow');
+      const all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
+      const hasLegacy = all.some(c => c && c.id === legacyId);
+      this.deleteLocalAndCloudRecord('cashflow', cashflowId);
+      if (hasLegacy) {
+        this.deleteLocalAndCloudRecord('cashflow', legacyId);
       }
     } catch (e) {
       console.error('Error in removeAdsDepositFromCashflow:', e);
@@ -2533,112 +2696,83 @@ export class StorageService {
       const steamAmount = inv.steamCost || 0;
 
       const cashflowModalId = `cf-modal-${inv.id}`;
+      const legacyModalId = `cashflow-ball-${inv.id}`;
       const cashflowOngkirId = `cf-ongkir-${inv.id}`;
       const cashflowSteamId = `cf-steam-${inv.id}`;
 
       const raw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-      let all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
-      let hasChanges = false;
+      const all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
 
       // 1. Sync Modal Stok / Ball
       if (modalAmount > 0) {
-        const desc = `Modal Ball - ${inv.ballType}${inv.pcsCount ? ` (${formatNumber(inv.pcsCount)} pcs)` : ''}${inv.notes ? ` - ${inv.notes}` : ''}`.trim();
-        const existingIdx = all.findIndex(c => c.id === cashflowModalId || c.id === `cashflow-ball-${inv.id}`);
-        const cfRecord: CashflowRecord = {
-          id: existingIdx !== -1 ? all[existingIdx].id : cashflowModalId,
-          storeId: inv.storeId,
-          date: inv.date,
-          type: 'outflow',
-          amount: modalAmount,
-          category: 'modal_ball',
-          description: desc,
-          recordedBy: 'Sistem Modal Stok',
-          createdAt: inv.createdAt || new Date().toISOString(),
-        };
-
-        if (existingIdx !== -1) {
-          all[existingIdx] = cfRecord;
-        } else {
-          all.unshift(cfRecord);
+        if (!this.isRecordDeleted('cashflow', cashflowModalId) && !this.isRecordDeleted('cashflow', legacyModalId)) {
+          const desc = `Modal Ball - ${inv.ballType}${inv.pcsCount ? ` (${formatNumber(inv.pcsCount)} pcs)` : ''}${inv.notes ? ` - ${inv.notes}` : ''}`.trim();
+          const existing = all.find(c => c && (c.id === cashflowModalId || c.id === legacyModalId));
+          if (!existing || existing.amount !== modalAmount || existing.description !== desc || existing.date !== inv.date) {
+            this.upsertLocalRecord<CashflowRecord>('cashflow', {
+              id: existing ? existing.id : cashflowModalId,
+              storeId: inv.storeId,
+              date: inv.date,
+              type: 'outflow',
+              amount: modalAmount,
+              category: 'modal_ball',
+              description: desc,
+              recordedBy: 'Sistem Modal Stok',
+              createdAt: existing?.createdAt || inv.createdAt || new Date().toISOString(),
+            });
+          }
         }
-        this.syncToCloud('cashflow', cfRecord.id, cfRecord);
-        hasChanges = true;
       } else {
-        const nextAll = all.filter(c => c.id !== cashflowModalId && c.id !== `cashflow-ball-${inv.id}`);
-        if (nextAll.length !== all.length) {
-          all = nextAll;
-          this.deleteFromCloud('cashflow', cashflowModalId);
-          hasChanges = true;
+        const existing = all.find(c => c && (c.id === cashflowModalId || c.id === legacyModalId));
+        if (existing) {
+          this.deleteLocalAndCloudRecord('cashflow', existing.id);
         }
       }
 
-      // 2. Sync Ongkir Stok / Ekspedisi (Point 4: otomatis masuk ke riwayat pengeluaran)
+      // 2. Sync Ongkir Stok / Ekspedisi
       if (shippingAmount > 0) {
-        const desc = `Ongkos Kirim Stok / Ekspedisi - ${inv.ballType}`;
-        const existingIdx = all.findIndex(c => c.id === cashflowOngkirId);
-        const cfRecord: CashflowRecord = {
-          id: existingIdx !== -1 ? all[existingIdx].id : cashflowOngkirId,
-          storeId: inv.storeId,
-          date: inv.date,
-          type: 'outflow',
-          amount: shippingAmount,
-          category: 'ongkir',
-          description: desc,
-          recordedBy: 'Sistem Modal Stok',
-          createdAt: inv.createdAt || new Date().toISOString(),
-        };
-
-        if (existingIdx !== -1) {
-          all[existingIdx] = cfRecord;
-        } else {
-          all.unshift(cfRecord);
+        if (!this.isRecordDeleted('cashflow', cashflowOngkirId)) {
+          const desc = `Ongkos Kirim Stok / Ekspedisi - ${inv.ballType}`;
+          const existing = all.find(c => c && c.id === cashflowOngkirId);
+          if (!existing || existing.amount !== shippingAmount || existing.description !== desc || existing.date !== inv.date) {
+            this.upsertLocalRecord<CashflowRecord>('cashflow', {
+              id: cashflowOngkirId,
+              storeId: inv.storeId,
+              date: inv.date,
+              type: 'outflow',
+              amount: shippingAmount,
+              category: 'ongkir',
+              description: desc,
+              recordedBy: 'Sistem Modal Stok',
+              createdAt: existing?.createdAt || inv.createdAt || new Date().toISOString(),
+            });
+          }
         }
-        this.syncToCloud('cashflow', cfRecord.id, cfRecord);
-        hasChanges = true;
-      } else {
-        const nextAll = all.filter(c => c.id !== cashflowOngkirId);
-        if (nextAll.length !== all.length) {
-          all = nextAll;
-          this.deleteFromCloud('cashflow', cashflowOngkirId);
-          hasChanges = true;
-        }
+      } else if (all.some(c => c && c.id === cashflowOngkirId)) {
+        this.deleteLocalAndCloudRecord('cashflow', cashflowOngkirId);
       }
 
-      // 3. Sync Biaya Steam & Finishing Stok (Point 4: otomatis masuk ke riwayat pengeluaran)
+      // 3. Sync Biaya Steam & Finishing Stok
       if (steamAmount > 0) {
-        const desc = `Biaya Steam & Finishing Stok - ${inv.ballType}`;
-        const existingIdx = all.findIndex(c => c.id === cashflowSteamId);
-        const cfRecord: CashflowRecord = {
-          id: existingIdx !== -1 ? all[existingIdx].id : cashflowSteamId,
-          storeId: inv.storeId,
-          date: inv.date,
-          type: 'outflow',
-          amount: steamAmount,
-          category: 'operasional',
-          description: desc,
-          recordedBy: 'Sistem Modal Stok',
-          createdAt: inv.createdAt || new Date().toISOString(),
-        };
-
-        if (existingIdx !== -1) {
-          all[existingIdx] = cfRecord;
-        } else {
-          all.unshift(cfRecord);
+        if (!this.isRecordDeleted('cashflow', cashflowSteamId)) {
+          const desc = `Biaya Steam & Finishing Stok - ${inv.ballType}`;
+          const existing = all.find(c => c && c.id === cashflowSteamId);
+          if (!existing || existing.amount !== steamAmount || existing.description !== desc || existing.date !== inv.date) {
+            this.upsertLocalRecord<CashflowRecord>('cashflow', {
+              id: cashflowSteamId,
+              storeId: inv.storeId,
+              date: inv.date,
+              type: 'outflow',
+              amount: steamAmount,
+              category: 'operasional',
+              description: desc,
+              recordedBy: 'Sistem Modal Stok',
+              createdAt: existing?.createdAt || inv.createdAt || new Date().toISOString(),
+            });
+          }
         }
-        this.syncToCloud('cashflow', cfRecord.id, cfRecord);
-        hasChanges = true;
-      } else {
-        const nextAll = all.filter(c => c.id !== cashflowSteamId);
-        if (nextAll.length !== all.length) {
-          all = nextAll;
-          this.deleteFromCloud('cashflow', cashflowSteamId);
-          hasChanges = true;
-        }
-      }
-
-      if (hasChanges) {
-        this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(all));
-        this.notifyListeners('cashflow');
+      } else if (all.some(c => c && c.id === cashflowSteamId)) {
+        this.deleteLocalAndCloudRecord('cashflow', cashflowSteamId);
       }
     } catch (e) {
       console.error('Error in syncInventoryModalToCashflow:', e);
@@ -2648,23 +2782,19 @@ export class StorageService {
   public static removeInventoryModalFromCashflow(inventoryId: string) {
     try {
       const cashflowModalId = `cf-modal-${inventoryId}`;
+      const legacyModalId = `cashflow-ball-${inventoryId}`;
       const cashflowOngkirId = `cf-ongkir-${inventoryId}`;
       const cashflowSteamId = `cf-steam-${inventoryId}`;
 
       const raw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-      let all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
-      const filtered = all.filter(c => 
-        c.id !== cashflowModalId && 
-        c.id !== `cashflow-ball-${inventoryId}` &&
-        c.id !== cashflowOngkirId &&
-        c.id !== cashflowSteamId
-      );
-      if (filtered.length !== all.length) {
-        this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(filtered));
-        this.deleteFromCloud('cashflow', cashflowModalId);
-        this.deleteFromCloud('cashflow', cashflowOngkirId);
-        this.deleteFromCloud('cashflow', cashflowSteamId);
-        this.notifyListeners('cashflow');
+      const all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
+      const hasLegacy = all.some(c => c && c.id === legacyModalId);
+
+      this.deleteLocalAndCloudRecord('cashflow', cashflowModalId);
+      this.deleteLocalAndCloudRecord('cashflow', cashflowOngkirId);
+      this.deleteLocalAndCloudRecord('cashflow', cashflowSteamId);
+      if (hasLegacy) {
+        this.deleteLocalAndCloudRecord('cashflow', legacyModalId);
       }
     } catch (e) {
       console.error('Error in removeInventoryModalFromCashflow:', e);
@@ -2674,18 +2804,29 @@ export class StorageService {
   // ADS & COINS
   static getAdsCoins(storeId: string): AdsCoinDeposit[] {
     const raw = this.safeGetItem(STORAGE_KEYS.ADS_COINS);
-    let all: AdsCoinDeposit[] = raw ? JSON.parse(raw) : DEFAULT_ADS_COIN;
-    if (!raw) {
-      this.saveAdsCoins(all);
+    const deletedIds = this.getDeletedRecordIds('ads_coins');
+    let all: AdsCoinDeposit[] = [];
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw);
+        all = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        all = [];
+      }
+    } else if (!this.hasCloudSyncedOnce('ads_coins')) {
+      all = DEFAULT_ADS_COIN.filter(a => !deletedIds.has(a.id));
+      this.safeSetItem(STORAGE_KEYS.ADS_COINS, JSON.stringify(all));
     }
-    return all.filter(a => a.storeId === storeId);
+    return all.filter(a => a && a.storeId === storeId && !deletedIds.has(a.id));
   }
 
   static saveAdsCoins(list: AdsCoinDeposit[]) {
     try {
-      this.safeSetItem(STORAGE_KEYS.ADS_COINS, JSON.stringify(list));
-      list.forEach(item => {
-        this.syncToCloud('ads_coins', item.id, item);
+      const deletedIds = this.getDeletedRecordIds('ads_coins');
+      const clean = list.filter(item => item && item.id && !deletedIds.has(item.id));
+      this.safeSetItem(STORAGE_KEYS.ADS_COINS, JSON.stringify(clean));
+      clean.forEach(item => {
+        this.syncRecordToCloud('ads_coins', item);
         this.syncAdsDepositToCashflow(item);
       });
       this.notifyListeners('ads_coins');
@@ -2696,182 +2837,159 @@ export class StorageService {
     }
   }
 
-  static addAdsCoin(item: AdsCoinDeposit) {
-    try {
-      const raw = this.safeGetItem(STORAGE_KEYS.ADS_COINS);
-      let all: AdsCoinDeposit[] = raw ? JSON.parse(raw) : DEFAULT_ADS_COIN;
-      all.unshift(item);
-      this.safeSetItem(STORAGE_KEYS.ADS_COINS, JSON.stringify(all));
-      this.syncToCloud('ads_coins', item.id, item);
-      this.syncAdsDepositToCashflow(item);
-      this.notifyListeners('ads_coins');
-      return true;
-    } catch (e) {
-      console.error('Error in addAdsCoin:', e);
-      return false;
+  static addAdsCoin(item: AdsCoinDeposit): boolean {
+    const saved = this.upsertLocalRecord<AdsCoinDeposit>('ads_coins', item);
+    if (saved) {
+      this.syncAdsDepositToCashflow(saved);
     }
+    return Boolean(saved);
   }
 
-  static deleteAdsCoin(id: string) {
-    try {
-      const raw = this.safeGetItem(STORAGE_KEYS.ADS_COINS);
-      let all: AdsCoinDeposit[] = raw ? JSON.parse(raw) : [];
-      all = all.filter(a => a.id !== id);
-      this.safeSetItem(STORAGE_KEYS.ADS_COINS, JSON.stringify(all));
-      this.deleteFromCloud('ads_coins', id);
-      this.removeAdsDepositFromCashflow(id);
-      this.notifyListeners('ads_coins');
-      return true;
-    } catch (e) {
-      console.error('Error in deleteAdsCoin:', e);
-      return false;
+  static updateAdsCoin(item: AdsCoinDeposit): boolean {
+    const saved = this.upsertLocalRecord<AdsCoinDeposit>('ads_coins', item);
+    if (saved) {
+      this.syncAdsDepositToCashflow(saved);
     }
+    return Boolean(saved);
+  }
+
+  static deleteAdsCoin(id: string): boolean {
+    this.deleteLocalAndCloudRecord('ads_coins', id);
+    this.removeAdsDepositFromCashflow(id);
+    return true;
+  }
+
+  static hasCashflowDemoSeeded(storeId: string): boolean {
+    if (!storeId) return true;
+    return this.safeGetItem(`${STORAGE_KEYS.CASHFLOW_DEMO_SEEDED_PREFIX}${storeId}`) === '1';
+  }
+
+  static markCashflowDemoSeeded(storeId: string): void {
+    if (!storeId) return;
+    this.safeSetItem(`${STORAGE_KEYS.CASHFLOW_DEMO_SEEDED_PREFIX}${storeId}`, '1');
   }
 
   // CASHFLOW
   static getCashflow(storeId: string): CashflowRecord[] {
     const raw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-    let all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
-    
-    // Pastikan semua top-up iklan & koin juga tersinkronisasi ke cashflow pengeluaran toko ini
-    try {
-      const deposits = this.getAdsCoins(storeId);
-      let modified = false;
-      for (const dep of deposits) {
-        const total = (dep.adsAmount || 0) + (dep.coinAmount || 0);
-        if (total > 0) {
-          const cfId = `cf-topup-${dep.id}`;
-          const hasRecord = all.some(c => c.id === cfId || c.id === `cashflow-topup-${dep.id}`);
-          if (!hasRecord) {
-            const parts: string[] = [];
-            if ((dep.adsAmount || 0) > 0) parts.push(`Iklan Rp ${formatNumber(dep.adsAmount)}`);
-            if ((dep.coinAmount || 0) > 0) parts.push(`Koin Rp ${formatNumber(dep.coinAmount)}`);
-            const desc = `Top-Up Saldo Iklan & Promosi (${parts.join(', ')})${dep.notes ? ` - ${dep.notes}` : ''}`.trim();
-            all.unshift({
-              id: cfId,
-              storeId: dep.storeId,
-              date: dep.date,
-              type: 'outflow',
-              amount: total,
-              category: 'topup_iklan',
-              description: desc,
-              recordedBy: 'Sistem Top-Up Saldo',
-              createdAt: dep.createdAt || new Date().toISOString(),
-            });
-            modified = true;
-          }
-        }
+    const deletedIds = this.getDeletedRecordIds('cashflow');
+    let all: CashflowRecord[] = [];
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        all = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        all = [];
       }
+    }
 
-      // Pastikan semua modal ball, ongkir ekspedisi, dan steam otomatis masuk ke cashflow pengeluaran toko ini
-      const inventory = this.getInventory(storeId);
-      for (const inv of inventory) {
-        // 1. Sync Modal Price
-        const modalAmount = inv.modalPrice || 0;
-        const cfModalId = `cf-modal-${inv.id}`;
-        if (modalAmount > 0) {
-          const existingIdx = all.findIndex(c => c.id === cfModalId || c.id === `cashflow-ball-${inv.id}`);
-          const desc = `Modal Ball - ${inv.ballType}${inv.pcsCount ? ` (${formatNumber(inv.pcsCount)} pcs)` : ''}${inv.notes ? ` - ${inv.notes}` : ''}`.trim();
-
-          if (existingIdx !== -1) {
-            if (all[existingIdx].type !== 'outflow' || all[existingIdx].amount !== modalAmount || all[existingIdx].category !== 'modal_ball') {
-              all[existingIdx].type = 'outflow';
-              all[existingIdx].amount = modalAmount;
-              all[existingIdx].category = 'modal_ball';
-              all[existingIdx].description = desc;
-              this.syncToCloud('cashflow', all[existingIdx].id, all[existingIdx]);
+    // Backfill linked ads/inventory cashflows strictly before cloud sync has completed and never resurrect tombstoned IDs
+    if (!this.hasCloudSyncedOnce('cashflow')) {
+      try {
+        const deposits = this.getAdsCoins(storeId);
+        let modified = false;
+        for (const dep of deposits) {
+          const adsCost = dep.adsPaymentCost !== undefined
+            ? dep.adsPaymentCost
+            : (dep.adsAmount > 0 ? (dep.adsAmount + Math.round(dep.adsAmount * 0.1) + 1000) : 0);
+          const total = adsCost + (dep.coinAmount || 0);
+          if (total > 0) {
+            const cfId = `cf-topup-${dep.id}`;
+            const legacyId = `cashflow-topup-${dep.id}`;
+            if (deletedIds.has(cfId) || deletedIds.has(legacyId)) continue;
+            const hasRecord = all.some(c => c && (c.id === cfId || c.id === legacyId));
+            if (!hasRecord) {
+              const parts: string[] = [];
+              if ((dep.adsAmount || 0) > 0) parts.push(`Iklan Rp ${formatNumber(dep.adsAmount)}`);
+              if ((dep.coinAmount || 0) > 0) parts.push(`Koin Rp ${formatNumber(dep.coinAmount)}`);
+              const desc = `Top-Up Saldo Iklan & Promosi (${parts.join(', ')})${dep.notes ? ` - ${dep.notes}` : ''}`.trim();
+              all.unshift({
+                id: cfId,
+                storeId: dep.storeId,
+                date: dep.date,
+                type: 'outflow',
+                amount: total,
+                category: 'topup_iklan',
+                description: desc,
+                recordedBy: 'Sistem Top-Up Saldo',
+                createdAt: dep.createdAt || new Date().toISOString(),
+              });
               modified = true;
             }
-          } else {
-            const newRecord: CashflowRecord = {
-              id: cfModalId,
-              storeId: inv.storeId,
-              date: inv.date,
-              type: 'outflow',
-              amount: modalAmount,
-              category: 'modal_ball',
-              description: desc,
-              recordedBy: 'Sistem Modal Stok',
-              createdAt: inv.createdAt || new Date().toISOString(),
-            };
-            all.unshift(newRecord);
-            this.syncToCloud('cashflow', newRecord.id, newRecord);
-            modified = true;
           }
         }
 
-        // 2. Sync Ongkos Kirim Stok / Ekspedisi
-        const shippingAmount = inv.shippingCost || 0;
-        const cfOngkirId = `cf-ongkir-${inv.id}`;
-        if (shippingAmount > 0) {
-          const existingOngkirIdx = all.findIndex(c => c.id === cfOngkirId);
-          const ongkirDesc = `Ongkos Kirim Stok / Ekspedisi - ${inv.ballType}`;
-          if (existingOngkirIdx !== -1) {
-            if (all[existingOngkirIdx].type !== 'outflow' || all[existingOngkirIdx].amount !== shippingAmount || all[existingOngkirIdx].category !== 'ongkir') {
-              all[existingOngkirIdx].type = 'outflow';
-              all[existingOngkirIdx].amount = shippingAmount;
-              all[existingOngkirIdx].category = 'ongkir';
-              all[existingOngkirIdx].description = ongkirDesc;
-              this.syncToCloud('cashflow', all[existingOngkirIdx].id, all[existingOngkirIdx]);
+        const inventory = this.getInventory(storeId);
+        for (const inv of inventory) {
+          const modalAmount = inv.modalPrice || 0;
+          const cfModalId = `cf-modal-${inv.id}`;
+          const legacyModalId = `cashflow-ball-${inv.id}`;
+          if (modalAmount > 0 && !deletedIds.has(cfModalId) && !deletedIds.has(legacyModalId)) {
+            const exists = all.some(c => c && (c.id === cfModalId || c.id === legacyModalId));
+            if (!exists) {
+              const desc = `Modal Ball - ${inv.ballType}${inv.pcsCount ? ` (${formatNumber(inv.pcsCount)} pcs)` : ''}${inv.notes ? ` - ${inv.notes}` : ''}`.trim();
+              all.unshift({
+                id: cfModalId,
+                storeId: inv.storeId,
+                date: inv.date,
+                type: 'outflow',
+                amount: modalAmount,
+                category: 'modal_ball',
+                description: desc,
+                recordedBy: 'Sistem Modal Stok',
+                createdAt: inv.createdAt || new Date().toISOString(),
+              });
               modified = true;
             }
-          } else {
-            const newOngkirRecord: CashflowRecord = {
-              id: cfOngkirId,
-              storeId: inv.storeId,
-              date: inv.date,
-              type: 'outflow',
-              amount: shippingAmount,
-              category: 'ongkir',
-              description: ongkirDesc,
-              recordedBy: 'Sistem Modal Stok',
-              createdAt: inv.createdAt || new Date().toISOString(),
-            };
-            all.unshift(newOngkirRecord);
-            this.syncToCloud('cashflow', newOngkirRecord.id, newOngkirRecord);
-            modified = true;
           }
-        }
 
-        // 3. Sync Steam & Finishing Stok
-        const steamAmount = inv.steamCost || 0;
-        const cfSteamId = `cf-steam-${inv.id}`;
-        if (steamAmount > 0) {
-          const existingSteamIdx = all.findIndex(c => c.id === cfSteamId);
-          const steamDesc = `Biaya Steam & Finishing Stok - ${inv.ballType}`;
-          if (existingSteamIdx !== -1) {
-            if (all[existingSteamIdx].type !== 'outflow' || all[existingSteamIdx].amount !== steamAmount) {
-              all[existingSteamIdx].type = 'outflow';
-              all[existingSteamIdx].amount = steamAmount;
-              all[existingSteamIdx].category = 'operasional';
-              all[existingSteamIdx].description = steamDesc;
-              this.syncToCloud('cashflow', all[existingSteamIdx].id, all[existingSteamIdx]);
+          const shippingAmount = inv.shippingCost || 0;
+          const cfOngkirId = `cf-ongkir-${inv.id}`;
+          if (shippingAmount > 0 && !deletedIds.has(cfOngkirId)) {
+            const exists = all.some(c => c && c.id === cfOngkirId);
+            if (!exists) {
+              all.unshift({
+                id: cfOngkirId,
+                storeId: inv.storeId,
+                date: inv.date,
+                type: 'outflow',
+                amount: shippingAmount,
+                category: 'ongkir',
+                description: `Ongkos Kirim Stok / Ekspedisi - ${inv.ballType}`,
+                recordedBy: 'Sistem Modal Stok',
+                createdAt: inv.createdAt || new Date().toISOString(),
+              });
               modified = true;
             }
-          } else {
-            const newSteamRecord: CashflowRecord = {
-              id: cfSteamId,
-              storeId: inv.storeId,
-              date: inv.date,
-              type: 'outflow',
-              amount: steamAmount,
-              category: 'operasional',
-              description: steamDesc,
-              recordedBy: 'Sistem Modal Stok',
-              createdAt: inv.createdAt || new Date().toISOString(),
-            };
-            all.unshift(newSteamRecord);
-            this.syncToCloud('cashflow', newSteamRecord.id, newSteamRecord);
-            modified = true;
+          }
+
+          const steamAmount = inv.steamCost || 0;
+          const cfSteamId = `cf-steam-${inv.id}`;
+          if (steamAmount > 0 && !deletedIds.has(cfSteamId)) {
+            const exists = all.some(c => c && c.id === cfSteamId);
+            if (!exists) {
+              all.unshift({
+                id: cfSteamId,
+                storeId: inv.storeId,
+                date: inv.date,
+                type: 'outflow',
+                amount: steamAmount,
+                category: 'operasional',
+                description: `Biaya Steam & Finishing Stok - ${inv.ballType}`,
+                recordedBy: 'Sistem Modal Stok',
+                createdAt: inv.createdAt || new Date().toISOString(),
+              });
+              modified = true;
+            }
           }
         }
-      }
 
-      if (modified) {
-        this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(all));
+        if (modified) {
+          this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(all));
+        }
+      } catch (e) {
+        console.error('Error syncing deposits or modal into getCashflow:', e);
       }
-    } catch (e) {
-      console.error('Error syncing deposits or modal into getCashflow:', e);
     }
 
     const getInputTime = (item: CashflowRecord) => {
@@ -2894,72 +3012,45 @@ export class StorageService {
     };
 
     return all
-      .filter(c => c.storeId === storeId)
+      .filter(c => c && c.storeId === storeId && !deletedIds.has(c.id))
       .sort((a, b) => getInputTime(b) - getInputTime(a));
   }
 
-  static addCashflow(c: CashflowRecord) {
-    try {
-      const raw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-      let all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
-      if (!c.createdAt) {
-        c.createdAt = new Date().toISOString();
-      }
-      all.unshift(c);
-      this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(all));
-      this.syncToCloud('cashflow', c.id, c);
-      this.notifyListeners('cashflow');
-
-      // Otomatis sinkronkan konsumsi pribadi kas toko ke total alokasi keuangan pribadi owner
-      if (c.type === 'outflow' && c.category === 'konsumsi_pribadi') {
-        this.syncKonsumsiPribadiToPersonalAllocation(c.storeId);
-      }
-      return true;
-    } catch (e) {
-      console.error('Error in addCashflow:', e);
-      return false;
+  static addCashflow(c: CashflowRecord): boolean {
+    const stamped: CashflowRecord = {
+      ...c,
+      createdAt: c.createdAt || new Date().toISOString(),
+    };
+    const saved = this.upsertLocalRecord<CashflowRecord>('cashflow', stamped);
+    if (saved && stamped.type === 'outflow' && stamped.category === 'konsumsi_pribadi') {
+      this.syncKonsumsiPribadiToPersonalAllocation(stamped.storeId);
     }
+    return Boolean(saved);
   }
 
-  static updateCashflow(c: CashflowRecord) {
-    try {
-      const raw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-      let all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
-      const idx = all.findIndex(item => item.id === c.id);
-      if (idx !== -1) {
-        all[idx] = c;
-        this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(all));
-        this.syncToCloud('cashflow', c.id, c);
-        this.notifyListeners('cashflow');
-
-        // Update sinkronisasi konsumsi pribadi ke alokasi keuangan pribadi
-        this.syncKonsumsiPribadiToPersonalAllocation(c.storeId);
-      }
-      return true;
-    } catch (e) {
-      console.error('Error in updateCashflow:', e);
-      return false;
+  static updateCashflow(c: CashflowRecord): boolean {
+    const saved = this.upsertLocalRecord<CashflowRecord>('cashflow', c);
+    if (saved) {
+      this.syncKonsumsiPribadiToPersonalAllocation(c.storeId);
     }
+    return Boolean(saved);
   }
 
-  static deleteCashflow(id: string) {
+  static deleteCashflow(id: string): boolean {
+    const raw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
+    let target: CashflowRecord | undefined;
     try {
-      const raw = this.safeGetItem(STORAGE_KEYS.CASHFLOW);
-      let all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
-      const target = all.find(c => c.id === id);
-      all = all.filter(c => c.id !== id);
-      this.safeSetItem(STORAGE_KEYS.CASHFLOW, JSON.stringify(all));
-      this.deleteFromCloud('cashflow', id);
-      this.notifyListeners('cashflow');
-
-      if (target) {
-        this.syncKonsumsiPribadiToPersonalAllocation(target.storeId);
-      }
-      return true;
-    } catch (e) {
-      console.error('Error in deleteCashflow:', e);
-      return false;
+      const all: CashflowRecord[] = raw ? JSON.parse(raw) : [];
+      target = all.find(c => c && c.id === id);
+    } catch {
+      target = undefined;
     }
+
+    this.deleteLocalAndCloudRecord('cashflow', id);
+    if (target) {
+      this.syncKonsumsiPribadiToPersonalAllocation(target.storeId);
+    }
+    return true;
   }
 
   // Helper untuk sinkronisasi konsumsi pribadi dari cashflow ke alokasi total keuangan pribadi
@@ -2975,23 +3066,23 @@ export class StorageService {
 
   static getTotalKonsumsiPribadi(storeId: string, filterDateFn?: (date: string) => boolean): number {
     const cashflows = this.getCashflow(storeId);
-    const filtered = cashflows.filter(c => 
-      c.type === 'outflow' && 
-      c.category === 'konsumsi_pribadi' && 
+    const filtered = cashflows.filter(c =>
+      c.type === 'outflow' &&
+      c.category === 'konsumsi_pribadi' &&
       (!filterDateFn || filterDateFn(c.date))
     );
     return filtered.reduce((sum, c) => sum + (c.amount || 0), 0);
   }
 
-  static cleanupLegacyPriveExpenses(storeId: string) {
+  static cleanupLegacyPriveExpenses(_storeId: string) {
     const raw = this.safeGetItem(STORAGE_KEYS.PERSONAL_EXPENSES);
     if (!raw) return;
     try {
       const all: PersonalExpenseRecord[] = JSON.parse(raw);
-      const filtered = all.filter(e => !(e.id.startsWith('pexp-cf-') || (e as any).sourceCashflowId));
-      if (filtered.length !== all.length) {
-        this.savePersonalExpenses(filtered);
-      }
+      const removed = all.filter(e => e && (e.id.startsWith('pexp-cf-') || (e as any).sourceCashflowId));
+      removed.forEach(e => {
+        this.deletePersonalExpense(e.id);
+      });
     } catch {
       // ignore
     }
@@ -3002,86 +3093,94 @@ export class StorageService {
   // ==========================================
   static getTagihan(storeId: string): TagihanRecord[] {
     const raw = this.safeGetItem(STORAGE_KEYS.TAGIHAN);
-    let all: TagihanRecord[] = raw ? JSON.parse(raw) : [];
-
-    // Auto-sync kasbon from cashflow to tagihan if not already present
-    try {
-      const cashflow = this.getCashflow(storeId);
-      const kasbonCashflows = cashflow.filter(c => 
-        c.type === 'outflow' && 
-        (c.category === 'gaji_pegawai' || c.category === 'gaji') && 
-        c.paymentType === 'kasbon'
-      );
-      let updated = false;
-      kasbonCashflows.forEach(cf => {
-        const exists = all.some(t => t.sourceRefId === cf.id || t.id === `tagihan-cf-${cf.id}`);
-        if (!exists) {
-          const newTagihan: TagihanRecord = {
-            id: `tagihan-cf-${cf.id}`,
-            storeId: cf.storeId,
-            date: cf.date,
-            type: 'kasbon',
-            title: `Kasbon - ${cf.employeeName || 'Pegawai'}`,
-            employeeId: cf.employeeId,
-            employeeName: cf.employeeName,
-            initialAmount: cf.amount,
-            currentBalance: cf.amount, // (+) Masuk ke tagihan (+)
-            status: 'unpaid',
-            notes: cf.description,
-            proofImageUrl: cf.proofImageUrl,
-            sourceRefId: cf.id,
-            createdAt: cf.createdAt || new Date().toISOString(),
-          };
-          all.unshift(newTagihan);
-          updated = true;
-        }
-      });
-      if (updated) {
-        this.safeSetItem(STORAGE_KEYS.TAGIHAN, JSON.stringify(all));
+    const deletedIds = this.getDeletedRecordIds('tagihan');
+    let all: TagihanRecord[] = [];
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        all = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        all = [];
       }
-    } catch (e) {
-      console.error('Error auto-syncing kasbon to tagihan:', e);
     }
 
-    return all.filter(t => t.storeId === storeId);
+    // Auto-sync kasbon from cashflow strictly before cloud sync has completed and skip tombstoned records
+    if (!this.hasCloudSyncedOnce('tagihan')) {
+      try {
+        const cashflow = this.getCashflow(storeId);
+        const kasbonCashflows = cashflow.filter(c =>
+          c.type === 'outflow' &&
+          (c.category === 'gaji_pegawai' || c.category === 'gaji') &&
+          c.paymentType === 'kasbon'
+        );
+        let updated = false;
+        kasbonCashflows.forEach(cf => {
+          const autoId = `tagihan-cf-${cf.id}`;
+          if (deletedIds.has(autoId) || deletedIds.has(`src:${cf.id}`)) return;
+          const exists = all.some(t => t && (t.sourceRefId === cf.id || t.id === autoId));
+          if (!exists) {
+            const newTagihan: TagihanRecord = {
+              id: autoId,
+              storeId: cf.storeId,
+              date: cf.date,
+              type: 'kasbon',
+              title: `Kasbon - ${cf.employeeName || 'Pegawai'}`,
+              employeeId: cf.employeeId,
+              employeeName: cf.employeeName,
+              initialAmount: cf.amount,
+              currentBalance: cf.amount,
+              status: 'unpaid',
+              notes: cf.description,
+              proofImageUrl: cf.proofImageUrl,
+              sourceRefId: cf.id,
+              createdAt: cf.createdAt || new Date().toISOString(),
+            };
+            all.unshift(newTagihan);
+            updated = true;
+          }
+        });
+        if (updated) {
+          this.safeSetItem(STORAGE_KEYS.TAGIHAN, JSON.stringify(all));
+        }
+      } catch (e) {
+        console.error('Error auto-syncing kasbon to tagihan:', e);
+      }
+    }
+
+    return all.filter(t => t && t.storeId === storeId && !deletedIds.has(t.id));
   }
 
   static saveTagihan(list: TagihanRecord[]): void {
-    this.safeSetItem(STORAGE_KEYS.TAGIHAN, JSON.stringify(list));
-    list.forEach(t => this.syncToCloud('tagihan', t.id, t));
+    const deletedIds = this.getDeletedRecordIds('tagihan');
+    const clean = list.filter(t => t && t.id && !deletedIds.has(t.id));
+    this.safeSetItem(STORAGE_KEYS.TAGIHAN, JSON.stringify(clean));
+    clean.forEach(t => this.syncRecordToCloud('tagihan', t));
     this.notifyListeners('tagihan');
   }
 
   static addTagihan(record: TagihanRecord): void {
-    const raw = this.safeGetItem(STORAGE_KEYS.TAGIHAN);
-    let all: TagihanRecord[] = raw ? JSON.parse(raw) : [];
-    all.unshift(record);
-    this.safeSetItem(STORAGE_KEYS.TAGIHAN, JSON.stringify(all));
-    this.syncToCloud('tagihan', record.id, record);
-    this.notifyListeners('tagihan');
+    this.upsertLocalRecord<TagihanRecord>('tagihan', record);
   }
 
   static updateTagihan(record: TagihanRecord): void {
-    const raw = this.safeGetItem(STORAGE_KEYS.TAGIHAN);
-    let all: TagihanRecord[] = raw ? JSON.parse(raw) : [];
-    const idx = all.findIndex(t => t.id === record.id);
-    if (idx !== -1) {
-      all[idx] = record;
-    } else {
-      all.unshift(record);
-    }
-    this.safeSetItem(STORAGE_KEYS.TAGIHAN, JSON.stringify(all));
-    this.syncToCloud('tagihan', record.id, record);
-    this.notifyListeners('tagihan');
+    this.upsertLocalRecord<TagihanRecord>('tagihan', record);
   }
 
   static deleteTagihan(id: string): void {
     const raw = this.safeGetItem(STORAGE_KEYS.TAGIHAN);
-    let all: TagihanRecord[] = raw ? JSON.parse(raw) : [];
-    all = all.filter(t => t.id !== id);
-    this.safeSetItem(STORAGE_KEYS.TAGIHAN, JSON.stringify(all));
-    this.deleteFromCloud('tagihan', id);
-    this.notifyListeners('tagihan');
+    let target: TagihanRecord | undefined;
+    try {
+      const all: TagihanRecord[] = raw ? JSON.parse(raw) : [];
+      target = all.find(t => t && t.id === id);
+    } catch {
+      target = undefined;
+    }
+
+    if (target?.sourceRefId) {
+      this.recordDeletedRecordId('tagihan', `src:${target.sourceRefId}`);
+      this.recordDeletedRecordId('tagihan', `tagihan-cf-${target.sourceRefId}`);
+    }
+    this.deleteLocalAndCloudRecord('tagihan', id);
   }
 
   // 2. Ketika ada kasbon uang masuk ke tagihan (+)
@@ -3095,6 +3194,7 @@ export class StorageService {
     notes?: string;
     proofImageUrl?: string;
     recordToCashflow?: boolean;
+    sourceRefId?: string;
   }): { tagihan: TagihanRecord; cashflow?: CashflowRecord } {
     const timestamp = Date.now();
     const id = `kb-${timestamp}`;
@@ -3132,11 +3232,11 @@ export class StorageService {
       employeeId: params.employeeId,
       employeeName: params.employeeName,
       initialAmount: params.amount,
-      currentBalance: params.amount, // (+) masuk ke tagihan (+)
+      currentBalance: params.amount,
       status: 'unpaid',
       notes: params.notes,
       proofImageUrl: params.proofImageUrl,
-      sourceRefId: cfRecord?.id,
+      sourceRefId: cfRecord?.id || params.sourceRefId,
       createdAt: new Date().toISOString(),
     };
     this.addTagihan(tagihanRecord);
@@ -3617,43 +3717,36 @@ export class StorageService {
 
   static getPersonalExpenses(storeId: string): PersonalExpenseRecord[] {
     const raw = this.safeGetItem(STORAGE_KEYS.PERSONAL_EXPENSES);
-    const all: PersonalExpenseRecord[] = raw ? JSON.parse(raw) : [];
-    return all.filter(e => e.storeId === storeId);
+    if (!raw) return [];
+    try {
+      const deletedIds = this.getDeletedRecordIds('personal_expenses');
+      const all: PersonalExpenseRecord[] = JSON.parse(raw);
+      return Array.isArray(all)
+        ? all.filter(e => e && e.storeId === storeId && !deletedIds.has(e.id))
+        : [];
+    } catch {
+      return [];
+    }
   }
 
   static savePersonalExpenses(list: PersonalExpenseRecord[]) {
-    this.safeSetItem(STORAGE_KEYS.PERSONAL_EXPENSES, JSON.stringify(list));
+    const deletedIds = this.getDeletedRecordIds('personal_expenses');
+    const clean = list.filter(item => item && item.id && !deletedIds.has(item.id));
+    this.safeSetItem(STORAGE_KEYS.PERSONAL_EXPENSES, JSON.stringify(clean));
+    clean.forEach(item => this.syncRecordToCloud('personal_expenses', item));
     this.notifyListeners('personal_expenses');
   }
 
   static addPersonalExpense(item: PersonalExpenseRecord) {
-    const raw = this.safeGetItem(STORAGE_KEYS.PERSONAL_EXPENSES);
-    let all: PersonalExpenseRecord[] = raw ? JSON.parse(raw) : [];
-    all.unshift(item);
-    this.safeSetItem(STORAGE_KEYS.PERSONAL_EXPENSES, JSON.stringify(all));
-    this.syncToCloud('personal_expenses', item.id, item);
-    this.notifyListeners('personal_expenses');
+    this.upsertLocalRecord<PersonalExpenseRecord>('personal_expenses', item);
   }
 
   static updatePersonalExpense(item: PersonalExpenseRecord) {
-    const raw = this.safeGetItem(STORAGE_KEYS.PERSONAL_EXPENSES);
-    let all: PersonalExpenseRecord[] = raw ? JSON.parse(raw) : [];
-    const idx = all.findIndex(e => e.id === item.id);
-    if (idx !== -1) {
-      all[idx] = item;
-      this.safeSetItem(STORAGE_KEYS.PERSONAL_EXPENSES, JSON.stringify(all));
-      this.syncToCloud('personal_expenses', item.id, item);
-      this.notifyListeners('personal_expenses');
-    }
+    this.upsertLocalRecord<PersonalExpenseRecord>('personal_expenses', item);
   }
 
   static deletePersonalExpense(id: string) {
-    const raw = this.safeGetItem(STORAGE_KEYS.PERSONAL_EXPENSES);
-    let all: PersonalExpenseRecord[] = raw ? JSON.parse(raw) : [];
-    all = all.filter(e => e.id !== id);
-    this.safeSetItem(STORAGE_KEYS.PERSONAL_EXPENSES, JSON.stringify(all));
-    this.deleteFromCloud('personal_expenses', id);
-    this.notifyListeners('personal_expenses');
+    this.deleteLocalAndCloudRecord('personal_expenses', id);
   }
 
   static calculatePersonalFinance(storeId: string, filterDateFn?: (date: string) => boolean) {
@@ -3729,49 +3822,52 @@ export class StorageService {
   // STEAM & SORTIR RECORDS
   static getSteamSortir(storeId: string): SteamSortirRecord[] {
     const raw = this.safeGetItem(STORAGE_KEYS.STEAM_SORTIR);
-    const all: SteamSortirRecord[] = raw ? JSON.parse(raw) : [];
-    return all.filter(s => s.storeId === storeId);
+    if (!raw) return [];
+    try {
+      const deletedIds = this.getDeletedRecordIds('steam_sortir');
+      const all: SteamSortirRecord[] = JSON.parse(raw);
+      return Array.isArray(all)
+        ? all.filter(s => s && s.storeId === storeId && !deletedIds.has(s.id))
+        : [];
+    } catch {
+      return [];
+    }
   }
 
   static saveSteamSortir(list: SteamSortirRecord[]) {
-    this.safeSetItem(STORAGE_KEYS.STEAM_SORTIR, JSON.stringify(list));
-    list.forEach(item => this.syncToCloud('steam_sortir', item.id, item));
+    const deletedIds = this.getDeletedRecordIds('steam_sortir');
+    const clean = list.filter(item => item && item.id && !deletedIds.has(item.id));
+    this.safeSetItem(STORAGE_KEYS.STEAM_SORTIR, JSON.stringify(clean));
+    clean.forEach(item => this.syncRecordToCloud('steam_sortir', item));
     this.notifyListeners('steam_sortir');
   }
 
   static addSteamSortir(item: SteamSortirRecord) {
-    const raw = this.safeGetItem(STORAGE_KEYS.STEAM_SORTIR);
-    let all: SteamSortirRecord[] = raw ? JSON.parse(raw) : [];
-    all.unshift(item);
-    this.saveSteamSortir(all);
+    this.upsertLocalRecord<SteamSortirRecord>('steam_sortir', item);
     this.syncSortirToBallData(item);
   }
 
   static updateSteamSortir(item: SteamSortirRecord) {
-    const raw = this.safeGetItem(STORAGE_KEYS.STEAM_SORTIR);
-    let all: SteamSortirRecord[] = raw ? JSON.parse(raw) : [];
-    const idx = all.findIndex(s => s.id === item.id);
-    if (idx !== -1) {
-      all[idx] = item;
-      this.saveSteamSortir(all);
-      this.syncSortirToBallData(item);
-    }
+    this.upsertLocalRecord<SteamSortirRecord>('steam_sortir', item);
+    this.syncSortirToBallData(item);
   }
 
   static deleteSteamSortir(id: string) {
-    const raw = this.safeGetItem(STORAGE_KEYS.STEAM_SORTIR);
-    let all: SteamSortirRecord[] = raw ? JSON.parse(raw) : [];
-    all = all.filter(s => s.id !== id);
-    this.saveSteamSortir(all);
-    this.deleteFromCloud('steam_sortir', id);
+    this.deleteLocalAndCloudRecord('steam_sortir', id);
 
-    // Hapus juga data ball otomatis yang berasal dari sortir record ini
+    // Record tombstone & permanently delete any linked ball_data records from local and cloud
+    this.recordDeletedRecordId('ball_data', `sortir:${id}`);
+    this.recordDeletedRecordId('ball_data', `ball-${id}`);
     const rawBall = this.safeGetItem(STORAGE_KEYS.BALL_DATA);
     if (rawBall) {
-      const allBalls: BallDataRecord[] = JSON.parse(rawBall);
-      const filteredBalls = allBalls.filter(b => b.sortirRecordId !== id);
-      if (filteredBalls.length !== allBalls.length) {
-        this.saveBallData(filteredBalls);
+      try {
+        const allBalls: BallDataRecord[] = JSON.parse(rawBall);
+        const linked = allBalls.filter(b => b && (b.sortirRecordId === id || b.id === `ball-${id}`));
+        linked.forEach(b => {
+          this.deleteBallData(b.id);
+        });
+      } catch {
+        // ignore
       }
     }
   }
@@ -3779,99 +3875,118 @@ export class StorageService {
   // DAFTAR BALL (BALL QUALITY & CLASS DATA - OTOMATIS DARI SORTIR & QC)
   static getBallData(storeId: string): BallDataRecord[] {
     const raw = this.safeGetItem(STORAGE_KEYS.BALL_DATA);
-    let all: BallDataRecord[] = raw ? JSON.parse(raw) : DEFAULT_BALL_DATA;
-    if (!raw) {
+    const deletedIds = this.getDeletedRecordIds('ball_data');
+    let all: BallDataRecord[] = [];
+    if (raw !== null) {
+      try {
+        const parsed = JSON.parse(raw);
+        all = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        all = [];
+      }
+    } else if (!this.hasCloudSyncedOnce('ball_data')) {
+      all = DEFAULT_BALL_DATA.filter(b => !deletedIds.has(b.id));
       this.safeSetItem(STORAGE_KEYS.BALL_DATA, JSON.stringify(all));
     }
 
-    // Pastikan seluruh catatan Sortir & QC toko ini otomatis tersinkron ke Daftar Ball
-    const sortirRecords = this.getSteamSortir(storeId);
-    let hasNewSync = false;
-    sortirRecords.forEach(item => {
-      if (!item.ballName) return;
-      const pcsKepala = item.pcsKepala || 0;
-      const pcsBadan = item.pcsBadan || 0;
-      const pcsKaki = item.pcsKaki || 0;
-      const sumClass = pcsKepala + pcsBadan + pcsKaki;
-      const pcsTotal = sumClass > 0 ? sumClass : (item.pcsTotal || item.totalPcsProcessed || 0);
-      if (pcsTotal <= 0 && sumClass <= 0) return;
+    // Backfill sortir -> ball_data strictly before cloud sync completes and never resurrect tombstoned items
+    if (!this.hasCloudSyncedOnce('ball_data')) {
+      const sortirRecords = this.getSteamSortir(storeId);
+      let hasNewSync = false;
+      sortirRecords.forEach(item => {
+        if (!item.ballName) return;
+        const autoId = `ball-${item.id}`;
+        if (deletedIds.has(autoId) || deletedIds.has(`sortir:${item.id}`)) return;
+        const pcsKepala = item.pcsKepala || 0;
+        const pcsBadan = item.pcsBadan || 0;
+        const pcsKaki = item.pcsKaki || 0;
+        const sumClass = pcsKepala + pcsBadan + pcsKaki;
+        const pcsTotal = sumClass > 0 ? sumClass : (item.pcsTotal || item.totalPcsProcessed || 0);
+        if (pcsTotal <= 0 && sumClass <= 0) return;
 
-      const qualityGrade = evaluateBallQuality(pcsKepala, pcsTotal);
-      const existingIdx = all.findIndex(
-        b => b.storeId === item.storeId && (
-          b.sortirRecordId === item.id ||
-          (item.inventoryBallId && b.inventoryBallId === item.inventoryBallId) ||
-          b.ballName.trim().toLowerCase() === item.ballName!.trim().toLowerCase()
-        )
-      );
+        const qualityGrade = evaluateBallQuality(pcsKepala, pcsTotal);
+        const existingIdx = all.findIndex(
+          b => b && b.storeId === item.storeId && (
+            b.sortirRecordId === item.id ||
+            (item.inventoryBallId && b.inventoryBallId === item.inventoryBallId) ||
+            b.ballName.trim().toLowerCase() === item.ballName!.trim().toLowerCase()
+          )
+        );
 
-      if (existingIdx === -1) {
-        all.unshift({
-          id: `ball-${item.id}`,
-          storeId: item.storeId,
-          date: item.date,
-          ballName: item.ballName.trim(),
-          weightKg: item.ballWeightKg || 45,
-          pcsTotal,
-          pcsKepala,
-          pcsBadan,
-          pcsKaki,
-          qualityGrade,
-          inventoryBallId: item.inventoryBallId || item.ballInventoryId,
-          sortirRecordId: item.id,
-          notes: item.notes || '',
-          recordedBy: item.recordedBy,
-          createdAt: item.createdAt,
-        });
-        hasNewSync = true;
+        if (existingIdx === -1) {
+          all.unshift({
+            id: autoId,
+            storeId: item.storeId,
+            date: item.date,
+            ballName: item.ballName.trim(),
+            weightKg: item.ballWeightKg || 45,
+            pcsTotal,
+            pcsKepala,
+            pcsBadan,
+            pcsKaki,
+            qualityGrade,
+            inventoryBallId: item.inventoryBallId || item.ballInventoryId,
+            sortirRecordId: item.id,
+            notes: item.notes || '',
+            recordedBy: item.recordedBy,
+            createdAt: item.createdAt,
+          });
+          hasNewSync = true;
+        }
+      });
+
+      if (hasNewSync) {
+        this.safeSetItem(STORAGE_KEYS.BALL_DATA, JSON.stringify(all));
       }
-    });
-
-    if (hasNewSync) {
-      this.safeSetItem(STORAGE_KEYS.BALL_DATA, JSON.stringify(all));
     }
 
     return all
-      .filter(b => b.storeId === storeId)
+      .filter(b => b && b.storeId === storeId && !deletedIds.has(b.id))
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }
 
   static saveBallData(list: BallDataRecord[]) {
-    this.safeSetItem(STORAGE_KEYS.BALL_DATA, JSON.stringify(list));
-    list.forEach(item => this.syncToCloud('ball_data', item.id, item));
+    const deletedIds = this.getDeletedRecordIds('ball_data');
+    const clean = list.filter(item => item && item.id && !deletedIds.has(item.id));
+    this.safeSetItem(STORAGE_KEYS.BALL_DATA, JSON.stringify(clean));
+    clean.forEach(item => this.syncRecordToCloud('ball_data', item));
     this.notifyListeners('ball_data');
   }
 
   static addOrUpdateBallData(item: BallDataRecord) {
-    const raw = this.safeGetItem(STORAGE_KEYS.BALL_DATA);
-    let all: BallDataRecord[] = raw ? JSON.parse(raw) : DEFAULT_BALL_DATA;
     const computedQuality = evaluateBallQuality(item.pcsKepala, item.pcsTotal);
     const updatedItem: BallDataRecord = {
       ...item,
       qualityGrade: computedQuality,
     };
-    const idx = all.findIndex(b => b.id === updatedItem.id);
-    if (idx !== -1) {
-      all[idx] = updatedItem;
-    } else {
-      all.unshift(updatedItem);
-    }
-    this.saveBallData(all);
+    this.upsertLocalRecord<BallDataRecord>('ball_data', updatedItem);
   }
 
   static deleteBallData(id: string) {
     const raw = this.safeGetItem(STORAGE_KEYS.BALL_DATA);
-    let all: BallDataRecord[] = raw ? JSON.parse(raw) : DEFAULT_BALL_DATA;
-    all = all.filter(b => b.id !== id);
-    this.saveBallData(all);
-    this.deleteFromCloud('ball_data', id);
+    let target: BallDataRecord | undefined;
+    try {
+      const all: BallDataRecord[] = raw ? JSON.parse(raw) : [];
+      target = all.find(b => b && b.id === id);
+    } catch {
+      target = undefined;
+    }
+
+    if (target?.sortirRecordId) {
+      this.recordDeletedRecordId('ball_data', `sortir:${target.sortirRecordId}`);
+      this.recordDeletedRecordId('ball_data', `ball-${target.sortirRecordId}`);
+    }
+    this.deleteLocalAndCloudRecord('ball_data', id);
   }
 
   private static syncSortirToBallData(item: SteamSortirRecord) {
     if (!item.ballName) return;
+    if (this.isRecordDeleted('ball_data', `sortir:${item.id}`) || this.isRecordDeleted('ball_data', `ball-${item.id}`)) {
+      return;
+    }
 
     const raw = this.safeGetItem(STORAGE_KEYS.BALL_DATA);
-    let all: BallDataRecord[] = raw ? JSON.parse(raw) : DEFAULT_BALL_DATA;
+    const all: BallDataRecord[] = raw ? JSON.parse(raw) : [];
 
     const pcsKepala = item.pcsKepala || 0;
     const pcsBadan = item.pcsBadan || 0;
@@ -3882,38 +3997,36 @@ export class StorageService {
 
     const qualityGrade = evaluateBallQuality(pcsKepala, pcsTotal);
 
-    const existingIdx = all.findIndex(
-      b => b.storeId === item.storeId && (
+    const existing = all.find(
+      b => b && b.storeId === item.storeId && (
         b.sortirRecordId === item.id ||
         (item.inventoryBallId && b.inventoryBallId === item.inventoryBallId) ||
         b.ballName.trim().toLowerCase() === item.ballName!.trim().toLowerCase()
       )
     );
 
+    const resolvedId = existing ? existing.id : `ball-${item.id}`;
+    if (this.isRecordDeleted('ball_data', resolvedId)) return;
+
     const ballRecord: BallDataRecord = {
-      id: existingIdx !== -1 ? all[existingIdx].id : `ball-${Date.now()}`,
+      id: resolvedId,
       storeId: item.storeId,
       date: item.date,
       ballName: item.ballName.trim(),
-      weightKg: item.ballWeightKg || (existingIdx !== -1 ? all[existingIdx].weightKg : 45),
+      weightKg: item.ballWeightKg || existing?.weightKg || 45,
       pcsTotal,
       pcsKepala,
       pcsBadan,
       pcsKaki,
       qualityGrade,
-      inventoryBallId: item.inventoryBallId || item.ballInventoryId || (existingIdx !== -1 ? all[existingIdx].inventoryBallId : undefined),
+      inventoryBallId: item.inventoryBallId || item.ballInventoryId || existing?.inventoryBallId,
       sortirRecordId: item.id,
-      notes: item.notes || (existingIdx !== -1 ? all[existingIdx].notes : ''),
+      notes: item.notes || existing?.notes || '',
       recordedBy: item.recordedBy,
-      createdAt: existingIdx !== -1 ? all[existingIdx].createdAt : item.createdAt,
+      createdAt: existing?.createdAt || item.createdAt,
     };
 
-    if (existingIdx !== -1) {
-      all[existingIdx] = ballRecord;
-    } else {
-      all.unshift(ballRecord);
-    }
-    this.saveBallData(all);
+    this.upsertLocalRecord<BallDataRecord>('ball_data', ballRecord);
   }
 
   // CALCULATIONS & BALANCES
@@ -4656,16 +4769,45 @@ export class StorageService {
   // ==========================================
   // REAL-TIME OPTIMIZED LIVE CHAT TIM TOKO
   // ==========================================
+  private static getDeletedChatIds(storeId: string): Set<string> {
+    try {
+      const raw = this.safeGetItem(`${STORAGE_KEYS.DELETED_CHAT_PREFIX}${storeId}`);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? new Set(parsed) : new Set();
+    } catch {
+      return new Set();
+    }
+  }
+
+  private static recordDeletedChatIds(storeId: string, ids: string[]): void {
+    if (!storeId || ids.length === 0) return;
+    try {
+      const set = this.getDeletedChatIds(storeId);
+      ids.forEach(id => {
+        if (id) set.add(id);
+      });
+      this.safeSetItem(`${STORAGE_KEYS.DELETED_CHAT_PREFIX}${storeId}`, JSON.stringify(Array.from(set)));
+    } catch {}
+  }
+
   static getChatMessages(storeId: string): ChatMessage[] {
+    const deletedIds = this.getDeletedChatIds(storeId);
     try {
       const data = this.safeGetItem(`${STORAGE_KEYS.CHAT_MESSAGES}_${storeId}`);
       if (data) {
-        return JSON.parse(data);
+        const parsed: ChatMessage[] = JSON.parse(data);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(m => m && !deletedIds.has(m.id));
+        }
       }
     } catch {}
 
-    // Initial default greeting to keep chat active and welcoming
-    const initialWelcome: ChatMessage[] = [
+    // Initial default greeting only if not previously deleted
+    if (deletedIds.has('msg-welcome-sys')) {
+      return [];
+    }
+    return [
       {
         id: 'msg-welcome-sys',
         storeId,
@@ -4677,13 +4819,14 @@ export class StorageService {
         tag: 'umum',
       },
     ];
-    return initialWelcome;
   }
 
   static saveChatMessagesLocally(storeId: string, messages: ChatMessage[]): void {
     try {
+      const deletedIds = this.getDeletedChatIds(storeId);
+      const clean = messages.filter(m => m && !deletedIds.has(m.id));
       // Keep strictly maximum 80 messages to keep memory and storage feather-light
-      const capped = messages.slice(-80);
+      const capped = clean.slice(-80);
       this.safeSetItem(`${STORAGE_KEYS.CHAT_MESSAGES}_${storeId}`, JSON.stringify(capped));
     } catch {}
   }
@@ -4746,7 +4889,9 @@ export class StorageService {
       if (e.key === `${STORAGE_KEYS.CHAT_MESSAGES}_${storeId}`) {
         try {
           if (e.newValue) {
-            onMessages(JSON.parse(e.newValue));
+            const deletedIds = this.getDeletedChatIds(storeId);
+            const parsed: ChatMessage[] = JSON.parse(e.newValue);
+            onMessages(Array.isArray(parsed) ? parsed.filter(m => m && !deletedIds.has(m.id)) : []);
           }
         } catch {}
       }
@@ -4761,22 +4906,32 @@ export class StorageService {
         firestoreUnsub = onSnapshot(
           colRef,
           (snapshot) => {
-            if (!snapshot.empty) {
-              const remoteMsgs: ChatMessage[] = [];
-              snapshot.forEach((docSnap) => {
-                const data = docSnap.data() as ChatMessage;
-                if (data && data.text) {
-                  remoteMsgs.push(data);
-                }
-              });
+            const isServerConfirmed = !snapshot.metadata.fromCache && this.isNetworkOnline();
+            const deletedIds = this.getDeletedChatIds(storeId);
+            const remoteMsgs: ChatMessage[] = [];
 
-              if (remoteMsgs.length > 0) {
-                // Sort by timestamp ascending
-                remoteMsgs.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
-                const capped = remoteMsgs.slice(-80);
-                this.saveChatMessagesLocally(storeId, capped);
-                onMessages(capped);
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data() as ChatMessage;
+              const resolvedId = data?.id || docSnap.id;
+              if (resolvedId && deletedIds.has(resolvedId)) {
+                deleteDoc(docSnap.ref).catch(() => {});
+                return;
               }
+              if (data && data.text) {
+                remoteMsgs.push({ ...data, id: resolvedId });
+              }
+            });
+
+            if (remoteMsgs.length > 0) {
+              remoteMsgs.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+              const capped = remoteMsgs.slice(-80);
+              this.saveChatMessagesLocally(storeId, capped);
+              onMessages(capped);
+            } else if (isServerConfirmed) {
+              // Server confirmed there are zero non-deleted chat docs in cloud
+              const localWelcome = this.getChatMessages(storeId).filter(m => m.id === 'msg-welcome-sys');
+              this.saveChatMessagesLocally(storeId, localWelcome);
+              onMessages(localWelcome);
             }
           },
           (err) => {
@@ -4796,8 +4951,33 @@ export class StorageService {
     };
   }
 
+  static async deleteChatMessages(storeId: string, messageIds: string[]): Promise<void> {
+    if (!storeId || messageIds.length === 0) return;
+    const idSet = new Set(messageIds);
+    this.recordDeletedChatIds(storeId, messageIds);
+
+    const remaining = this.getChatMessages(storeId).filter(m => !idSet.has(m.id));
+    this.saveChatMessagesLocally(storeId, remaining);
+
+    if (db) {
+      const firestoreDb = db;
+      await Promise.all(
+        messageIds.map(id =>
+          deleteDoc(doc(firestoreDb, 'stores', storeId, 'chat_messages', id)).catch(() => {})
+        )
+      );
+    }
+  }
+
   static async clearChatMessages(storeId: string): Promise<void> {
-    const welcome = [
+    const existingLocalIds = this.getChatMessages(storeId)
+      .map(m => m.id)
+      .filter(id => id !== 'msg-welcome-sys');
+    if (existingLocalIds.length > 0) {
+      this.recordDeletedChatIds(storeId, existingLocalIds);
+    }
+
+    const welcome: ChatMessage[] = [
       {
         id: 'msg-welcome-sys',
         storeId,
@@ -4806,7 +4986,7 @@ export class StorageService {
         senderRole: 'Sistem',
         text: 'Riwayat obrolan telah dibersihkan oleh Owner.',
         timestamp: Date.now(),
-        tag: 'umum' as const,
+        tag: 'umum',
       },
     ];
     this.saveChatMessagesLocally(storeId, welcome);
@@ -4815,9 +4995,12 @@ export class StorageService {
       try {
         const colRef = collection(db, 'stores', storeId, 'chat_messages');
         const snap = await getDocs(colRef);
-        snap.forEach(async (d) => {
-          await deleteDoc(d.ref).catch(() => {});
+        const cloudIds = snap.docs.map(d => {
+          const data = d.data() as ChatMessage;
+          return data?.id || d.id;
         });
+        this.recordDeletedChatIds(storeId, cloudIds);
+        await Promise.all(snap.docs.map(d => deleteDoc(d.ref).catch(() => {})));
       } catch {}
     }
   }

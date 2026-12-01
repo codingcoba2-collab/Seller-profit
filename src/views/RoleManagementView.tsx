@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService } from '../services/storage';
 import { registerSubViewBackHandler } from '../services/navigation';
-import { Employee, UserRole, SalaryType, IncentiveType, CurrentUser, IncentiveConfig, TierCalculationMode } from '../types';
-import { formatRupiah, formatNumber, roleLabels, roleBadgeColors } from '../utils/formatters';
+import { Employee, UserRole, SalaryType, IncentiveType, CurrentUser, IncentiveConfig, TierCalculationMode, AssistenExtraJobMode } from '../types';
+import { formatRupiah, formatNumber, roleLabels, roleBadgeColors, assistenExtraJobModeLabels } from '../utils/formatters';
 import { CommaNumberInput } from '../components/CommaNumberInput';
 import { 
   Users, 
@@ -35,7 +35,7 @@ interface RoleManagementViewProps {
   onNotify: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-const ALL_ROLES: UserRole[] = ['owner', 'manager', 'investor', 'host', 'admin_toko', 'sortir', 'steam', 'bongkar_ball', 'training'];
+const ALL_ROLES: UserRole[] = ['owner', 'manager', 'investor', 'host', 'admin_toko', 'sortir', 'steam', 'bongkar_ball', 'assisten', 'training'];
 
 export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
   currentUser,
@@ -114,6 +114,13 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       satuanIncentiveType?: 'per_pcs_sold' | 'per_package_sold' | 'percentage';
       bundlingRate?: number;
       bundlingIncentiveType?: 'per_package_sold' | 'per_pcs_sold' | 'percentage';
+      hasExtraJob?: boolean;
+      extraJobMode?: AssistenExtraJobMode;
+      extraJobFixedRate?: number;
+      extraJobPerItemRate?: number;
+      extraJobManualItemCount?: number;
+      extraJobOwnerAmount?: number;
+      extraJobDescription?: string;
     }
   }>({
     host: { 
@@ -146,6 +153,18 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
     sortir: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs sortir' },
     steam: { type: 'per_ball_pcs', rate: 200, description: 'Insentif per pcs steam' },
     bongkar_ball: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs bongkar ball' },
+    assisten: {
+      type: 'none',
+      rate: 0,
+      description: 'Pendukung operasional / assisten + opsi Extra Job',
+      hasExtraJob: false,
+      extraJobMode: 'fixed_amount',
+      extraJobFixedRate: 50000,
+      extraJobPerItemRate: 150,
+      extraJobManualItemCount: 0,
+      extraJobOwnerAmount: 0,
+      extraJobDescription: '',
+    },
     training: { type: 'none', rate: 0, description: 'Insentif / honor pendampingan training' },
     owner: { type: 'none', rate: 0, description: 'Tanpa insentif tambahan' },
   });
@@ -212,6 +231,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       return {
         ...prev,
         [role]: {
+          ...cur,
           type,
           rate: rate !== undefined ? rate : cur.rate,
           description: description !== undefined ? description : cur.description,
@@ -261,6 +281,18 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       sortir: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs sortir' },
       steam: { type: 'per_ball_pcs', rate: 200, description: 'Insentif per pcs steam' },
       bongkar_ball: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs bongkar ball' },
+      assisten: {
+        type: 'none',
+        rate: 0,
+        description: 'Pendukung operasional / assisten + opsi Extra Job',
+        hasExtraJob: false,
+        extraJobMode: 'fixed_amount',
+        extraJobFixedRate: 50000,
+        extraJobPerItemRate: 150,
+        extraJobManualItemCount: 0,
+        extraJobOwnerAmount: 0,
+        extraJobDescription: '',
+      },
       training: { type: 'none', rate: 0, description: 'Insentif / honor pendampingan training' },
       owner: { type: 'none', rate: 0, description: 'Tanpa insentif tambahan' },
     });
@@ -303,12 +335,53 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
     setTrainingTraineeNames(savedNames.length > 0 ? savedNames : ['']);
     setTrainingTrainerId(emp.trainingTrainerId || '');
     setTrainingTrainerName(emp.trainingTrainerName || '');
-    if (emp.incentiveConfigs) {
-      setIncentiveMap(prev => ({
-        ...prev,
-        ...emp.incentiveConfigs,
-      }));
-    }
+    setIncentiveMap({
+      host: {
+        type: 'per_pcs_sold',
+        rate: 1000,
+        description: 'Insentif per pcs terjual',
+        hasTierRule: false,
+        tierThresholdPackages: 15,
+        tierRate: 3000,
+        tierRateBundling: 3000,
+        tierRateSatuan: 1500,
+        tierCalculationMode: 'excess_only',
+        hasSeparateBundlingSatuan: false,
+        satuanRate: 1000,
+        satuanIncentiveType: 'per_pcs_sold',
+        bundlingRate: 2500,
+        bundlingIncentiveType: 'per_package_sold',
+      },
+      admin_toko: {
+        type: 'per_package_sold',
+        rate: 500,
+        description: 'Insentif per paket',
+        hasTierRule: false,
+        tierThresholdPackages: 15,
+        tierRate: 1500,
+        tierRateBundling: 1500,
+        tierRateSatuan: 1000,
+        tierCalculationMode: 'excess_only',
+      },
+      sortir: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs sortir' },
+      steam: { type: 'per_ball_pcs', rate: 200, description: 'Insentif per pcs steam' },
+      bongkar_ball: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs bongkar ball' },
+      assisten: {
+        type: 'none',
+        rate: 0,
+        description: 'Pendukung operasional / assisten + opsi Extra Job',
+        hasExtraJob: false,
+        extraJobMode: 'fixed_amount',
+        extraJobFixedRate: 50000,
+        extraJobPerItemRate: 150,
+        extraJobManualItemCount: 0,
+        extraJobOwnerAmount: 0,
+        extraJobDescription: '',
+      },
+      training: { type: 'none', rate: 0, description: 'Insentif / honor pendampingan training' },
+      owner: { type: 'none', rate: 0, description: 'Tanpa insentif tambahan' },
+      ...(emp.incentiveConfigs || {}),
+    });
 
     if (emp.multiRoleSalesRule) {
       setMultiRoleActive(emp.multiRoleSalesRule.active);
@@ -404,6 +477,18 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
         configObj.satuanIncentiveType = sType;
         configObj.bundlingRate = bRate;
         configObj.bundlingIncentiveType = bType;
+      }
+
+      if (r === 'assisten') {
+        configObj.hasExtraJob = Boolean(cfg.hasExtraJob);
+        if (cfg.hasExtraJob) {
+          configObj.extraJobMode = cfg.extraJobMode || 'fixed_amount';
+          configObj.extraJobFixedRate = Number(cfg.extraJobFixedRate) || 0;
+          configObj.extraJobPerItemRate = Number(cfg.extraJobPerItemRate) || 0;
+          configObj.extraJobManualItemCount = Number(cfg.extraJobManualItemCount) || 0;
+          configObj.extraJobOwnerAmount = Number(cfg.extraJobOwnerAmount) || 0;
+          configObj.extraJobDescription = (cfg.extraJobDescription || '').trim();
+        }
       }
 
       formattedIncentiveConfigs[r] = configObj;
@@ -630,6 +715,19 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                           </span>
                         )}
 
+                        {emp.roles.includes('assisten') && emp.incentiveConfigs?.assisten?.hasExtraJob && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                            💼 Extra Job ({assistenExtraJobModeLabels[emp.incentiveConfigs.assisten.extraJobMode || 'fixed_amount']})
+                            {emp.incentiveConfigs.assisten.extraJobMode === 'fixed_amount' && (emp.incentiveConfigs.assisten.extraJobFixedRate || 0) > 0
+                              ? `: ${formatRupiah(emp.incentiveConfigs.assisten.extraJobFixedRate)}`
+                              : emp.incentiveConfigs.assisten.extraJobMode === 'per_item_count' && (emp.incentiveConfigs.assisten.extraJobPerItemRate || 0) > 0
+                                ? `: ${formatRupiah(emp.incentiveConfigs.assisten.extraJobPerItemRate)}/pcs`
+                                : emp.incentiveConfigs.assisten.extraJobMode === 'owner_custom' && (emp.incentiveConfigs.assisten.extraJobOwnerAmount || 0) > 0
+                                  ? `: ${formatRupiah(emp.incentiveConfigs.assisten.extraJobOwnerAmount)}`
+                                  : ''}
+                          </span>
+                        )}
+
                         {emp.roles.includes('training') && (emp.trainingTraineeNames?.length || emp.trainingTraineeName || emp.trainingTrainerName) && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30">
                             🎓 {emp.trainingTraineeNames?.length
@@ -848,6 +946,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                       sortir: 'Pencatatan sortir ball pakaian baru dan grading kualitas',
                       steam: 'Pencatatan proses steam, finishing pakaian, dan kelayakan jual',
                       bongkar_ball: 'Pembongkaran ball baru, pengecekan berat, isi pcs awal, dan sortir awal',
+                      assisten: 'Asisten operasional (bongkar, sortir, bantu live) dengan opsi Extra Job fleksibel',
                       training: 'Masa pelatihan / pendampingan calon pegawai baru beserta nama trainer penanggung jawab',
                     };
 
@@ -1091,6 +1190,9 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                                 ...((role === 'sortir' || role === 'steam' || role === 'bongkar_ball') ? [
                                   { value: 'per_ball_pcs', label: 'Per Pcs Layak Jual (Reject Tidak Dihitung)' },
                                 ] : []),
+                                ...(role === 'assisten' ? [
+                                  { value: 'per_ball_pcs', label: 'Per Pcs Isi Barang (Sortir / Bongkar / Steam)' },
+                                ] : []),
                                 ...(role === 'training' ? [
                                   { value: 'per_training_session', label: 'Per Sesi / Calon Hadir (Masuk ke Trainer)' },
                                   { value: 'per_pcs_sold', label: 'Per Pcs Terjual Live (Masuk ke Trainer)' },
@@ -1114,15 +1216,17 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                                     ? (config.type === 'per_pcs_sold' ? 'Tarif Komisi Dasar per Pcs Live (Rp)' : 'Tarif Komisi Dasar per Paket Live (Rp)')
                                     : role === 'admin_toko'
                                       ? (config.type === 'per_package_sold' ? 'Tarif per Paket Packing (Rp)' : 'Tarif per Pcs Dicatat (Rp)')
-                                      : role === 'training'
-                                        ? config.type === 'per_training_session'
-                                          ? 'Tarif Trainer per Sesi / Calon Hadir (Rp)'
-                                          : config.type === 'per_pcs_sold'
-                                            ? 'Tarif Trainer per Pcs Terjual (Rp)'
-                                            : config.type === 'per_package_sold'
-                                              ? 'Tarif Trainer per Paket Terjual (Rp)'
-                                              : 'Tarif Trainer per Pcs Sortir/Steam (Rp)'
-                                        : 'Tarif Komisi (Rp)'}
+                                      : role === 'assisten'
+                                        ? 'Tarif Dasar per Pcs Isi Barang (Rp)'
+                                        : role === 'training'
+                                          ? config.type === 'per_training_session'
+                                            ? 'Tarif Trainer per Sesi / Calon Hadir (Rp)'
+                                            : config.type === 'per_pcs_sold'
+                                              ? 'Tarif Trainer per Pcs Terjual (Rp)'
+                                              : config.type === 'per_package_sold'
+                                                ? 'Tarif Trainer per Paket Terjual (Rp)'
+                                                : 'Tarif Trainer per Pcs Sortir/Steam (Rp)'
+                                          : 'Tarif Komisi (Rp)'}
                               </label>
                               <CommaNumberInput
                                 value={config.rate}
@@ -1132,6 +1236,237 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                             </div>
                           )}
                         </div>
+
+                        {/* Opsi Extra Job Khusus Role Assisten */}
+                        {role === 'assisten' && (
+                          <div className="pt-3 border-t border-white/5 space-y-3">
+                            <label className="flex items-center gap-2 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(config.hasExtraJob)}
+                                onChange={e => {
+                                  const checked = e.target.checked;
+                                  setIncentiveMap(prev => ({
+                                    ...prev,
+                                    assisten: {
+                                      ...(prev.assisten || { type: 'none', rate: 0, description: '' }),
+                                      hasExtraJob: checked,
+                                      extraJobMode: prev.assisten?.extraJobMode || 'fixed_amount',
+                                      extraJobFixedRate: prev.assisten?.extraJobFixedRate ?? 50000,
+                                      extraJobPerItemRate: prev.assisten?.extraJobPerItemRate ?? 150,
+                                      extraJobManualItemCount: prev.assisten?.extraJobManualItemCount ?? 0,
+                                      extraJobOwnerAmount: prev.assisten?.extraJobOwnerAmount ?? 0,
+                                      extraJobDescription: prev.assisten?.extraJobDescription || '',
+                                    },
+                                  }));
+                                }}
+                                className="w-4 h-4 rounded accent-sky-400"
+                              />
+                              <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                                <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+                                Aktifkan Opsi Extra Job (Role Assisten)
+                              </span>
+                            </label>
+
+                            {config.hasExtraJob && (
+                              <div className="p-3.5 rounded-2xl bg-[#161823] border border-sky-500/30 space-y-3">
+                                <div>
+                                  <label className="block text-[11px] font-bold text-zinc-300 mb-2">
+                                    Pilih Metode Hitungan Extra Job
+                                  </label>
+                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    {([
+                                      { value: 'fixed_amount', label: 'Nominal Tetap', hint: 'Nominal tetap per periode / shift' },
+                                      { value: 'per_item_count', label: 'Berdasarkan Isi Barang', hint: 'Tarif × jumlah pcs isi barang' },
+                                      { value: 'owner_custom', label: 'Ketik Nominal Owner', hint: 'Nominal ditentukan langsung Owner' },
+                                    ] as { value: AssistenExtraJobMode; label: string; hint: string }[]).map(opt => {
+                                      const active = (config.extraJobMode || 'fixed_amount') === opt.value;
+                                      return (
+                                        <button
+                                          key={opt.value}
+                                          type="button"
+                                          onClick={() =>
+                                            setIncentiveMap(prev => ({
+                                              ...prev,
+                                              assisten: {
+                                                ...(prev.assisten || { type: 'none', rate: 0, description: '' }),
+                                                hasExtraJob: true,
+                                                extraJobMode: opt.value,
+                                              },
+                                            }))
+                                          }
+                                          className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                                            active
+                                              ? 'bg-sky-500/15 border-sky-400 text-white'
+                                              : 'bg-[#0b0c10] border-white/10 text-zinc-400 hover:border-white/25'
+                                          }`}
+                                        >
+                                          <div className="text-xs font-bold">{opt.label}</div>
+                                          <div className="text-[10px] text-zinc-400 mt-0.5">{opt.hint}</div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                {(config.extraJobMode || 'fixed_amount') === 'fixed_amount' && (
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                      <label className="block text-[11px] font-bold text-sky-300 mb-1">
+                                        Nominal Tetap Extra Job (Rp)
+                                      </label>
+                                      <CommaNumberInput
+                                        value={config.extraJobFixedRate || 0}
+                                        onChange={val =>
+                                          setIncentiveMap(prev => ({
+                                            ...prev,
+                                            assisten: {
+                                              ...(prev.assisten || { type: 'none', rate: 0, description: '' }),
+                                              extraJobFixedRate: val,
+                                            },
+                                          }))
+                                        }
+                                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-sky-500/30 text-sky-200 font-bold"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+                                        Catatan Tugas Extra Job (Opsional)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={config.extraJobDescription || ''}
+                                        onChange={e =>
+                                          setIncentiveMap(prev => ({
+                                            ...prev,
+                                            assisten: {
+                                              ...(prev.assisten || { type: 'none', rate: 0, description: '' }),
+                                              extraJobDescription: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        placeholder="Contoh: Bantu beres gudang & packing"
+                                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+
+                                {config.extraJobMode === 'per_item_count' && (
+                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <div>
+                                      <label className="block text-[11px] font-bold text-sky-300 mb-1">
+                                        Tarif per Pcs Isi Barang (Rp)
+                                      </label>
+                                      <CommaNumberInput
+                                        value={config.extraJobPerItemRate || 0}
+                                        onChange={val =>
+                                          setIncentiveMap(prev => ({
+                                            ...prev,
+                                            assisten: {
+                                              ...(prev.assisten || { type: 'none', rate: 0, description: '' }),
+                                              extraJobPerItemRate: val,
+                                            },
+                                          }))
+                                        }
+                                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-sky-500/30 text-sky-200 font-bold"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                                        Isi Barang Manual Tambahan (Pcs, Opsional)
+                                      </label>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        value={config.extraJobManualItemCount || 0}
+                                        onChange={e =>
+                                          setIncentiveMap(prev => ({
+                                            ...prev,
+                                            assisten: {
+                                              ...(prev.assisten || { type: 'none', rate: 0, description: '' }),
+                                              extraJobManualItemCount: Number(e.target.value) || 0,
+                                            },
+                                          }))
+                                        }
+                                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-bold"
+                                      />
+                                      <p className="text-[10px] text-zinc-500 mt-1">
+                                        Otomatis menjumlahkan isi barang dari catatan Bongkar/Sortir/Steam + manual ini.
+                                      </p>
+                                    </div>
+                                    <div>
+                                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+                                        Catatan Tugas Extra Job (Opsional)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={config.extraJobDescription || ''}
+                                        onChange={e =>
+                                          setIncentiveMap(prev => ({
+                                            ...prev,
+                                            assisten: {
+                                              ...(prev.assisten || { type: 'none', rate: 0, description: '' }),
+                                              extraJobDescription: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        placeholder="Contoh: Cek isi barang ball"
+                                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+
+                                {config.extraJobMode === 'owner_custom' && (
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                      <label className="block text-[11px] font-bold text-sky-300 mb-1">
+                                        Ketik Nominal Extra Job Ditentukan Owner (Rp)
+                                      </label>
+                                      <CommaNumberInput
+                                        value={config.extraJobOwnerAmount || 0}
+                                        onChange={val =>
+                                          setIncentiveMap(prev => ({
+                                            ...prev,
+                                            assisten: {
+                                              ...(prev.assisten || { type: 'none', rate: 0, description: '' }),
+                                              extraJobOwnerAmount: val,
+                                            },
+                                          }))
+                                        }
+                                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-sky-500/30 text-sky-200 font-bold"
+                                      />
+                                      <p className="text-[10px] text-zinc-500 mt-1">
+                                        Nominal ini juga dapat langsung diketik/ubah Owner saat presensi atau di Rincian Gaji.
+                                      </p>
+                                    </div>
+                                    <div>
+                                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+                                        Keterangan Extra Job (Opsional)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={config.extraJobDescription || ''}
+                                        onChange={e =>
+                                          setIncentiveMap(prev => ({
+                                            ...prev,
+                                            assisten: {
+                                              ...(prev.assisten || { type: 'none', rate: 0, description: '' }),
+                                              extraJobDescription: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        placeholder="Contoh: Tambahan lembur event / tugas khusus"
+                                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {/* Pengaturan Terpisah Satuan & Bundling untuk Host */}
                         {role === 'host' && (

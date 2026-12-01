@@ -14,6 +14,7 @@ export interface EmployeeModulePermissions {
   isOwner: boolean;
   isAdmin: boolean;
   isHost: boolean;
+  isAssisten: boolean;
   isTraining: boolean;
   canViewAllData: boolean;
   canViewSalesData: boolean;
@@ -47,11 +48,13 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
   const isManager = roles.includes('manager');
   const isAdmin = roles.includes('admin_toko');
   const isHost = roles.includes('host');
+  const isAssisten = roles.includes('assisten');
   const isTraining = roles.includes('training');
   const isProduction =
     roles.includes('sortir') ||
     roles.includes('steam') ||
-    roles.includes('bongkar_ball');
+    roles.includes('bongkar_ball') ||
+    isAssisten;
   const isTrainingRestricted = isTraining && !isOwner && !isManager;
 
   // Aturan akses data:
@@ -101,6 +104,7 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
     isOwner,
     isAdmin,
     isHost,
+    isAssisten,
     isTraining,
     canViewAllData,
     canViewSalesData,

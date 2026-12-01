@@ -12,6 +12,7 @@ import {
 import {
   formatAttendanceRole,
   formatDateIndo,
+  formatExtraJobSummary,
   formatNumber,
   formatRupiah,
   formatTrainingSummary,
@@ -463,6 +464,11 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                           {trainingInfo && (
                             <div className="text-[10px] text-orange-700 font-semibold truncate mt-0.5">
                               {trainingInfo}
+                            </div>
+                          )}
+                          {formatExtraJobSummary(att) && (
+                            <div className="text-[10px] text-sky-700 font-semibold truncate mt-0.5">
+                              {formatExtraJobSummary(att)}
                             </div>
                           )}
                         </td>
@@ -1075,6 +1081,15 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                         </span>
                       </div>
                     </>
+                  )}
+
+                  {detailAttendance.extraJobEnabled && (
+                    <div className="py-2 flex justify-between gap-3">
+                      <span className="text-sky-700 font-medium">Extra Job Assisten</span>
+                      <span className="font-bold text-sky-800 text-right">
+                        {formatExtraJobSummary(detailAttendance) || 'Aktif'}
+                      </span>
+                    </div>
                   )}
 
                   {detailAttendance.notes && (
