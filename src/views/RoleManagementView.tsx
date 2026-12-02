@@ -152,7 +152,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
     },
     sortir: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs sortir' },
     steam: { type: 'per_ball_pcs', rate: 200, description: 'Insentif per pcs steam' },
-    bongkar_ball: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs bongkar ball' },
+    bongkar_ball: { type: 'per_bongkar_ball_input', rate: 10000, description: 'Insentif per input bongkar ball' },
     assisten: {
       type: 'none',
       rate: 0,
@@ -280,7 +280,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       },
       sortir: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs sortir' },
       steam: { type: 'per_ball_pcs', rate: 200, description: 'Insentif per pcs steam' },
-      bongkar_ball: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs bongkar ball' },
+      bongkar_ball: { type: 'per_bongkar_ball_input', rate: 10000, description: 'Insentif per input bongkar ball' },
       assisten: {
         type: 'none',
         rate: 0,
@@ -365,7 +365,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       },
       sortir: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs sortir' },
       steam: { type: 'per_ball_pcs', rate: 200, description: 'Insentif per pcs steam' },
-      bongkar_ball: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs bongkar ball' },
+      bongkar_ball: { type: 'per_bongkar_ball_input', rate: 10000, description: 'Insentif per input bongkar ball' },
       assisten: {
         type: 'none',
         rate: 0,
@@ -381,6 +381,17 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
       training: { type: 'none', rate: 0, description: 'Insentif / honor pendampingan training' },
       owner: { type: 'none', rate: 0, description: 'Tanpa insentif tambahan' },
       ...(emp.incentiveConfigs || {}),
+      ...(emp.incentiveConfigs?.bongkar_ball
+        ? {
+            bongkar_ball: {
+              ...emp.incentiveConfigs.bongkar_ball,
+              type:
+                emp.incentiveConfigs.bongkar_ball.type === 'per_ball_pcs'
+                  ? 'per_bongkar_ball_input'
+                  : emp.incentiveConfigs.bongkar_ball.type,
+            },
+          }
+        : {}),
     });
 
     if (emp.multiRoleSalesRule) {
@@ -694,6 +705,14 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                             ) : (
                               <>Tarif Live: {formatRupiah(emp.incentiveConfigs.host.rate)} / {emp.incentiveConfigs.host.type === 'per_package_sold' ? 'Paket' : 'Pcs'}</>
                             )}
+                          </span>
+                        )}
+
+                        {emp.roles.includes('bongkar_ball') && emp.incentiveConfigs?.bongkar_ball && emp.incentiveConfigs.bongkar_ball.type !== 'none' && (
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                            {emp.incentiveConfigs.bongkar_ball.type === 'fixed_amount'
+                              ? `Bongkar Ball Flat: ${formatRupiah(emp.incentiveConfigs.bongkar_ball.rate)}`
+                              : `Bongkar Ball: ${formatRupiah(emp.incentiveConfigs.bongkar_ball.rate)} / Input`}
                           </span>
                         )}
 
@@ -1187,8 +1206,11 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                                   { value: 'per_package_sold', label: 'Per Paket Dicatat & Packing' },
                                   { value: 'per_pcs_sold', label: 'Per Pcs Dicatat' },
                                 ] : []),
-                                ...((role === 'sortir' || role === 'steam' || role === 'bongkar_ball') ? [
+                                ...((role === 'sortir' || role === 'steam') ? [
                                   { value: 'per_ball_pcs', label: 'Per Pcs Layak Jual (Reject Tidak Dihitung)' },
+                                ] : []),
+                                ...(role === 'bongkar_ball' ? [
+                                  { value: 'per_bongkar_ball_input', label: 'Per Setiap Input Bongkar Ball' },
                                 ] : []),
                                 ...(role === 'assisten' ? [
                                   { value: 'per_ball_pcs', label: 'Per Pcs Isi Barang (Sortir / Bongkar / Steam)' },
@@ -1198,6 +1220,7 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                                   { value: 'per_pcs_sold', label: 'Per Pcs Terjual Live (Masuk ke Trainer)' },
                                   { value: 'per_package_sold', label: 'Per Paket Terjual (Masuk ke Trainer)' },
                                   { value: 'per_ball_pcs', label: 'Per Pcs Sortir / Steam Layak Jual (Masuk ke Trainer)' },
+                                  { value: 'per_bongkar_ball_input', label: 'Per Setiap Input Bongkar Ball (Masuk ke Trainer)' },
                                 ] : []),
                                 { value: 'fixed_amount', label: role === 'training' ? 'Nominal Tetap (Flat) — Masuk ke Trainer' : 'Nominal Tetap (Flat)' },
                               ]}
@@ -1216,17 +1239,21 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                                     ? (config.type === 'per_pcs_sold' ? 'Tarif Komisi Dasar per Pcs Live (Rp)' : 'Tarif Komisi Dasar per Paket Live (Rp)')
                                     : role === 'admin_toko'
                                       ? (config.type === 'per_package_sold' ? 'Tarif per Paket Packing (Rp)' : 'Tarif per Pcs Dicatat (Rp)')
-                                      : role === 'assisten'
-                                        ? 'Tarif Dasar per Pcs Isi Barang (Rp)'
-                                        : role === 'training'
-                                          ? config.type === 'per_training_session'
-                                            ? 'Tarif Trainer per Sesi / Calon Hadir (Rp)'
-                                            : config.type === 'per_pcs_sold'
-                                              ? 'Tarif Trainer per Pcs Terjual (Rp)'
-                                              : config.type === 'per_package_sold'
-                                                ? 'Tarif Trainer per Paket Terjual (Rp)'
-                                                : 'Tarif Trainer per Pcs Sortir/Steam (Rp)'
-                                          : 'Tarif Komisi (Rp)'}
+                                      : role === 'bongkar_ball'
+                                        ? 'Tarif Komisi per Input Bongkar Ball (Rp)'
+                                        : role === 'assisten'
+                                          ? 'Tarif Dasar per Pcs Isi Barang (Rp)'
+                                          : role === 'training'
+                                            ? config.type === 'per_training_session'
+                                              ? 'Tarif Trainer per Sesi / Calon Hadir (Rp)'
+                                              : config.type === 'per_pcs_sold'
+                                                ? 'Tarif Trainer per Pcs Terjual (Rp)'
+                                                : config.type === 'per_package_sold'
+                                                  ? 'Tarif Trainer per Paket Terjual (Rp)'
+                                                  : config.type === 'per_bongkar_ball_input'
+                                                    ? 'Tarif Trainer per Input Bongkar Ball (Rp)'
+                                                    : 'Tarif Trainer per Pcs Sortir/Steam (Rp)'
+                                            : 'Tarif Komisi (Rp)'}
                               </label>
                               <CommaNumberInput
                                 value={config.rate}

@@ -34,16 +34,14 @@ import {
   isOwnEmployeeRecord,
 } from '../../utils/employeePermissions';
 import {
-  ArrowLeft,
   CalendarCheck,
   CheckCircle2,
-  Clock,
   Flame,
+  Layers,
   Package,
   PackageOpen,
   Plus,
   Ruler,
-  Scissors,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
@@ -61,15 +59,16 @@ interface EmployeeInputViewsProps {
   editingInventory?: BallInventory | null;
   editingMeasurement?: SteamSortirRecord | null;
   onClearEditing: () => void;
+  theme?: 'light' | 'dark';
 }
 
 const INPUT_TABS: { key: EmployeeInputSubTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { key: 'kehadiran', label: 'Kehadiran', icon: CalendarCheck },
   { key: 'penjualan', label: 'Penjualan', icon: TrendingUp },
-  { key: 'stok', label: 'Stok', icon: Package },
+  { key: 'stok', label: 'Stok / Modal', icon: Package },
   { key: 'steam', label: 'Steam', icon: Flame },
   { key: 'bongkar_ball', label: 'Bongkar Ball', icon: PackageOpen },
-  { key: 'sortir', label: 'Sortir', icon: Scissors },
+  { key: 'sortir', label: 'Sortir', icon: Layers },
   { key: 'pengukuran', label: 'Pengukuran', icon: Ruler },
 ];
 
@@ -86,7 +85,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   editingInventory,
   editingMeasurement,
   onClearEditing,
+  theme = 'light',
 }) => {
+  const isDark = theme === 'dark';
   const storeId = currentUser.storeId;
   const [employees, setEmployees] = useState<Employee[]>(() => StorageService.getEmployees(storeId));
   const [inventoryList, setInventoryList] = useState<BallInventory[]>(() => StorageService.getInventory(storeId));
@@ -510,10 +511,10 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const [saleBundlingPackages, setSaleBundlingPackages] = useState<number>(0);
   const [saleHours, setSaleHours] = useState<number>(2);
   const [saleHostIds, setSaleHostIds] = useState<string[]>(
-    currentUser.roles?.includes('host') ? [currentUser.id] : []
+    currentUser.roles?.includes('host') ? [myEmployee.id || currentUser.id] : []
   );
   const [saleAdminIds, setSaleAdminIds] = useState<string[]>(
-    currentUser.roles?.includes('admin_toko') ? [currentUser.id] : []
+    currentUser.roles?.includes('admin_toko') ? [myEmployee.id || currentUser.id] : []
   );
   const [saleAds, setSaleAds] = useState<number>(0);
   const [saleCoin, setSaleCoin] = useState<number>(0);
@@ -739,64 +740,88 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   };
 
   // =========================================================================
-  // 3. STOK STATE
+  // 3. STOK STATE (Input Stok / Modal Ball - Khusus Owner)
   // =========================================================================
   const [stokDate, setStokDate] = useState(getTodayString());
-  const [stokName, setStokName] = useState('');
-  const [stokUnit, setStokUnit] = useState<InventoryUnitType>('ball_karung');
-  const [stokPcs, setStokPcs] = useState<number>(0);
+  const [stokBallType, setStokBallType] = useState('');
   const [stokWeightKg, setStokWeightKg] = useState<number>(45);
-  const [stokModalPrice, setStokModalPrice] = useState<number>(0);
-  const [stokShipping, setStokShipping] = useState<number>(0);
+  const [stokUnitType, setStokUnitType] = useState<InventoryUnitType>('ball_karung');
+  const [stokPcsCount, setStokPcsCount] = useState<number>(300);
+  const [stokModalPrice, setStokModalPrice] = useState<number>(6000000);
+  const [stokShippingCost, setStokShippingCost] = useState<number>(200000);
+  const [stokSteamCost, setStokSteamCost] = useState<number>(0);
+  const [stokSortirCost, setStokSortirCost] = useState<number>(0);
+  const [stokKepala, setStokKepala] = useState<number>(0);
+  const [stokBadan, setStokBadan] = useState<number>(0);
+  const [stokKaki, setStokKaki] = useState<number>(0);
   const [stokNotes, setStokNotes] = useState('');
 
   useEffect(() => {
     if (editingInventory) {
       setStokDate(editingInventory.date || getTodayString());
-      setStokName(editingInventory.ballType || '');
-      setStokUnit(editingInventory.unitType || 'ball_karung');
-      setStokPcs(editingInventory.pcsCount || 0);
+      setStokBallType(editingInventory.ballType || '');
       setStokWeightKg(editingInventory.weightKg || 45);
+      setStokUnitType(editingInventory.unitType || 'ball_karung');
+      setStokPcsCount(editingInventory.pcsCount || editingInventory.pcsTotal || 0);
       setStokModalPrice(editingInventory.modalPrice || 0);
-      setStokShipping(editingInventory.shippingCost || 0);
+      setStokShippingCost(editingInventory.shippingCost || 0);
+      setStokSteamCost(editingInventory.steamCost || 0);
+      setStokSortirCost(editingInventory.sortirCost || 0);
+      setStokKepala(editingInventory.pcsKepala || 0);
+      setStokBadan(editingInventory.pcsBadan || 0);
+      setStokKaki(editingInventory.pcsKaki || 0);
       setStokNotes(editingInventory.notes || '');
     }
   }, [editingInventory]);
 
+  const handleStokClassUpdate = (k: number, b: number, f: number) => {
+    setStokKepala(k);
+    setStokBadan(b);
+    setStokKaki(f);
+    const sum = k + b + f;
+    if (sum > 0) setStokPcsCount(sum);
+  };
+
+  const stokTotalCost = (stokModalPrice || 0) + (stokShippingCost || 0) + (stokSteamCost || 0) + (stokSortirCost || 0);
+  const stokHppPerPcs = stokPcsCount > 0 ? Math.round(stokTotalCost / stokPcsCount) : 0;
+
   const handleSaveStok = (e: React.FormEvent) => {
     e.preventDefault();
     if (!permissions.canInputStock) {
-      onNotify('Hanya role Sortir & Ukur yang dapat menginput atau mengubah stok.', 'error');
+      onNotify('Hanya Owner yang dapat menginput atau mengubah data stok ball.', 'error');
       return;
     }
-    if (!stokName.trim()) {
-      onNotify('Nama barang / kode ball wajib diisi.', 'error');
+    const finalName = stokBallType.trim();
+    if (!finalName) {
+      onNotify('Nama stok / kode ball wajib diisi.', 'error');
       return;
     }
-    if (stokPcs <= 0) {
-      onNotify('Jumlah stok masuk (pcs) harus lebih dari 0.', 'error');
+    if (stokPcsCount <= 0) {
+      onNotify('Jumlah isi pcs stok harus lebih dari 0.', 'error');
       return;
     }
-
-    const totalCost = (stokModalPrice || 0) + (stokShipping || 0);
-    const hpp = stokPcs > 0 ? Math.round(totalCost / stokPcs) : 0;
 
     const record: BallInventory = {
       id: editingInventory ? editingInventory.id : 'ball-' + Date.now(),
       storeId,
       date: stokDate,
-      ballType: stokName.trim(),
-      weightKg: stokWeightKg || undefined,
+      ballType: finalName,
+      weightKg: stokWeightKg || 45,
+      unitType: stokUnitType,
       category: editingInventory?.category || 'pakaian_jadi',
-      unitType: stokUnit,
+      pcsCount: stokPcsCount,
+      pcsTotal: stokPcsCount,
+      pcsKepala: stokKepala || 0,
+      pcsBadan: stokBadan || 0,
+      pcsKaki: stokKaki || 0,
+      ballQuality: evaluateBallQuality(stokKepala || 0, stokPcsCount),
       modalPrice: stokModalPrice || 0,
-      pcsCount: stokPcs,
-      shippingCost: stokShipping || 0,
-      steamCost: editingInventory?.steamCost || 0,
-      sortirCost: editingInventory?.sortirCost || 0,
-      hppPerPcs: hpp,
+      shippingCost: stokShippingCost || 0,
+      steamCost: stokSteamCost || 0,
+      sortirCost: stokSortirCost || 0,
+      hppPerPcs: stokHppPerPcs,
       returnMechanism: editingInventory?.returnMechanism || 'detail',
-      estimateReturnPercentage: editingInventory?.estimateReturnPercentage || 3,
+      estimateReturnPercentage: editingInventory?.estimateReturnPercentage ?? 3,
       notes: stokNotes.trim(),
       recordedById: editingInventory?.recordedById || currentUser.id,
       recordedBy: editingInventory?.recordedBy || currentUser.name,
@@ -805,22 +830,22 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
     setConfirmState({
       isOpen: true,
-      title: editingInventory ? 'Simpan Perubahan Stok' : 'Simpan Stok Masuk',
-      message: `${editingInventory ? 'Perbarui' : 'Catat'} stok "${stokName.trim()}" sebanyak ${formatNumber(stokPcs)} pcs?`,
+      title: editingInventory ? 'Simpan Perubahan Stok Ball' : 'Simpan Data Stok Ball',
+      message: `${editingInventory ? 'Perbarui' : 'Simpan'} stok "${finalName}" sebanyak ${formatNumber(stokPcsCount)} pcs (HPP ${formatRupiah(stokHppPerPcs)}/pcs)?`,
       onConfirm: () => {
         setConfirmState((prev) => ({ ...prev, isOpen: false }));
         if (editingInventory) {
           StorageService.updateInventory(record);
-          onNotify('Data stok berhasil diperbarui.', 'success');
+          onNotify('Data stok ball berhasil diperbarui.', 'success');
         } else {
           StorageService.addInventory(record);
-          onNotify('Stok masuk berhasil dicatat.', 'success');
+          onNotify('Data stok ball berhasil disimpan.', 'success');
         }
         onClearEditing();
-        setStokName('');
-        setStokPcs(0);
-        setStokModalPrice(0);
-        setStokShipping(0);
+        setStokBallType('');
+        setStokKepala(0);
+        setStokBadan(0);
+        setStokKaki(0);
         setStokNotes('');
         onDoneNavigateToData('stok');
       },
@@ -830,12 +855,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   // =========================================================================
   // 4. STEAM STATE (Input Steam & Finishing)
   // =========================================================================
+  const defaultWorkerId = myEmployee.id || currentUser.id;
   const [steamDate, setSteamDate] = useState(getTodayString());
   const [steamInventoryId, setSteamInventoryId] = useState('');
   const [steamBallName, setSteamBallName] = useState('');
   const [steamTotal, setSteamTotal] = useState<number>(0);
   const [steamReject, setSteamReject] = useState<number>(0);
-  const [steamEmpIds, setSteamEmpIds] = useState<string[]>([currentUser.id]);
+  const [steamEmpIds, setSteamEmpIds] = useState<string[]>([defaultWorkerId]);
   const [steamNotes, setSteamNotes] = useState('');
 
   useEffect(() => {
@@ -848,20 +874,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       setSteamEmpIds(
         editingMeasurement.employeeIds && editingMeasurement.employeeIds.length > 0
           ? editingMeasurement.employeeIds
-          : [currentUser.id]
+          : [defaultWorkerId]
       );
       setSteamNotes(editingMeasurement.notes || '');
     }
-  }, [editingMeasurement, currentUser.id]);
-
-  const handleSelectSteamInventory = (ballId: string) => {
-    setSteamInventoryId(ballId);
-    const found = inventoryList.find((b) => b.id === ballId);
-    if (found) {
-      setSteamBallName(found.ballType);
-      if (found.pcsCount) setSteamTotal(found.pcsCount);
-    }
-  };
+  }, [editingMeasurement, defaultWorkerId]);
 
   const steamLayakJual = Math.max(0, (steamTotal || 0) - (steamReject || 0));
 
@@ -871,9 +888,10 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       onNotify('Anda tidak memiliki izin untuk menginput atau mengubah data steam.', 'error');
       return;
     }
-    const finalName = steamBallName.trim();
+    const matchedInv = permissions.isOwner ? inventoryList.find((inv) => inv.id === steamInventoryId) : undefined;
+    const finalName = steamBallName.trim() || matchedInv?.ballType || '';
     if (!finalName) {
-      onNotify('Pilih dari stok atau ketik nama barang/ball yang di-steam.', 'error');
+      onNotify('Nama barang/ball yang di-steam wajib diisi.', 'error');
       return;
     }
     if (steamTotal <= 0) {
@@ -890,12 +908,12 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       id: isEditingThis && editingMeasurement ? editingMeasurement.id : 'steam-' + Date.now(),
       storeId,
       date: steamDate,
-      ballInventoryId: steamInventoryId || undefined,
-      inventoryBallId: steamInventoryId || undefined,
+      ballInventoryId: matchedInv?.id || (isEditingThis ? editingMeasurement?.ballInventoryId : undefined),
+      inventoryBallId: matchedInv?.id || (isEditingThis ? editingMeasurement?.inventoryBallId : undefined),
       ballName: finalName,
-      ballWeightKg: isEditingThis && editingMeasurement?.ballWeightKg ? editingMeasurement.ballWeightKg : 45,
+      ballWeightKg: matchedInv?.weightKg || (isEditingThis && editingMeasurement?.ballWeightKg ? editingMeasurement.ballWeightKg : 45),
       processType: 'steam',
-      employeeIds: steamEmpIds.length > 0 ? steamEmpIds : [currentUser.id],
+      employeeIds: steamEmpIds.length > 0 ? steamEmpIds : [defaultWorkerId],
       employeeNames: empNames.length > 0 ? empNames : [currentUser.name],
       pcsKepala: 0,
       pcsBadan: 0,
@@ -949,7 +967,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const [bbKaki, setBbKaki] = useState<number>(0);
   const [bbTotal, setBbTotal] = useState<number>(0);
   const [bbReject, setBbReject] = useState<number>(0);
-  const [bbEmpIds, setBbEmpIds] = useState<string[]>([currentUser.id]);
+  const [bbEmpIds, setBbEmpIds] = useState<string[]>([defaultWorkerId]);
   const [bbNotes, setBbNotes] = useState('');
 
   useEffect(() => {
@@ -966,21 +984,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       setBbEmpIds(
         editingMeasurement.employeeIds && editingMeasurement.employeeIds.length > 0
           ? editingMeasurement.employeeIds
-          : [currentUser.id]
+          : [defaultWorkerId]
       );
       setBbNotes(editingMeasurement.notes || '');
     }
-  }, [editingMeasurement, currentUser.id]);
-
-  const handleSelectBbInventory = (ballId: string) => {
-    setBbInventoryId(ballId);
-    const found = inventoryList.find((b) => b.id === ballId);
-    if (found) {
-      setBbBallName(found.ballType);
-      if (found.weightKg) setBbWeightKg(found.weightKg);
-      if (found.pcsCount) setBbTotal(found.pcsCount);
-    }
-  };
+  }, [editingMeasurement, defaultWorkerId]);
 
   const handleBbClassUpdate = (k: number, b: number, f: number) => {
     setBbKepala(k);
@@ -998,9 +1006,10 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       onNotify('Anda tidak memiliki izin untuk menginput atau mengubah data bongkar ball.', 'error');
       return;
     }
-    const finalName = bbBallName.trim();
+    const matchedInv = permissions.isOwner ? inventoryList.find((inv) => inv.id === bbInventoryId) : undefined;
+    const finalName = bbBallName.trim() || matchedInv?.ballType || '';
     if (!finalName) {
-      onNotify('Pilih dari stok atau ketik nama / kode ball yang dibongkar.', 'error');
+      onNotify('Nama / kode ball yang dibongkar wajib diisi.', 'error');
       return;
     }
     if (bbTotal <= 0) {
@@ -1017,12 +1026,12 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       id: isEditingThis && editingMeasurement ? editingMeasurement.id : 'bongkar-ball-' + Date.now(),
       storeId,
       date: bbDate,
-      ballInventoryId: bbInventoryId || undefined,
-      inventoryBallId: bbInventoryId || undefined,
+      ballInventoryId: matchedInv?.id || (isEditingThis ? editingMeasurement?.ballInventoryId : undefined),
+      inventoryBallId: matchedInv?.id || (isEditingThis ? editingMeasurement?.inventoryBallId : undefined),
       ballName: finalName,
-      ballWeightKg: bbWeightKg || 45,
+      ballWeightKg: bbWeightKg || matchedInv?.weightKg || 45,
       processType: 'bongkar_ball',
-      employeeIds: bbEmpIds.length > 0 ? bbEmpIds : [currentUser.id],
+      employeeIds: bbEmpIds.length > 0 ? bbEmpIds : [defaultWorkerId],
       employeeNames: empNames.length > 0 ? empNames : [currentUser.name],
       pcsKepala: bbKepala || 0,
       pcsBadan: bbBadan || 0,
@@ -1069,7 +1078,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   };
 
   // =========================================================================
-  // 6. SORTIR STATE (Input Sortir Kelas & Kualitas)
+  // 6. SORTIR STATE (Input Sortir & QC - Khusus Owner)
   // =========================================================================
   const [sortirDate, setSortirDate] = useState(getTodayString());
   const [sortirInventoryId, setSortirInventoryId] = useState('');
@@ -1080,7 +1089,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const [sortirKaki, setSortirKaki] = useState<number>(0);
   const [sortirTotal, setSortirTotal] = useState<number>(0);
   const [sortirReject, setSortirReject] = useState<number>(0);
-  const [sortirEmpIds, setSortirEmpIds] = useState<string[]>([currentUser.id]);
+  const [sortirEmpIds, setSortirEmpIds] = useState<string[]>([defaultWorkerId]);
   const [sortirNotes, setSortirNotes] = useState('');
 
   useEffect(() => {
@@ -1097,21 +1106,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       setSortirEmpIds(
         editingMeasurement.employeeIds && editingMeasurement.employeeIds.length > 0
           ? editingMeasurement.employeeIds
-          : [currentUser.id]
+          : [defaultWorkerId]
       );
       setSortirNotes(editingMeasurement.notes || '');
     }
-  }, [editingMeasurement, currentUser.id]);
-
-  const handleSelectSortirInventory = (ballId: string) => {
-    setSortirInventoryId(ballId);
-    const found = inventoryList.find((b) => b.id === ballId);
-    if (found) {
-      setSortirBallName(found.ballType);
-      if (found.weightKg) setSortirWeightKg(found.weightKg);
-      if (found.pcsCount) setSortirTotal(found.pcsCount);
-    }
-  };
+  }, [editingMeasurement, defaultWorkerId]);
 
   const handleSortirClassUpdate = (k: number, b: number, f: number) => {
     setSortirKepala(k);
@@ -1122,22 +1121,21 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   };
 
   const sortirLayakJual = Math.max(0, (sortirTotal || 0) - (sortirReject || 0));
-  const sortirQualityGrade = evaluateBallQuality(sortirKepala || 0, sortirTotal);
-  const sortirQualityInfo = ballQualityMeta[sortirQualityGrade];
 
   const handleSaveSortir = (e: React.FormEvent) => {
     e.preventDefault();
     if (!permissions.canInputSortir) {
-      onNotify('Anda tidak memiliki izin untuk menginput atau mengubah data sortir.', 'error');
+      onNotify('Hanya Owner yang dapat menginput atau mengubah data sortir.', 'error');
       return;
     }
-    const finalName = sortirBallName.trim();
+    const matchedInv = inventoryList.find((inv) => inv.id === sortirInventoryId);
+    const finalName = sortirBallName.trim() || matchedInv?.ballType || '';
     if (!finalName) {
-      onNotify('Pilih dari stok atau ketik nama barang/ball yang disortir.', 'error');
+      onNotify('Nama barang/ball yang disortir wajib diisi.', 'error');
       return;
     }
     if (sortirTotal <= 0) {
-      onNotify('Total pcs disortir harus lebih dari 0.', 'error');
+      onNotify('Total barang hasil sortir (pcs) harus lebih dari 0.', 'error');
       return;
     }
 
@@ -1150,17 +1148,17 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       id: isEditingThis && editingMeasurement ? editingMeasurement.id : 'sortir-' + Date.now(),
       storeId,
       date: sortirDate,
-      ballInventoryId: sortirInventoryId || undefined,
-      inventoryBallId: sortirInventoryId || undefined,
+      ballInventoryId: matchedInv?.id || (isEditingThis ? editingMeasurement?.ballInventoryId : undefined),
+      inventoryBallId: matchedInv?.id || (isEditingThis ? editingMeasurement?.inventoryBallId : undefined),
       ballName: finalName,
-      ballWeightKg: sortirWeightKg || 45,
+      ballWeightKg: sortirWeightKg || matchedInv?.weightKg || 45,
       processType: 'sortir',
-      employeeIds: sortirEmpIds.length > 0 ? sortirEmpIds : [currentUser.id],
+      employeeIds: sortirEmpIds.length > 0 ? sortirEmpIds : [defaultWorkerId],
       employeeNames: empNames.length > 0 ? empNames : [currentUser.name],
       pcsKepala: sortirKepala || 0,
       pcsBadan: sortirBadan || 0,
       pcsKaki: sortirKaki || 0,
-      ballQuality: sortirQualityGrade,
+      ballQuality: evaluateBallQuality(sortirKepala || 0, sortirTotal),
       pcsTotal: sortirTotal,
       totalPcsProcessed: sortirTotal,
       pcsLayakJual: sortirLayakJual,
@@ -1202,19 +1200,19 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   };
 
   // =========================================================================
-  // 7. PENGUKURAN STATE (Sortir, QC & Ukur Barang)
+  // 7. PENGUKURAN STATE (QC & Ukur Barang)
   // =========================================================================
   const [measDate, setMeasDate] = useState(getTodayString());
   const [measInventoryId, setMeasInventoryId] = useState('');
   const [measBallName, setMeasBallName] = useState('');
-  const [measProcess, setMeasProcess] = useState<'sortir' | 'steam' | 'bongkar_ball' | 'sortir_dan_steam'>('sortir');
+  const [measProcess, setMeasProcess] = useState<'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam'>('steam');
   const [measWeightKg, setMeasWeightKg] = useState<number>(45);
   const [measKepala, setMeasKepala] = useState<number>(0);
   const [measBadan, setMeasBadan] = useState<number>(0);
   const [measKaki, setMeasKaki] = useState<number>(0);
   const [measTotal, setMeasTotal] = useState<number>(0);
   const [measReject, setMeasReject] = useState<number>(0);
-  const [measEmpIds, setMeasEmpIds] = useState<string[]>([currentUser.id]);
+  const [measEmpIds, setMeasEmpIds] = useState<string[]>([defaultWorkerId]);
   const [measNotes, setMeasNotes] = useState('');
 
   useEffect(() => {
@@ -1222,7 +1220,23 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       setMeasDate(editingMeasurement.date || getTodayString());
       setMeasInventoryId(editingMeasurement.ballInventoryId || editingMeasurement.inventoryBallId || '');
       setMeasBallName(editingMeasurement.ballName || '');
-      setMeasProcess(editingMeasurement.processType || 'sortir');
+      const hasClassBreakdown =
+        (editingMeasurement.pcsKepala || 0) > 0 ||
+        (editingMeasurement.pcsBadan || 0) > 0 ||
+        (editingMeasurement.pcsKaki || 0) > 0;
+      const rawProc = editingMeasurement.processType;
+      const mappedProcess: 'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam' = permissions.isOwner
+        ? (rawProc === 'sortir' || rawProc === 'sortir_dan_steam' || rawProc === 'bongkar_ball' || rawProc === 'steam'
+            ? rawProc
+            : 'steam')
+        : rawProc === 'bongkar_ball'
+        ? 'bongkar_ball'
+        : rawProc === 'steam'
+        ? 'steam'
+        : hasClassBreakdown
+        ? 'bongkar_ball'
+        : 'steam';
+      setMeasProcess(mappedProcess);
       setMeasWeightKg(editingMeasurement.ballWeightKg || 45);
       setMeasKepala(editingMeasurement.pcsKepala || 0);
       setMeasBadan(editingMeasurement.pcsBadan || 0);
@@ -1232,21 +1246,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       setMeasEmpIds(
         editingMeasurement.employeeIds && editingMeasurement.employeeIds.length > 0
           ? editingMeasurement.employeeIds
-          : [currentUser.id]
+          : [defaultWorkerId]
       );
       setMeasNotes(editingMeasurement.notes || '');
     }
-  }, [editingMeasurement, currentUser.id]);
-
-  const handleSelectMeasInventory = (ballId: string) => {
-    setMeasInventoryId(ballId);
-    const found = inventoryList.find((b) => b.id === ballId);
-    if (found) {
-      setMeasBallName(found.ballType);
-      if (found.weightKg) setMeasWeightKg(found.weightKg);
-      if (found.pcsCount) setMeasTotal(found.pcsCount);
-    }
-  };
+  }, [editingMeasurement, defaultWorkerId, permissions.isOwner]);
 
   const handleClassUpdate = (k: number, b: number, f: number) => {
     setMeasKepala(k);
@@ -1261,12 +1265,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const handleSaveMeasurement = (e: React.FormEvent) => {
     e.preventDefault();
     if (!permissions.canInputMeasurement) {
-      onNotify('Hanya role Sortir & Ukur yang dapat menginput atau mengubah pengukuran.', 'error');
+      onNotify('Hanya role Ukur / Admin yang dapat menginput atau mengubah pengukuran.', 'error');
       return;
     }
-    const finalName = measBallName.trim();
+    const matchedInv = permissions.isOwner ? inventoryList.find((inv) => inv.id === measInventoryId) : undefined;
+    const finalName = measBallName.trim() || matchedInv?.ballType || '';
     if (!finalName) {
-      onNotify('Pilih dari stok atau ketik nama barang/ball yang diukur.', 'error');
+      onNotify('Nama barang/ball yang diukur wajib diisi.', 'error');
       return;
     }
     if (measTotal <= 0) {
@@ -1278,16 +1283,22 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       .map((id) => employees.find((e) => e.id === id)?.name)
       .filter(Boolean) as string[];
 
+    const safeProcessType: 'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam' = permissions.isOwner
+      ? measProcess
+      : measProcess === 'bongkar_ball'
+      ? 'bongkar_ball'
+      : 'steam';
+
     const record: SteamSortirRecord = {
-      id: editingMeasurement ? editingMeasurement.id : 'steam-sortir-' + Date.now(),
+      id: editingMeasurement ? editingMeasurement.id : 'steam-ukur-' + Date.now(),
       storeId,
       date: measDate,
-      ballInventoryId: measInventoryId || undefined,
-      inventoryBallId: measInventoryId || undefined,
+      ballInventoryId: matchedInv?.id || editingMeasurement?.ballInventoryId,
+      inventoryBallId: matchedInv?.id || editingMeasurement?.inventoryBallId,
       ballName: finalName,
-      ballWeightKg: measWeightKg || 45,
-      processType: measProcess,
-      employeeIds: measEmpIds.length > 0 ? measEmpIds : [currentUser.id],
+      ballWeightKg: measWeightKg || matchedInv?.weightKg || 45,
+      processType: safeProcessType,
+      employeeIds: measEmpIds.length > 0 ? measEmpIds : [defaultWorkerId],
       employeeNames: empNames.length > 0 ? empNames : [currentUser.name],
       pcsKepala: measKepala || 0,
       pcsBadan: measBadan || 0,
@@ -1343,7 +1354,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   return (
     <div className="space-y-5">
       {/* Sub-navigation Segmented Tabs (Sesuai Izin Role) */}
-      <div className="flex items-center gap-1.5 p-1.5 bg-white border border-slate-200 rounded-xl overflow-x-auto">
+      <div className={`flex items-center gap-1.5 p-1.5 border rounded-xl overflow-x-auto ${isDark ? 'bg-[#131822] border-slate-800' : 'bg-white border-slate-200'}`}>
         {visibleInputTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeSubTab === tab.key;
@@ -1358,6 +1369,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               className={`flex-1 min-w-[92px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 active
                   ? 'bg-blue-600 text-white shadow-xs'
+                  : isDark
+                  ? 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/80'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
@@ -1372,13 +1385,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       {/* FORM 1: INPUT KEHADIRAN */}
       {/* ===================================================================== */}
       {activeSubTab === 'kehadiran' && (
-        <form onSubmit={handleSaveAttendance} className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+        <form onSubmit={handleSaveAttendance} className={`border rounded-2xl p-5 sm:p-6 space-y-5 ${isDark ? 'bg-[#131822] border-slate-800' : 'bg-white border-slate-200'}`}>
+          <div className={`flex items-center justify-between border-b pb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
+              <h2 className={`text-lg font-bold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                 {editingAttendance ? 'Edit Data Kehadiran' : 'Input Kehadiran'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 {permissions.canOnlySelfAttendance
                   ? 'Presensi kehadiran hanya dapat dicatat untuk akun Anda sendiri'
                   : 'Catat absensi shift atau jam kerja untuk sinkronisasi perhitungan gaji'}
@@ -1388,7 +1401,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               <button
                 type="button"
                 onClick={onClearEditing}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer"
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${isDark ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900' : 'text-slate-500 hover:text-slate-800 border-slate-200'}`}
               >
                 Batal Edit
               </button>
@@ -1397,22 +1410,22 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Kehadiran</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Kehadiran</label>
               <input
                 type="date"
                 value={attDate}
                 onChange={(e) => setAttDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Pegawai</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pegawai</label>
               {permissions.canOnlySelfAttendance ? (
-                <div className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-800 flex items-center justify-between gap-2">
+                <div className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold flex items-center justify-between gap-2 ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-slate-50 text-slate-800'}`}>
                   <span className="truncate">{myEmployee.name || currentUser.name}</span>
-                  <span className="text-[11px] font-medium text-blue-600 shrink-0">Diri Sendiri</span>
+                  <span className={`text-[11px] font-medium shrink-0 ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>Diri Sendiri</span>
                 </div>
               ) : (
                 <select
@@ -1444,7 +1457,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       }
                     }
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
                 >
                   {employees.length === 0 ? (
                     <option value={currentUser.id}>{currentUser.name}</option>
@@ -1461,7 +1474,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-2">Role Pekerjaan Saat Hadir</label>
+            <label className={`block text-xs font-semibold mb-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Role Pekerjaan Saat Hadir</label>
             <div className={`grid ${availableAttRoles.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'} gap-2`}>
               {availableAttRoles.map((r) => {
                 const checked = attRoles.includes(r);
@@ -1472,7 +1485,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     onClick={() => handleToggleAttRole(r)}
                     className={`px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer text-center ${
                       checked
-                        ? 'bg-blue-50 border-blue-500 text-blue-700'
+                        ? isDark
+                          ? 'bg-blue-950/60 border-blue-500 text-blue-300'
+                          : 'bg-blue-50 border-blue-500 text-blue-700'
+                        : isDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -1483,13 +1500,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             </div>
 
             {attRoles.includes('training') && (
-              <div className="mt-3 p-4 rounded-xl bg-orange-50/80 border border-orange-200 space-y-3">
+              <div className={`mt-3 p-4 rounded-xl border space-y-3 ${isDark ? 'bg-orange-950/25 border-orange-900/60' : 'bg-orange-50/80 border-orange-200'}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-orange-800">
+                  <div className={`text-xs font-bold ${isDark ? 'text-orange-300' : 'text-orange-800'}`}>
                     Data Sesi Training (Bisa Banyak Calon dalam 1 Akun)
                   </div>
                   {attTrainingTrainees.length > 1 && (
-                    <span className="text-[11px] font-semibold text-orange-700 bg-orange-100 px-2 py-0.5 rounded-md">
+                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${isDark ? 'text-orange-300 bg-orange-950/70' : 'text-orange-700 bg-orange-100'}`}>
                       {attTrainingTrainees.length} Calon Pegawai
                     </span>
                   )}
@@ -1497,13 +1514,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
                 {selectedAttEmp?.trainingTraineeNames && selectedAttEmp.trainingTraineeNames.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-slate-500">Pilih cepat:</span>
+                    <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pilih cepat:</span>
                     {selectedAttEmp.trainingTraineeNames.map((savedName) => (
                       <button
                         key={savedName}
                         type="button"
                         onClick={() => handleQuickPickTrainee(savedName)}
-                        className="px-2.5 py-1 rounded-lg bg-white border border-orange-200 hover:border-orange-400 text-[11px] font-semibold text-orange-800 cursor-pointer transition-colors"
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${isDark ? 'bg-slate-900 border-orange-800 hover:border-orange-500 text-orange-300' : 'bg-white border-orange-200 hover:border-orange-400 text-orange-800'}`}
                       >
                         + {savedName}
                       </button>
@@ -1513,8 +1530,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
                   <div className="space-y-2">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Nama Calon Pegawai yang Ditraining <span className="text-rose-600">*</span>
+                    <label className={`block text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      Nama Calon Pegawai yang Ditraining <span className="text-rose-500">*</span>
                     </label>
                     <div className="space-y-2">
                       {attTrainingTrainees.map((entry, idx) => (
@@ -1525,7 +1542,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                             value={entry.name}
                             onChange={(e) => handleUpdateTraineeRow(idx, { name: e.target.value })}
                             placeholder={`Nama calon pegawai ke-${idx + 1} (misal: Rina)`}
-                            className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                            className={`flex-1 min-w-0 px-3 py-2 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white'}`}
                           />
                           {attTrainingTrainees.length > 1 && selectedAttEmp?.salaryType !== 'daily' && (
                             <div className="flex items-center gap-1 shrink-0">
@@ -1541,16 +1558,16 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                                   })
                                 }
                                 title="Durasi jam kerja calon pegawai ini"
-                                className="w-16 px-2 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold font-mono-num text-center"
+                                className={`w-16 px-2 py-2 rounded-xl border text-xs font-semibold font-mono-num text-center ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white'}`}
                               />
-                              <span className="text-[11px] text-slate-500">jam</span>
+                              <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>jam</span>
                             </div>
                           )}
                           {attTrainingTrainees.length > 1 && (
                             <button
                               type="button"
                               onClick={() => handleRemoveTraineeRow(idx)}
-                              className="p-2 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer shrink-0"
+                              className={`p-2 rounded-xl border cursor-pointer shrink-0 ${isDark ? 'border-rose-800 bg-slate-900 hover:bg-rose-950/60 text-rose-400' : 'border-rose-200 bg-white hover:bg-rose-50 text-rose-600'}`}
                               title="Hapus baris calon pegawai"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -1564,7 +1581,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     <button
                       type="button"
                       onClick={handleAddTraineeRow}
-                      className="w-full py-2 px-3 rounded-xl border border-dashed border-orange-400 bg-white hover:bg-orange-100/70 text-orange-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className={`w-full py-2 px-3 rounded-xl border border-dashed text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${isDark ? 'border-orange-700 bg-slate-900/70 hover:bg-orange-950/40 text-orange-300' : 'border-orange-400 bg-white hover:bg-orange-100/70 text-orange-800'}`}
                     >
                       <Plus className="w-4 h-4" />
                       <span>Tambah Nama Calon Pegawai</span>
@@ -1572,8 +1589,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Atas Nama Siapa yang Trainingnya (Trainer / Pendamping) <span className="text-rose-600">*</span>
+                    <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      Atas Nama Siapa yang Trainingnya (Trainer / Pendamping) <span className="text-rose-500">*</span>
                     </label>
                     <div className="space-y-1.5">
                       <select
@@ -1600,7 +1617,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                             setAttTrainingTrainerName(foundTrainer?.name || '');
                           }
                         }}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium"
+                        className={`w-full px-3 py-2 rounded-xl border text-xs font-medium ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white'}`}
                       >
                         <option value="">-- Pilih Trainer / Ketik Manual --</option>
                         <option value="__owner__">{currentUser.name} (Akun Aktif)</option>
@@ -1622,7 +1639,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                           setAttTrainingTrainerName(e.target.value);
                         }}
                         placeholder="Nama trainer / penanggung jawab training"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                        className={`w-full px-3 py-2 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white'}`}
                       />
                     </div>
                   </div>
@@ -1631,7 +1648,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             )}
 
             {permissions.isOwner && attRoles.includes('assisten') && (
-              <div className="mt-3 p-4 rounded-xl bg-sky-50/80 border border-sky-200 space-y-3">
+              <div className={`mt-3 p-4 rounded-xl border space-y-3 ${isDark ? 'bg-sky-950/25 border-sky-900/60' : 'bg-sky-50/80 border-sky-200'}`}>
                 <div className="flex items-center justify-between gap-2">
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
@@ -1640,12 +1657,12 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       onChange={(e) => setAttExtraJobEnabled(e.target.checked)}
                       className="w-4 h-4 rounded accent-sky-600"
                     />
-                    <span className="text-xs font-bold text-sky-900">
+                    <span className={`text-xs font-bold ${isDark ? 'text-sky-300' : 'text-sky-900'}`}>
                       Opsi Extra Job (Role Assisten)
                     </span>
                   </label>
                   {attExtraJobEnabled && (
-                    <span className="text-[11px] font-bold text-sky-800 bg-sky-100 px-2.5 py-0.5 rounded-md border border-sky-200">
+                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-md border ${isDark ? 'text-sky-300 bg-sky-950/70 border-sky-800' : 'text-sky-800 bg-sky-100 border-sky-200'}`}>
                       {attExtraJobMode === 'fixed_amount'
                         ? formatRupiah(attExtraJobFixedAmount)
                         : attExtraJobMode === 'per_item_count'
@@ -1670,6 +1687,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                           className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                             attExtraJobMode === opt.value
                               ? 'bg-sky-600 border-sky-600 text-white'
+                              : isDark
+                              ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                               : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                           }`}
                         >
@@ -1681,23 +1700,23 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     {attExtraJobMode === 'fixed_amount' && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                             Nominal Tetap (Rp)
                           </label>
                           {permissions.isOwner ? (
                             <CommaNumberInput
                               value={attExtraJobFixedAmount}
                               onChange={setAttExtraJobFixedAmount}
-                              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                              className={`w-full px-3 py-2 rounded-xl border text-sm font-bold ${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : 'border-slate-300 bg-white text-slate-900'}`}
                             />
                           ) : (
-                            <div className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-sm font-bold text-slate-800">
+                            <div className={`px-3 py-2 rounded-xl border text-sm font-bold ${isDark ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-200 bg-slate-100 text-slate-800'}`}>
                               {formatRupiah(attExtraJobFixedAmount)}
                             </div>
                           )}
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                             Catatan Extra Job (Opsional)
                           </label>
                           <input
@@ -1705,7 +1724,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                             value={attExtraJobNote}
                             onChange={(e) => setAttExtraJobNote(e.target.value)}
                             placeholder="Misal: Bantu beres stok / packing"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                            className={`w-full px-3 py-2 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white'}`}
                           />
                         </div>
                       </div>
@@ -1714,23 +1733,23 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     {attExtraJobMode === 'per_item_count' && (
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                             Tarif / Pcs Isi Barang
                           </label>
                           {permissions.isOwner ? (
                             <CommaNumberInput
                               value={attExtraJobPerItemRate}
                               onChange={setAttExtraJobPerItemRate}
-                              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                              className={`w-full px-3 py-2 rounded-xl border text-sm font-bold ${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : 'border-slate-300 bg-white text-slate-900'}`}
                             />
                           ) : (
-                            <div className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-sm font-bold text-slate-800">
+                            <div className={`px-3 py-2 rounded-xl border text-sm font-bold ${isDark ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-200 bg-slate-100 text-slate-800'}`}>
                               {formatRupiah(attExtraJobPerItemRate)} / pcs
                             </div>
                           )}
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                             Jumlah Isi Barang (Pcs)
                           </label>
                           <input
@@ -1738,15 +1757,15 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                             min={0}
                             value={attExtraJobItemCount}
                             onChange={(e) => setAttExtraJobItemCount(Number(e.target.value) || 0)}
-                            placeholder="0 = ikut data sortir/steam"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold font-mono-num"
+                            placeholder="0 = ikut data steam/ukur"
+                            className={`w-full px-3 py-2 rounded-xl border text-sm font-bold font-mono-num ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white'}`}
                           />
-                          <p className="text-[10px] text-slate-500 mt-0.5">
-                            Kosong/0 = mengikuti isi barang Sortir/Steam tanggal ini.
+                          <p className={`text-[10px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                            Kosong/0 = mengikuti isi barang Steam/Bongkar tanggal ini.
                           </p>
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                             Catatan Extra Job (Opsional)
                           </label>
                           <input
@@ -1754,7 +1773,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                             value={attExtraJobNote}
                             onChange={(e) => setAttExtraJobNote(e.target.value)}
                             placeholder="Misal: Cek isi barang ball"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                            className={`w-full px-3 py-2 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white'}`}
                           />
                         </div>
                       </div>
@@ -1763,26 +1782,26 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     {attExtraJobMode === 'owner_custom' && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                             Nominal Ditentukan Owner (Rp)
                           </label>
                           {permissions.isOwner ? (
                             <CommaNumberInput
                               value={attExtraJobManualAmount}
                               onChange={setAttExtraJobManualAmount}
-                              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                              className={`w-full px-3 py-2 rounded-xl border text-sm font-bold ${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : 'border-slate-300 bg-white text-slate-900'}`}
                             />
                           ) : (
-                            <div className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-sm font-bold text-slate-800">
+                            <div className={`px-3 py-2 rounded-xl border text-sm font-bold ${isDark ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-200 bg-slate-100 text-slate-800'}`}>
                               {formatRupiah(attExtraJobManualAmount)}
-                              <span className="block text-[10px] font-normal text-slate-500">
+                              <span className={`block text-[10px] font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                                 Nominal ini diisi / diubah oleh Owner di menu Role atau Gaji.
                               </span>
                             </div>
                           )}
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                             Keterangan Extra Job (Opsional)
                           </label>
                           <input
@@ -1790,7 +1809,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                             value={attExtraJobNote}
                             onChange={(e) => setAttExtraJobNote(e.target.value)}
                             placeholder="Misal: Tugas tambahan khusus"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                            className={`w-full px-3 py-2 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white'}`}
                           />
                         </div>
                       </div>
@@ -1803,7 +1822,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                 {selectedAttEmp?.salaryType === 'daily'
                   ? 'Jumlah Shift (Harian)'
                   : attRoles.includes('training') && attTrainingTrainees.length > 1
@@ -1811,7 +1830,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     : 'Durasi Kerja (Jam)'}
               </label>
               {selectedAttEmp?.salaryType === 'daily' ? (
-                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-700">
+                <div className={`px-3.5 py-2.5 rounded-xl border text-sm font-semibold ${isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
                   1 Shift Harian
                 </div>
               ) : (
@@ -1828,29 +1847,29 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       setAttTrainingTrainees([{ ...attTrainingTrainees[0], hours: nextHrs }]);
                     }
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold font-mono-num"
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold font-mono-num ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
                   required
                 />
               )}
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Catatan (Opsional)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan (Opsional)</label>
               <input
                 type="text"
                 value={attNotes}
                 onChange={(e) => setAttNotes(e.target.value)}
                 placeholder="Misal: Shift pagi, lembur live"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+          <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
               type="button"
               onClick={() => onDoneNavigateToData('kehadiran')}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              className={`px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'}`}
             >
               Lihat Data Kehadiran
             </button>
@@ -1869,13 +1888,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       {/* FORM 2: INPUT PENJUALAN */}
       {/* ===================================================================== */}
       {activeSubTab === 'penjualan' && (
-        <form onSubmit={handleSaveSale} className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+        <form onSubmit={handleSaveSale} className={`border rounded-2xl p-5 sm:p-6 space-y-5 ${isDark ? 'bg-[#131822] border-slate-800' : 'bg-white border-slate-200'}`}>
+          <div className={`flex items-center justify-between border-b pb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
+              <h2 className={`text-lg font-bold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                 {editingSale ? 'Edit Data Penjualan' : 'Input Penjualan'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 Catat omzet, pcs terjual, dan channel penjualan secara langsung
               </p>
             </div>
@@ -1883,7 +1902,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               <button
                 type="button"
                 onClick={onClearEditing}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer"
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${isDark ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900' : 'text-slate-500 hover:text-slate-800 border-slate-200'}`}
               >
                 Batal Edit
               </button>
@@ -1892,24 +1911,30 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal</label>
               <input
                 type="date"
                 value={saleDate}
                 onChange={(e) => setSaleDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tipe Penjualan</label>
-              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tipe Penjualan</label>
+              <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl ${isDark ? 'bg-slate-900 border border-slate-800' : 'bg-slate-100'}`}>
                 <button
                   type="button"
                   onClick={() => setSaleType('live')}
                   className={`py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    saleType === 'live' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    saleType === 'live'
+                      ? isDark
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-white text-slate-900 shadow-xs'
+                      : isDark
+                      ? 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600'
                   }`}
                 >
                   Live Streaming
@@ -1918,7 +1943,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                   type="button"
                   onClick={() => setSaleType('non_live')}
                   className={`py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    saleType === 'non_live' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    saleType === 'non_live'
+                      ? isDark
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-white text-slate-900 shadow-xs'
+                      : isDark
+                      ? 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600'
                   }`}
                 >
                   Non-Live / Toko
@@ -1927,11 +1958,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Channel</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Channel</label>
               <select
                 value={saleChannel}
                 onChange={(e) => setSaleChannel(e.target.value as SalesChannel)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
               >
                 <option value="tiktok">TikTok</option>
                 <option value="shopee">Shopee</option>
@@ -1946,19 +1977,19 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Total Omzet (Rp)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Omzet (Rp)</label>
               <CommaNumberInput
                 value={saleOmzet}
                 onChange={setSaleOmzet}
                 prefix="Rp"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Jumlah Pcs Terjual</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Jumlah Pcs Terjual</label>
               <CommaNumberInput
                 value={salePcs}
                 onChange={(val) => {
@@ -1972,13 +2003,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 }}
                 suffix="pcs"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Jumlah Paket / Order</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Jumlah Paket / Order</label>
               <CommaNumberInput
                 value={salePackages}
                 onChange={(val) => {
@@ -1991,7 +2022,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 }}
                 suffix="pkt"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
           </div>
@@ -2000,7 +2031,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             <div className="space-y-3 pt-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Format Penjualan</label>
+                  <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Format Penjualan</label>
                   <select
                     value={saleFormat}
                     onChange={(e) => {
@@ -2019,7 +2050,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                         }
                       }
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
                   >
                     <option value="bundling">Bundling (Paket)</option>
                     <option value="satuan">Satuan (Pcs)</option>
@@ -2027,7 +2058,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Durasi Live (Jam)</label>
+                  <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Durasi Live (Jam)</label>
                   <div className="relative">
                     <input
                       type="number"
@@ -2036,7 +2067,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       step={0.5}
                       value={saleHours}
                       onChange={(e) => setSaleHours(parseFloat(e.target.value) || 0)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold font-mono-num pr-12"
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold font-mono-num pr-12 ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
                     />
                     <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-medium">
                       jam
@@ -2046,12 +2077,12 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
 
               {saleFormat === 'campuran' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl border ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                   <div className="space-y-2">
-                    <div className="text-xs font-bold text-slate-700">Porsi Satuan</div>
+                    <div className={`text-xs font-bold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>Porsi Satuan</div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] text-slate-500 mb-1">Pcs Satuan</label>
+                        <label className={`block text-[11px] mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pcs Satuan</label>
                         <CommaNumberInput
                           value={saleSatuanPcs}
                           onChange={(val) => {
@@ -2060,11 +2091,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                           }}
                           suffix="pcs"
                           placeholder="0"
-                          className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                          className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-500 mb-1">Paket Satuan</label>
+                        <label className={`block text-[11px] mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Paket Satuan</label>
                         <CommaNumberInput
                           value={saleSatuanPackages}
                           onChange={(val) => {
@@ -2073,16 +2104,16 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                           }}
                           suffix="pkt"
                           placeholder="0"
-                          className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                          className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                         />
                       </div>
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <div className="text-xs font-bold text-slate-700">Porsi Bundling</div>
+                    <div className={`text-xs font-bold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>Porsi Bundling</div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] text-slate-500 mb-1">Pcs Bundling</label>
+                        <label className={`block text-[11px] mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pcs Bundling</label>
                         <CommaNumberInput
                           value={saleBundlingPcs}
                           onChange={(val) => {
@@ -2091,11 +2122,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                           }}
                           suffix="pcs"
                           placeholder="0"
-                          className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                          className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-500 mb-1">Paket Bundling</label>
+                        <label className={`block text-[11px] mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Paket Bundling</label>
                         <CommaNumberInput
                           value={saleBundlingPackages}
                           onChange={(val) => {
@@ -2104,7 +2135,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                           }}
                           suffix="pkt"
                           placeholder="0"
-                          className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                          className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                         />
                       </div>
                     </div>
@@ -2118,7 +2149,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {saleType === 'live' && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Host Live Bertugas</label>
+                <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Host Live Bertugas</label>
                 <div className="flex flex-wrap gap-1.5">
                   {(hostEmployees.length > 0 ? hostEmployees : employees).map((emp) => {
                     const selected = saleHostIds.includes(emp.id);
@@ -2133,7 +2164,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                         }
                         className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                           selected
-                            ? 'bg-blue-50 border-blue-500 text-blue-700'
+                            ? isDark
+                              ? 'bg-blue-950/60 border-blue-500 text-blue-300'
+                              : 'bg-blue-50 border-blue-500 text-blue-700'
+                            : isDark
+                            ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                             : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                         }`}
                       >
@@ -2146,7 +2181,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Admin Toko / Kasir</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Admin Toko / Kasir</label>
               <div className="flex flex-wrap gap-1.5">
                 {(adminEmployees.length > 0 ? adminEmployees : employees).map((emp) => {
                   const selected = saleAdminIds.includes(emp.id);
@@ -2161,7 +2196,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       }
                       className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                         selected
-                          ? 'bg-blue-50 border-blue-500 text-blue-700'
+                          ? isDark
+                            ? 'bg-blue-950/60 border-blue-500 text-blue-300'
+                            : 'bg-blue-50 border-blue-500 text-blue-700'
+                          : isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -2175,46 +2214,46 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Biaya Iklan (Opsional)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Biaya Iklan (Opsional)</label>
               <CommaNumberInput
                 value={saleAds}
                 onChange={setSaleAds}
                 prefix="Rp"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
 
             {saleType === 'live' && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Koin Live (Opsional)</label>
+                <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Koin Live (Opsional)</label>
                 <CommaNumberInput
                   value={saleCoin}
                   onChange={setSaleCoin}
                   prefix="Rp"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
                 />
               </div>
             )}
 
             <div className={saleType === 'live' ? '' : 'sm:col-span-2'}>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Catatan (Opsional)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan (Opsional)</label>
               <input
                 type="text"
                 value={saleNotes}
                 onChange={(e) => setSaleNotes(e.target.value)}
                 placeholder="Keterangan sesi atau nomor resi"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+          <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
               type="button"
               onClick={() => onDoneNavigateToData('penjualan')}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              className={`px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'}`}
             >
               Lihat Data Penjualan
             </button>
@@ -2230,136 +2269,260 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* FORM 3: INPUT STOK */}
+      {/* FORM 3: INPUT STOK / MODAL BALL (KHUSUS OWNER) */}
       {/* ===================================================================== */}
-      {activeSubTab === 'stok' && (
-        <form onSubmit={handleSaveStok} className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+      {activeSubTab === 'stok' && permissions.canInputStock && (
+        <form
+          onSubmit={handleSaveStok}
+          className={`border rounded-2xl p-5 sm:p-6 space-y-5 ${
+            isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className={`flex items-center justify-between border-b pb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                {editingInventory ? 'Edit Stok Barang' : 'Input Stok Masuk'}
+              <h2 className={`text-lg font-bold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
+                {editingInventory ? 'Edit Data Stok Ball' : 'Input Stok & Modal Ball Masuk'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Catat barang masuk untuk memperbarui jumlah stok tersedia secara otomatis
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Catat pembelian ball baru, ongkir, berat (kg), dan kalkulasi HPP per pcs otomatis
               </p>
             </div>
             {editingInventory && (
               <button
                 type="button"
                 onClick={onClearEditing}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer"
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                  isDark
+                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
+                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
+                }`}
               >
                 Batal Edit
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Stok Masuk</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Masuk</label>
               <input
                 type="date"
                 value={stokDate}
                 onChange={(e) => setStokDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nama Barang / Kode Ball</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama / Kode Ball</label>
               <input
                 type="text"
-                value={stokName}
-                onChange={(e) => setStokName(e.target.value)}
-                placeholder="Misal: Ball Hoodie Korea #12"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                value={stokBallType}
+                onChange={(e) => setStokBallType(e.target.value)}
+                placeholder="Misal: Ball Kemeja Flanel Korea #05"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
                 required
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Satuan Kemasan</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Satuan Stok</label>
               <select
-                value={stokUnit}
-                onChange={(e) => setStokUnit(e.target.value as InventoryUnitType)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                value={stokUnitType}
+                onChange={(e) => setStokUnitType(e.target.value as InventoryUnitType)}
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
               >
-                {Object.entries(inventoryUnitLabels).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
+                {Object.entries(inventoryUnitLabels).map(([val, lbl]) => (
+                  <option key={val} value={val}>
+                    {lbl}
                   </option>
                 ))}
               </select>
             </div>
+          </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Jumlah Stok Masuk (Pcs)</label>
-              <CommaNumberInput
-                value={stokPcs}
-                onChange={setStokPcs}
-                suffix="pcs"
-                placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
-                required
-              />
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Berat Ball (Kg)</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  value={stokWeightKg}
+                  onChange={(e) => setStokWeightKg(parseFloat(e.target.value) || 0)}
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold font-mono-num ${
+                    isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                  }`}
+                />
+                <div className="flex items-center gap-1 shrink-0">
+                  {[40, 45, 50, 100].map((kg) => (
+                    <button
+                      key={kg}
+                      type="button"
+                      onClick={() => setStokWeightKg(kg)}
+                      className={`px-2.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                        stokWeightKg === kg
+                          ? isDark
+                            ? 'bg-blue-950/60 border-blue-500 text-blue-300'
+                            : 'bg-blue-50 border-blue-500 text-blue-700'
+                          : isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {kg}kg
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Berat (Kg) - Opsional</label>
-              <input
-                type="number"
-                min={0}
-                step={0.5}
-                value={stokWeightKg}
-                onChange={(e) => setStokWeightKg(parseFloat(e.target.value) || 0)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold font-mono-num"
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Isi Barang (Pcs)</label>
+              <CommaNumberInput
+                value={stokPcsCount}
+                onChange={setStokPcsCount}
+                suffix="pcs"
+                placeholder="300"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
+                required
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div
+            className={`p-4 rounded-xl border space-y-3 ${
+              isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className={`text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+              Estimasi Rincian Kelas Isi Ball (Opsional - Otomatis Menjumlah Total Isi)
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kepala</label>
+                <CommaNumberInput
+                  value={stokKepala}
+                  onChange={(v) => handleStokClassUpdate(v, stokBadan, stokKaki)}
+                  suffix="pcs"
+                  placeholder="0"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
+                />
+              </div>
+              <div>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Badan</label>
+                <CommaNumberInput
+                  value={stokBadan}
+                  onChange={(v) => handleStokClassUpdate(stokKepala, v, stokKaki)}
+                  suffix="pcs"
+                  placeholder="0"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
+                />
+              </div>
+              <div>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kaki</label>
+                <CommaNumberInput
+                  value={stokKaki}
+                  onChange={(v) => handleStokClassUpdate(stokKepala, stokBadan, v)}
+                  suffix="pcs"
+                  placeholder="0"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Harga Modal (Opsional)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Harga Modal Ball</label>
               <CommaNumberInput
                 value={stokModalPrice}
                 onChange={setStokModalPrice}
                 prefix="Rp"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Ongkir (Opsional)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Biaya Ongkir</label>
               <CommaNumberInput
-                value={stokShipping}
-                onChange={setStokShipping}
+                value={stokShippingCost}
+                onChange={setStokShippingCost}
                 prefix="Rp"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Catatan (Opsional)</label>
-              <input
-                type="text"
-                value={stokNotes}
-                onChange={(e) => setStokNotes(e.target.value)}
-                placeholder="Keterangan tambahan"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Biaya Steam (Opsional)</label>
+              <CommaNumberInput
+                value={stokSteamCost}
+                onChange={setStokSteamCost}
+                prefix="Rp"
+                placeholder="0"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
+              />
+            </div>
+
+            <div>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Biaya Sortir (Opsional)</label>
+              <CommaNumberInput
+                value={stokSortirCost}
+                onChange={setStokSortirCost}
+                prefix="Rp"
+                placeholder="0"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+            <div className={`px-3.5 py-2.5 rounded-xl border ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+              <div className={`text-[11px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Total Biaya Modal</div>
+              <div className={`text-sm font-bold font-mono-num mt-0.5 ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
+                {formatRupiah(stokTotalCost)}
+              </div>
+            </div>
+
+            <div className={`px-3.5 py-2.5 rounded-xl border ${isDark ? 'bg-emerald-950/40 border-emerald-800/70' : 'bg-emerald-50 border-emerald-200'}`}>
+              <div className={`text-[11px] font-medium ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>HPP / Pcs (Otomatis)</div>
+              <div className={`text-sm font-bold font-mono-num mt-0.5 ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                {formatRupiah(stokHppPerPcs)}
+              </div>
+            </div>
+
+            <div>
+              <input
+                type="text"
+                value={stokNotes}
+                onChange={(e) => setStokNotes(e.target.value)}
+                placeholder="Catatan supplier / nomor ball (opsional)"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
+              />
+            </div>
+          </div>
+
+          <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
               type="button"
               onClick={() => onDoneNavigateToData('stok')}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              className={`px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                isDark
+                  ? 'border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
             >
               Lihat Data Stok
             </button>
@@ -2368,7 +2531,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>{editingInventory ? 'Simpan Perubahan' : 'Simpan Stok'}</span>
+              <span>{editingInventory ? 'Simpan Perubahan' : 'Simpan Stok Ball'}</span>
             </button>
           </div>
         </form>
@@ -2378,13 +2541,18 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       {/* FORM 4: INPUT STEAM */}
       {/* ===================================================================== */}
       {activeSubTab === 'steam' && (
-        <form onSubmit={handleSaveSteam} className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+        <form
+          onSubmit={handleSaveSteam}
+          className={`border rounded-2xl p-5 sm:p-6 space-y-5 ${
+            isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className={`flex items-center justify-between border-b pb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
+              <h2 className={`text-lg font-bold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                 {editingMeasurement?.processType === 'steam' ? 'Edit Data Steam' : 'Input Steam Barang'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 Catat jumlah baju yang selesai di-steam, layak jual, dan reject
               </p>
             </div>
@@ -2392,49 +2560,66 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               <button
                 type="button"
                 onClick={onClearEditing}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer"
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                  isDark
+                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
+                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
+                }`}
               >
                 Batal Edit
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Steam</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Steam</label>
               <input
                 type="date"
                 value={steamDate}
                 onChange={(e) => setSteamDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
                 required
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Pilih dari Stok (Opsional)</label>
-              <select
-                value={steamInventoryId}
-                onChange={(e) => handleSelectSteamInventory(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
-              >
-                <option value="">-- Ketik nama barang secara manual --</option>
-                {inventoryList.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.ballType} ({formatNumber(b.pcsCount)} pcs)
-                  </option>
-                ))}
-              </select>
-            </div>
+            {permissions.isOwner && inventoryList.length > 0 && (
+              <div>
+                <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pilih dari Stok (Opsional)</label>
+                <select
+                  value={steamInventoryId}
+                  onChange={(e) => {
+                    const invId = e.target.value;
+                    setSteamInventoryId(invId);
+                    const found = inventoryList.find((inv) => inv.id === invId);
+                    if (found) setSteamBallName(found.ballType);
+                  }}
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                    isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                  }`}
+                >
+                  <option value="">-- Ketik Manual / Pilih Stok Ball --</option>
+                  {inventoryList.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.ballType} ({formatNumber(inv.pcsCount || 0)} pcs)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nama Barang / Ball</label>
+            <div className={permissions.isOwner && inventoryList.length > 0 ? 'sm:col-span-2' : ''}>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama Barang / Ball</label>
               <input
                 type="text"
                 value={steamBallName}
                 onChange={(e) => setSteamBallName(e.target.value)}
                 placeholder="Misal: Ball Kemeja Flanel #04"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
                 required
               />
             </div>
@@ -2442,31 +2627,37 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Total Pcs Di-Steam</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Pcs Di-Steam</label>
               <CommaNumberInput
                 value={steamTotal}
                 onChange={setSteamTotal}
                 suffix="pcs"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Barang Reject / Rusak (Pcs)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Barang Reject / Rusak (Pcs)</label>
               <CommaNumberInput
                 value={steamReject}
                 onChange={setSteamReject}
                 suffix="pcs"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Layak Jual (Otomatis)</label>
-              <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-bold text-emerald-700 font-mono-num">
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Layak Jual (Otomatis)</label>
+              <div
+                className={`px-3.5 py-2.5 rounded-xl border text-sm font-bold font-mono-num ${
+                  isDark
+                    ? 'bg-emerald-950/40 border-emerald-800/70 text-emerald-300'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}
+              >
                 {formatNumber(steamLayakJual)} pcs
               </div>
             </div>
@@ -2474,7 +2665,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Petugas Steam</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Petugas Steam</label>
               <div className="flex flex-wrap gap-1.5">
                 {employees.map((emp) => {
                   const selected = steamEmpIds.includes(emp.id);
@@ -2489,7 +2680,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       }
                       className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                         selected
-                          ? 'bg-blue-50 border-blue-500 text-blue-700'
+                          ? isDark
+                            ? 'bg-blue-950/60 border-blue-500 text-blue-300'
+                            : 'bg-blue-50 border-blue-500 text-blue-700'
+                          : isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -2501,22 +2696,28 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Catatan Steam (Opsional)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan Steam (Opsional)</label>
               <input
                 type="text"
                 value={steamNotes}
                 onChange={(e) => setSteamNotes(e.target.value)}
                 placeholder="Misal: Steam uap shift siang, rapih siap gantung"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+          <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
               type="button"
               onClick={() => onDoneNavigateToData('steam')}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              className={`px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                isDark
+                  ? 'border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
             >
               Lihat Data Steam
             </button>
@@ -2535,13 +2736,18 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       {/* FORM 5: INPUT BONGKAR BALL */}
       {/* ===================================================================== */}
       {activeSubTab === 'bongkar_ball' && (
-        <form onSubmit={handleSaveBongkarBall} className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+        <form
+          onSubmit={handleSaveBongkarBall}
+          className={`border rounded-2xl p-5 sm:p-6 space-y-5 ${
+            isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className={`flex items-center justify-between border-b pb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
+              <h2 className={`text-lg font-bold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                 {editingMeasurement?.processType === 'bongkar_ball' ? 'Edit Data Bongkar Ball' : 'Input Bongkar Ball'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 Catat pembongkaran ball karung, berat ball, dan total isi pcs hasil bongkar
               </p>
             </div>
@@ -2549,49 +2755,69 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               <button
                 type="button"
                 onClick={onClearEditing}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer"
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                  isDark
+                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
+                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
+                }`}
               >
                 Batal Edit
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Bongkar Ball</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Bongkar Ball</label>
               <input
                 type="date"
                 value={bbDate}
                 onChange={(e) => setBbDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
                 required
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Pilih dari Stok (Opsional)</label>
-              <select
-                value={bbInventoryId}
-                onChange={(e) => handleSelectBbInventory(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
-              >
-                <option value="">-- Ketik nama ball secara manual --</option>
-                {inventoryList.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.ballType} ({formatNumber(b.pcsCount)} pcs)
-                  </option>
-                ))}
-              </select>
-            </div>
+            {permissions.isOwner && inventoryList.length > 0 && (
+              <div>
+                <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pilih dari Stok (Opsional)</label>
+                <select
+                  value={bbInventoryId}
+                  onChange={(e) => {
+                    const invId = e.target.value;
+                    setBbInventoryId(invId);
+                    const found = inventoryList.find((inv) => inv.id === invId);
+                    if (found) {
+                      setBbBallName(found.ballType);
+                      if (found.weightKg) setBbWeightKg(found.weightKg);
+                    }
+                  }}
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                    isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                  }`}
+                >
+                  <option value="">-- Ketik Manual / Pilih Stok Ball --</option>
+                  {inventoryList.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.ballType} ({formatNumber(inv.pcsCount || 0)} pcs)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nama / Kode Ball</label>
+            <div className={permissions.isOwner && inventoryList.length > 0 ? 'sm:col-span-2' : ''}>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama / Kode Ball</label>
               <input
                 type="text"
                 value={bbBallName}
                 onChange={(e) => setBbBallName(e.target.value)}
                 placeholder="Misal: Ball Hoodie Korea #12"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
                 required
               />
             </div>
@@ -2599,7 +2825,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Berat Ball (Kg)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Berat Ball (Kg)</label>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
@@ -2607,7 +2833,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                   step={0.5}
                   value={bbWeightKg}
                   onChange={(e) => setBbWeightKg(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold font-mono-num"
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold font-mono-num ${
+                    isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                  }`}
                 />
                 <div className="flex items-center gap-1 shrink-0">
                   {[40, 45, 50, 100].map((kg) => (
@@ -2617,7 +2845,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       onClick={() => setBbWeightKg(kg)}
                       className={`px-2.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                         bbWeightKg === kg
-                          ? 'bg-blue-50 border-blue-500 text-blue-700'
+                          ? isDark
+                            ? 'bg-blue-950/60 border-blue-500 text-blue-300'
+                            : 'bg-blue-50 border-blue-500 text-blue-700'
+                          : isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -2628,44 +2860,54 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             </div>
 
-            <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+            <div
+              className={`text-xs border rounded-xl px-3.5 py-2.5 ${
+                isDark
+                  ? 'text-slate-400 bg-slate-900/70 border-slate-800'
+                  : 'text-slate-500 bg-slate-50 border-slate-200'
+              }`}
+            >
               Rincian kelas di bawah bersifat opsional saat bongkar karung — isi jika langsung dipisahkan saat buka ball.
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-            <div className="text-xs font-semibold text-slate-700">
+          <div
+            className={`p-4 rounded-xl border space-y-3 ${
+              isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className={`text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
               Rincian Kelas Awal Hasil Bongkar (Opsional - Otomatis Menjumlah Total Isi)
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas Kepala</label>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kepala</label>
                 <CommaNumberInput
                   value={bbKepala}
                   onChange={(v) => handleBbClassUpdate(v, bbBadan, bbKaki)}
                   suffix="pcs"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas Badan</label>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Badan</label>
                 <CommaNumberInput
                   value={bbBadan}
                   onChange={(v) => handleBbClassUpdate(bbKepala, v, bbKaki)}
                   suffix="pcs"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas Kaki</label>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kaki</label>
                 <CommaNumberInput
                   value={bbKaki}
                   onChange={(v) => handleBbClassUpdate(bbKepala, bbBadan, v)}
                   suffix="pcs"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                 />
               </div>
             </div>
@@ -2673,31 +2915,37 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Total Isi Hasil Bongkar (Pcs)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Isi Hasil Bongkar (Pcs)</label>
               <CommaNumberInput
                 value={bbTotal}
                 onChange={setBbTotal}
                 suffix="pcs"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Reject / Rusak (Pcs)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Reject / Rusak (Pcs)</label>
               <CommaNumberInput
                 value={bbReject}
                 onChange={setBbReject}
                 suffix="pcs"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Layak Jual (Otomatis)</label>
-              <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-bold text-emerald-700 font-mono-num">
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Layak Jual (Otomatis)</label>
+              <div
+                className={`px-3.5 py-2.5 rounded-xl border text-sm font-bold font-mono-num ${
+                  isDark
+                    ? 'bg-emerald-950/40 border-emerald-800/70 text-emerald-300'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}
+              >
                 {formatNumber(bbLayakJual)} pcs
               </div>
             </div>
@@ -2705,7 +2953,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Petugas Bongkar Ball</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Petugas Bongkar Ball</label>
               <div className="flex flex-wrap gap-1.5">
                 {employees.map((emp) => {
                   const selected = bbEmpIds.includes(emp.id);
@@ -2720,7 +2968,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       }
                       className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                         selected
-                          ? 'bg-blue-50 border-blue-500 text-blue-700'
+                          ? isDark
+                            ? 'bg-blue-950/60 border-blue-500 text-blue-300'
+                            : 'bg-blue-50 border-blue-500 text-blue-700'
+                          : isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -2732,22 +2984,28 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Catatan (Opsional)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan (Opsional)</label>
               <input
                 type="text"
                 value={bbNotes}
                 onChange={(e) => setBbNotes(e.target.value)}
                 placeholder="Misal: Ball segel utuh, isi campur jaket & crewneck"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+          <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
               type="button"
               onClick={() => onDoneNavigateToData('bongkar_ball')}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              className={`px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                isDark
+                  ? 'border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
             >
               Lihat Data Bongkar Ball
             </button>
@@ -2763,123 +3021,157 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* FORM 6: INPUT SORTIR */}
+      {/* FORM 6: INPUT SORTIR (KHUSUS OWNER) */}
       {/* ===================================================================== */}
-      {activeSubTab === 'sortir' && (
-        <form onSubmit={handleSaveSortir} className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+      {activeSubTab === 'sortir' && permissions.canInputSortir && (
+        <form
+          onSubmit={handleSaveSortir}
+          className={`border rounded-2xl p-5 sm:p-6 space-y-5 ${
+            isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className={`flex items-center justify-between border-b pb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                {editingMeasurement?.processType === 'sortir' ? 'Edit Data Sortir' : 'Input Sortir Barang'}
+              <h2 className={`text-lg font-bold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
+                {editingMeasurement?.processType === 'sortir' ? 'Edit Data Sortir' : 'Input Sortir & Klasifikasi Ball'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Catat hasil penyortiran per kelas (Kepala, Badan, Kaki), kualitas ball, layak jual &amp; reject
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Catat hasil sortir per kelas (Kepala, Badan, Kaki), layak jual, dan reject
               </p>
             </div>
             {editingMeasurement?.processType === 'sortir' && (
               <button
                 type="button"
                 onClick={onClearEditing}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer"
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                  isDark
+                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
+                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
+                }`}
               >
                 Batal Edit
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Sortir</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Sortir</label>
               <input
                 type="date"
                 value={sortirDate}
                 onChange={(e) => setSortirDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
+                required
+              />
+            </div>
+
+            {inventoryList.length > 0 && (
+              <div>
+                <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pilih dari Stok (Opsional)</label>
+                <select
+                  value={sortirInventoryId}
+                  onChange={(e) => {
+                    const invId = e.target.value;
+                    setSortirInventoryId(invId);
+                    const found = inventoryList.find((inv) => inv.id === invId);
+                    if (found) {
+                      setSortirBallName(found.ballType);
+                      if (found.weightKg) setSortirWeightKg(found.weightKg);
+                    }
+                  }}
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                    isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                  }`}
+                >
+                  <option value="">-- Ketik Manual / Pilih Stok Ball --</option>
+                  {inventoryList.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.ballType} ({formatNumber(inv.pcsCount || 0)} pcs)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama Barang / Ball</label>
+              <input
+                type="text"
+                value={sortirBallName}
+                onChange={(e) => setSortirBallName(e.target.value)}
+                placeholder="Misal: Ball Kemeja Flanel #04"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Pilih dari Stok (Opsional)</label>
-              <select
-                value={sortirInventoryId}
-                onChange={(e) => handleSelectSortirInventory(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
-              >
-                <option value="">-- Ketik nama barang secara manual --</option>
-                {inventoryList.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.ballType} ({formatNumber(b.pcsCount)} pcs)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Berat Barang / Ball (Kg)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Berat Ball (Kg)</label>
               <input
                 type="number"
                 min={0}
                 step={0.5}
                 value={sortirWeightKg}
                 onChange={(e) => setSortirWeightKg(parseFloat(e.target.value) || 0)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold font-mono-num"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold font-mono-num ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nama Barang / Ball</label>
-            <input
-              type="text"
-              value={sortirBallName}
-              onChange={(e) => setSortirBallName(e.target.value)}
-              placeholder="Misal: Ball Blouse Korea #08"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
-              required
-            />
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-700">
-                Rincian Kelas Sortir (Otomatis Menjumlah Total Disortir)
+          <div
+            className={`p-4 rounded-xl border space-y-3 ${
+              isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className={`text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                Klasifikasi Kelas Sortir (Kepala / Badan / Kaki)
               </div>
-              {sortirTotal > 0 && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700">
-                  Kualitas Ball: {sortirQualityInfo.label}
-                </span>
-              )}
+              {sortirTotal > 0 && (() => {
+                const qMeta = ballQualityMeta[evaluateBallQuality(sortirKepala || 0, sortirTotal)];
+                return (
+                  <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${qMeta.badgeClass}`}>
+                    Grade: {qMeta.label}
+                  </span>
+                );
+              })()}
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas Kepala</label>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kepala</label>
                 <CommaNumberInput
                   value={sortirKepala}
                   onChange={(v) => handleSortirClassUpdate(v, sortirBadan, sortirKaki)}
                   suffix="pcs"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas Badan</label>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Badan</label>
                 <CommaNumberInput
                   value={sortirBadan}
                   onChange={(v) => handleSortirClassUpdate(sortirKepala, v, sortirKaki)}
                   suffix="pcs"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas Kaki</label>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kaki</label>
                 <CommaNumberInput
                   value={sortirKaki}
                   onChange={(v) => handleSortirClassUpdate(sortirKepala, sortirBadan, v)}
                   suffix="pcs"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                 />
               </div>
             </div>
@@ -2887,31 +3179,37 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Total Pcs Disortir</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Disortir (Pcs)</label>
               <CommaNumberInput
                 value={sortirTotal}
                 onChange={setSortirTotal}
                 suffix="pcs"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Barang Reject / Cacat (Pcs)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Reject / Cacat (Pcs)</label>
               <CommaNumberInput
                 value={sortirReject}
                 onChange={setSortirReject}
                 suffix="pcs"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Layak Jual (Otomatis)</label>
-              <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-bold text-emerald-700 font-mono-num">
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Layak Jual (Otomatis)</label>
+              <div
+                className={`px-3.5 py-2.5 rounded-xl border text-sm font-bold font-mono-num ${
+                  isDark
+                    ? 'bg-emerald-950/40 border-emerald-800/70 text-emerald-300'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}
+              >
                 {formatNumber(sortirLayakJual)} pcs
               </div>
             </div>
@@ -2919,7 +3217,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Petugas Sortir</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Petugas Sortir</label>
               <div className="flex flex-wrap gap-1.5">
                 {employees.map((emp) => {
                   const selected = sortirEmpIds.includes(emp.id);
@@ -2934,7 +3232,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       }
                       className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                         selected
-                          ? 'bg-blue-50 border-blue-500 text-blue-700'
+                          ? isDark
+                            ? 'bg-blue-950/60 border-blue-500 text-blue-300'
+                            : 'bg-blue-50 border-blue-500 text-blue-700'
+                          : isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -2946,22 +3248,28 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Catatan Sortir (Opsional)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan Sortir (Opsional)</label>
               <input
                 type="text"
                 value={sortirNotes}
                 onChange={(e) => setSortirNotes(e.target.value)}
-                placeholder="Catatan kualitas, noda, atau pembagian grade"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                placeholder="Catatan hasil sortir / kualitas"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+          <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
               type="button"
               onClick={() => onDoneNavigateToData('sortir')}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              className={`px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                isDark
+                  ? 'border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
             >
               Lihat Data Sortir
             </button>
@@ -2980,21 +3288,30 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       {/* FORM 7: INPUT PENGUKURAN */}
       {/* ===================================================================== */}
       {activeSubTab === 'pengukuran' && (
-        <form onSubmit={handleSaveMeasurement} className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+        <form
+          onSubmit={handleSaveMeasurement}
+          className={`border rounded-2xl p-5 sm:p-6 space-y-5 ${
+            isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className={`flex items-center justify-between border-b pb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">
+              <h2 className={`text-lg font-bold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
                 {editingMeasurement ? 'Edit Data Pengukuran' : 'Input Pengukuran Barang'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Catat jumlah barang yang diukur, sortir kualitas, layak jual, dan reject
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Catat jumlah barang yang diukur, kualitas, layak jual, dan reject
               </p>
             </div>
             {editingMeasurement && (
               <button
                 type="button"
                 onClick={onClearEditing}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer"
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                  isDark
+                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
+                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
+                }`}
               >
                 Batal Edit
               </button>
@@ -3003,107 +3320,131 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal Pengukuran</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Pengukuran</label>
               <input
                 type="date"
                 value={measDate}
                 onChange={(e) => setMeasDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Jenis Proses</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Jenis Proses</label>
               <select
                 value={measProcess}
-                onChange={(e) => setMeasProcess(e.target.value as 'sortir' | 'steam' | 'bongkar_ball' | 'sortir_dan_steam')}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                onChange={(e) => setMeasProcess(e.target.value as 'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam')}
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
               >
-                <option value="sortir">Sortir &amp; Pengukuran</option>
                 <option value="steam">Steam / Finishing</option>
                 <option value="bongkar_ball">Bongkar Ball</option>
-                <option value="sortir_dan_steam">Sortir + Steam Lengkap</option>
+                {permissions.isOwner && <option value="sortir">Sortir</option>}
+                {permissions.isOwner && <option value="sortir_dan_steam">Sortir + Steam</option>}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Berat Barang / Ball (Kg)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Berat Barang / Ball (Kg)</label>
               <input
                 type="number"
                 min={0}
                 step={0.5}
                 value={measWeightKg}
                 onChange={(e) => setMeasWeightKg(parseFloat(e.target.value) || 0)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold font-mono-num"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold font-mono-num ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Pilih dari Stok (Opsional)</label>
-              <select
-                value={measInventoryId}
-                onChange={(e) => handleSelectMeasInventory(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
-              >
-                <option value="">-- Ketik nama barang secara manual --</option>
-                {inventoryList.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.ballType} ({formatNumber(b.pcsCount)} pcs)
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className={permissions.isOwner && inventoryList.length > 0 ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : ''}>
+            {permissions.isOwner && inventoryList.length > 0 && (
+              <div>
+                <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pilih dari Stok (Opsional)</label>
+                <select
+                  value={measInventoryId}
+                  onChange={(e) => {
+                    const invId = e.target.value;
+                    setMeasInventoryId(invId);
+                    const found = inventoryList.find((inv) => inv.id === invId);
+                    if (found) {
+                      setMeasBallName(found.ballType);
+                      if (found.weightKg) setMeasWeightKg(found.weightKg);
+                    }
+                  }}
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                    isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                  }`}
+                >
+                  <option value="">-- Ketik Manual / Pilih Stok Ball --</option>
+                  {inventoryList.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.ballType} ({formatNumber(inv.pcsCount || 0)} pcs)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nama Barang / Ball</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama Barang / Ball</label>
               <input
                 type="text"
                 value={measBallName}
                 onChange={(e) => setMeasBallName(e.target.value)}
                 placeholder="Misal: Ball Kemeja Flanel #04"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
                 required
               />
             </div>
           </div>
 
           {/* Rincian Kelas Hasil Pengukuran */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-            <div className="text-xs font-semibold text-slate-700">
+          <div
+            className={`p-4 rounded-xl border space-y-3 ${
+              isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className={`text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
               Rincian Kelas Barang (Opsional - Otomatis Menjumlah Total Diukur)
             </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas Kepala</label>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kepala</label>
                 <CommaNumberInput
                   value={measKepala}
                   onChange={(v) => handleClassUpdate(v, measBadan, measKaki)}
                   suffix="pcs"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas Badan</label>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Badan</label>
                 <CommaNumberInput
                   value={measBadan}
                   onChange={(v) => handleClassUpdate(measKepala, v, measKaki)}
                   suffix="pcs"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">Kelas Kaki</label>
+                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kaki</label>
                 <CommaNumberInput
                   value={measKaki}
                   onChange={(v) => handleClassUpdate(measKepala, measBadan, v)}
                   suffix="pcs"
                   placeholder="0"
-                  className="!bg-white !text-slate-900 !border-slate-300 !text-xs !py-2 font-mono-num"
+                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
                 />
               </div>
             </div>
@@ -3111,31 +3452,37 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Total Barang Diukur (Pcs)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Barang Diukur (Pcs)</label>
               <CommaNumberInput
                 value={measTotal}
                 onChange={setMeasTotal}
                 suffix="pcs"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Barang Reject / Cacat (Pcs)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Barang Reject / Cacat (Pcs)</label>
               <CommaNumberInput
                 value={measReject}
                 onChange={setMeasReject}
                 suffix="pcs"
                 placeholder="0"
-                className="!bg-white !text-slate-900 !border-slate-300 !text-sm !py-2.5 font-mono-num"
+                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Layak Jual (Otomatis)</label>
-              <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-bold text-emerald-700 font-mono-num">
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Layak Jual (Otomatis)</label>
+              <div
+                className={`px-3.5 py-2.5 rounded-xl border text-sm font-bold font-mono-num ${
+                  isDark
+                    ? 'bg-emerald-950/40 border-emerald-800/70 text-emerald-300'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}
+              >
                 {formatNumber(measLayakJual)} pcs
               </div>
             </div>
@@ -3143,7 +3490,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Petugas Pengukur</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Petugas Pengukur</label>
               <div className="flex flex-wrap gap-1.5">
                 {employees.map((emp) => {
                   const selected = measEmpIds.includes(emp.id);
@@ -3158,7 +3505,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                       }
                       className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                         selected
-                          ? 'bg-blue-50 border-blue-500 text-blue-700'
+                          ? isDark
+                            ? 'bg-blue-950/60 border-blue-500 text-blue-300'
+                            : 'bg-blue-50 border-blue-500 text-blue-700'
+                          : isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -3170,22 +3521,28 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Catatan (Opsional)</label>
+              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan (Opsional)</label>
               <input
                 type="text"
                 value={measNotes}
                 onChange={(e) => setMeasNotes(e.target.value)}
                 placeholder="Catatan kualitas atau ukuran"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${
+                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
+                }`}
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+          <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
               type="button"
               onClick={() => onDoneNavigateToData('pengukuran')}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              className={`px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                isDark
+                  ? 'border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
             >
               Lihat Data Pengukuran
             </button>
@@ -3206,6 +3563,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         message={confirmState.message}
         onConfirm={confirmState.onConfirm}
         onCancel={() => setConfirmState((prev) => ({ ...prev, isOpen: false }))}
+        theme={theme}
       />
     </div>
   );

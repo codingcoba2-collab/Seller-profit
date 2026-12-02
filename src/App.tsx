@@ -1,17 +1,14 @@
 import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
-import { CurrentUser, ViewState } from './types';
+import { CurrentUser } from './types';
 import { StorageService } from './services/storage';
-import { Navbar } from './components/Navbar';
 import { InstallGuideModal } from './components/InstallGuideModal';
 import { LoadingScreen } from './components/LoadingScreen';
 import { ProcessingModal } from './components/ProcessingModal';
-import { FloatingAssistiveNav } from './components/FloatingAssistiveNav';
 import { LogoutModal } from './components/LogoutModal';
 import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 import { UpdateAppModal } from './components/UpdateAppModal';
 import { InvalidAttendanceModal } from './components/InvalidAttendanceModal';
 import { AssistenVerificationModal } from './components/AssistenVerificationModal';
-import { AppLogo } from './components/AppLogo';
 import { SoundFx } from './services/soundFx';
 import { networkService } from './services/networkService';
 import { getTodayString } from './utils/formatters';
@@ -24,43 +21,19 @@ import {
   findPendingAssistenVerifications,
 } from './utils/attendanceAudit';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
-import { 
-  RoutePath, 
-  normalizePath, 
-  isRouteAllowed, 
-  viewStateToPath 
-} from './services/navigation';
+import { normalizePath, isRouteAllowed } from './services/navigation';
+import type { OwnerExternalNavRequest } from './views/OwnerPortalView';
 
 // Primary Views (Loaded Immediately)
 import { LoginView } from './views/LoginView';
-import { DashboardView } from './views/DashboardView';
 
-// Secondary Feature Views (Code-Split via React.lazy for Fast Startup and Low RAM usage)
-const CategoryPageView = lazy(() => import('./views/CategoryPageView').then(m => ({ default: m.CategoryPageView })));
-const RoleManagementView = lazy(() => import('./views/RoleManagementView').then(m => ({ default: m.RoleManagementView })));
-const ModalStokView = lazy(() => import('./views/ModalStokView').then(m => ({ default: m.ModalStokView })));
-const SteamSortirView = lazy(() => import('./views/SteamSortirView').then(m => ({ default: m.SteamSortirView })));
-const DaftarBallView = lazy(() => import('./views/DaftarBallView').then(m => ({ default: m.DaftarBallView })));
-const AdminShopeeView = lazy(() => import('./views/AdminShopeeView').then(m => ({ default: m.AdminShopeeView })));
-const KehadiranView = lazy(() => import('./views/KehadiranView').then(m => ({ default: m.KehadiranView })));
-const PenjualanView = lazy(() => import('./views/PenjualanView').then(m => ({ default: m.PenjualanView })));
-const ReturnView = lazy(() => import('./views/ReturnView').then(m => ({ default: m.ReturnView })));
-const GajiView = lazy(() => import('./views/GajiView').then(m => ({ default: m.GajiView })));
-const LabaRugiView = lazy(() => import('./views/LabaRugiView').then(m => ({ default: m.LabaRugiView })));
-const CashflowView = lazy(() => import('./views/CashflowView').then(m => ({ default: m.CashflowView })));
-const LabaBersihView = lazy(() => import('./views/LabaBersihView').then(m => ({ default: m.LabaBersihView })));
-const IndexPerformaView = lazy(() => import('./views/IndexPerformaView').then(m => ({ default: m.IndexPerformaView })));
-const StatistikView = lazy(() => import('./views/StatistikView').then(m => ({ default: m.StatistikView })));
-const PersonalFinanceView = lazy(() => import('./views/PersonalFinanceView').then(m => ({ default: m.PersonalFinanceView })));
-const KalkulasiPaketView = lazy(() => import('./views/KalkulasiPaketView').then(m => ({ default: m.KalkulasiPaketView })));
-const TopupSaldoHubView = lazy(() => import('./views/TopupSaldoHubView').then(m => ({ default: m.TopupSaldoHubView })));
-const TopupSaldoInputView = lazy(() => import('./views/TopupSaldoInputView').then(m => ({ default: m.TopupSaldoInputView })));
-const TopupSaldoRiwayatView = lazy(() => import('./views/TopupSaldoRiwayatView').then(m => ({ default: m.TopupSaldoRiwayatView })));
-const LiveChatView = lazy(() => import('./views/LiveChatView').then(m => ({ default: m.LiveChatView })));
-const ContactListView = lazy(() => import('./views/ContactListView').then(m => ({ default: m.ContactListView })));
-const PengumumanView = lazy(() => import('./views/PengumumanView').then(m => ({ default: m.PengumumanView })));
-const DeveloperMonitorView = lazy(() => import('./views/DeveloperMonitorView').then(m => ({ default: m.DeveloperMonitorView })));
-const EmployeePortalView = lazy(() => import('./views/employee/EmployeePortalView').then(m => ({ default: m.EmployeePortalView })));
+// Portal Views (Code-Split via React.lazy for Fast Startup and Low RAM usage)
+const OwnerPortalView = lazy(() =>
+  import('./views/OwnerPortalView').then((m) => ({ default: m.OwnerPortalView }))
+);
+const EmployeePortalView = lazy(() =>
+  import('./views/employee/EmployeePortalView').then((m) => ({ default: m.EmployeePortalView }))
+);
 
 import { ProfileModal } from './components/ProfileModal';
 
@@ -83,9 +56,7 @@ interface ToastState {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
-  const [currentRoute, setCurrentRoute] = useState<RoutePath>('/dashboard');
-  const [topupEditId, setTopupEditId] = useState<string | null>(null);
-  const [directChatContactId, setDirectChatContactId] = useState<string | null>(null);
+  const [ownerExternalNav, setOwnerExternalNav] = useState<OwnerExternalNavRequest | null>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -121,40 +92,6 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // Instant & Fluid Navigation Handler without blocking lag
-  const handleNavigate = useCallback(
-    (target: RoutePath | ViewState | string, editId?: string) => {
-      // Resolve path
-      let resolvedPath: RoutePath;
-      if (typeof target === 'string' && target.startsWith('/')) {
-        resolvedPath = normalizePath(target);
-      } else {
-        resolvedPath = viewStateToPath(target as ViewState);
-      }
-
-      // Check permission if user is logged in
-      if (currentUser && !isRouteAllowed(resolvedPath, currentUser)) {
-        handleNotify('Akses menu ini dibatasi untuk peran Anda.', 'error');
-        return;
-      }
-
-      if (editId) {
-        setTopupEditId(editId);
-      } else if (resolvedPath !== '/topup-saldo/input') {
-        setTopupEditId(null);
-      }
-
-      // Update browser history
-      if (window.location.pathname !== resolvedPath) {
-        window.history.pushState({}, '', resolvedPath);
-      }
-
-      setCurrentRoute(resolvedPath);
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    },
-    [currentUser, handleNotify]
-  );
-
   // Complete boot sequence helper so recovery from offline never stays stuck on LoadingScreen
   const hasBootedRef = React.useRef(false);
   const isOfflineStuckRef = React.useRef(false);
@@ -169,16 +106,14 @@ export default function App() {
         setCurrentUser(user);
         StorageService.syncAllFromCloud(user.storeId);
         if (isRouteAllowed(initialPath, user)) {
-          setCurrentRoute(initialPath);
           window.history.replaceState({}, '', initialPath);
         } else {
-          setCurrentRoute('/dashboard');
           window.history.replaceState({}, '', '/dashboard');
         }
         const targetName = user.name || user.username || user.storeName || 'Seller';
         SoundFx.playRobotVoiceWelcome(targetName);
       } else {
-        setCurrentRoute('/dashboard');
+        window.history.replaceState({}, '', '/dashboard');
       }
       hasBootedRef.current = true;
       setIsLoading(false);
@@ -412,10 +347,7 @@ export default function App() {
       const path = normalizePath(window.location.pathname);
       if (currentUser && !isRouteAllowed(path, currentUser)) {
         handleNotify('Akses menu ini dibatasi untuk peran Anda.', 'error');
-        setCurrentRoute('/dashboard');
         window.history.replaceState({}, '', '/dashboard');
-      } else {
-        setCurrentRoute(path);
       }
       window.scrollTo({ top: 0, behavior: 'instant' });
     };
@@ -432,7 +364,6 @@ export default function App() {
     setTimeout(() => {
       const currentUrlPath = normalizePath(window.location.pathname);
       const destination = isRouteAllowed(currentUrlPath, user) ? currentUrlPath : '/dashboard';
-      setCurrentRoute(destination);
       window.history.replaceState({}, '', destination);
       SoundFx.stopLoadingAudio();
       setIsLoading(false);
@@ -591,270 +522,28 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-futuristic-cyber text-[#f4f4f6] flex flex-col font-sans selection:bg-[#FE2C55] selection:text-white relative overflow-x-hidden">
-      {/* Ambient Futuristic Background Glows - Zero-Blur Radial Gradients */}
-      <div className="fixed top-0 left-1/4 w-96 h-96 bg-[radial-gradient(circle,_rgba(37,244,238,0.12)_0%,_transparent_70%)] rounded-full pointer-events-none -z-10" />
-      <div className="fixed bottom-10 right-1/4 w-96 h-96 bg-[radial-gradient(circle,_rgba(254,44,85,0.12)_0%,_transparent_70%)] rounded-full pointer-events-none -z-10" />
-
-      {/* Header & Navbar (Hidden on Cashflow fullscreen view) */}
-      {currentRoute !== '/keuangan/cashflow' && (
-        <Navbar
+    <>
+      <Suspense
+        fallback={
+          <div className="owner-dark-portal min-h-screen flex items-center justify-center bg-[#0B0F17] text-slate-400 text-sm font-medium">
+            Memuat portal owner...
+          </div>
+        }
+      >
+        <OwnerPortalView
           currentUser={currentUser}
-          currentRoute={currentRoute}
-          onNavigate={handleNavigate}
-          onLogout={() => setShowLogoutModal(true)}
-          onOpenInstallGuide={() => setShowInstallGuide(true)}
-          onOpenProfile={() => setShowProfileModal(true)}
           onNotify={handleNotify}
+          onOpenProfile={() => setShowProfileModal(true)}
+          onOpenLogout={() => setShowLogoutModal(true)}
+          onOpenInstallGuide={() => setShowInstallGuide(true)}
+          onOpenUpdateModal={() => setShowUpdateModal(true)}
+          onOpenInvalidAttendanceModal={() => setShowInvalidAttendanceModal(true)}
+          onOpenAssistenVerificationModal={() => setShowAssistenVerificationModal(true)}
+          externalNav={ownerExternalNav}
         />
-      )}
+      </Suspense>
 
-      {/* Main Content Area */}
-      <main className={currentRoute === '/keuangan/cashflow' ? 'flex-1' : 'flex-1 pb-16'}>
-        <Suspense fallback={<ModuleLoader />}>
-          {/* 1. Dashboard Utama */}
-        {currentRoute === '/dashboard' && (
-          <DashboardView
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onOpenInstallGuide={() => setShowInstallGuide(true)}
-            onOpenInvalidAttendanceModal={() => setShowInvalidAttendanceModal(true)}
-            onOpenAssistenVerificationModal={() => setShowAssistenVerificationModal(true)}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {/* 2. Halaman Kategori Utama */}
-        {currentRoute === '/persiapan' && (
-          <CategoryPageView
-            categoryKey="persiapan"
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/penjualan' && (
-          <CategoryPageView
-            categoryKey="penjualan"
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/keuangan' && (
-          <CategoryPageView
-            categoryKey="keuangan"
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/informasi' && (
-          <CategoryPageView
-            categoryKey="informasi"
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {/* 3. Halaman Fitur: PERSIAPAN */}
-        {currentRoute === '/persiapan/manajemen-pegawai' && (
-          <RoleManagementView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/persiapan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/persiapan/modal-stok' && (
-          <ModalStokView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/persiapan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/persiapan/sortir-qc' && (
-          <SteamSortirView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/persiapan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/persiapan/daftar-ball' && (
-          <DaftarBallView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/persiapan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/persiapan/biaya-admin' && (
-          <AdminShopeeView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/persiapan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {/* TOP UP SALDO: HUB, INPUT & RIWAYAT (Halaman Khusus) */}
-        {currentRoute === '/topup-saldo' && (
-          <TopupSaldoHubView
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/topup-saldo/input' && (
-          <TopupSaldoInputView
-            currentUser={currentUser}
-            editId={topupEditId}
-            onNavigate={handleNavigate}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/topup-saldo/riwayat' && (
-          <TopupSaldoRiwayatView
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {/* 4. Halaman Fitur: PENJUALAN */}
-        {currentRoute === '/penjualan/kehadiran' && (
-          <KehadiranView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/penjualan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/penjualan/transaksi' && (
-          <PenjualanView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/penjualan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/penjualan/statistik' && (
-          <StatistikView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/penjualan')}
-          />
-        )}
-
-        {currentRoute === '/penjualan/retur' && (
-          <ReturnView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/penjualan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/penjualan/laba-rugi' && (
-          <LabaRugiView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/penjualan')}
-          />
-        )}
-
-        {currentRoute === '/penjualan/performa' && (
-          <IndexPerformaView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/penjualan')}
-          />
-        )}
-
-        {currentRoute === '/penjualan/kalkulasi-paket' && (
-          <KalkulasiPaketView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/penjualan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {/* 5. Halaman Fitur: KEUANGAN */}
-        {currentRoute === '/keuangan/gaji' && (
-          <GajiView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/keuangan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/keuangan/cashflow' && (
-          <CashflowView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/keuangan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/keuangan/laba-bersih' && (
-          <LabaBersihView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/keuangan')}
-          />
-        )}
-
-        {currentRoute === '/keuangan/pribadi' && (
-          <PersonalFinanceView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/keuangan')}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {/* 6. Halaman Fitur: INFORMASI */}
-        {currentRoute === '/informasi/pengumuman' && (
-          <PengumumanView
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/informasi/kontak' && (
-          <ContactListView
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onStartDirectChat={(contactId) => {
-              setDirectChatContactId(contactId);
-              handleNavigate('/informasi/live-chat');
-            }}
-            onNotify={handleNotify}
-          />
-        )}
-
-        {currentRoute === '/informasi/live-chat' && (
-          <LiveChatView
-            currentUser={currentUser}
-            onNavigate={handleNavigate}
-            onNotify={handleNotify}
-            initialContactId={directChatContactId}
-          />
-        )}
-
-        {(currentRoute === '/informasi/developer' || currentRoute === '/developer') && (
-          <DeveloperMonitorView
-            currentUser={currentUser}
-            onBackToDashboard={() => handleNavigate('/informasi')}
-            onNotify={handleNotify}
-          />
-        )}
-        </Suspense>
-      </main>
-
-      {/* User Profile Modal (Foto, WhatsApp, Bio) */}
+      {/* User Profile Modal */}
       <ProfileModal
         isOpen={showProfileModal}
         onClose={() => setShowProfileModal(false)}
@@ -865,34 +554,34 @@ export default function App() {
         onNotify={handleNotify}
       />
 
-      {/* Floating Toast Container (z-[10000] per Arc'teryx Toast Layer) */}
-      <div className="fixed bottom-6 right-6 z-[10000] flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+      {/* Floating Toast Container */}
+      <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-[10000] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] sm:w-full pointer-events-none">
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`pointer-events-auto flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl shadow-2xl border text-xs font-semibold backdrop-blur-md ${
+            className={`pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold bg-[#111827] ${
               toast.type === 'success'
-                ? 'bg-[#161823] text-white border-[#25F4EE]/40'
+                ? 'border-emerald-700/60 text-emerald-300'
                 : toast.type === 'error'
-                ? 'bg-[#161823] text-[#FE2C55] border-[#FE2C55]/40'
-                : 'bg-[#161823] text-white border-white/20'
+                ? 'border-rose-700/60 text-rose-300'
+                : 'border-slate-700 text-slate-200'
             }`}
           >
             <div className="flex items-center gap-2.5">
               {toast.type === 'success' && (
-                <CheckCircle2 className="w-4 h-4 text-[#25F4EE] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               )}
               {toast.type === 'error' && (
-                <AlertCircle className="w-4 h-4 text-[#FE2C55] shrink-0" />
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
               )}
               {toast.type === 'info' && (
-                <Info className="w-4 h-4 text-[#25F4EE] shrink-0" />
+                <Info className="w-4 h-4 text-blue-400 shrink-0" />
               )}
               <span>{toast.message}</span>
             </div>
             <button
               onClick={() => removeToast(toast.id)}
-              className="text-zinc-400 hover:text-white p-1 rounded-lg transition cursor-pointer"
+              className="text-slate-400 hover:text-slate-200 p-1 rounded-lg transition cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -900,36 +589,12 @@ export default function App() {
         ))}
       </div>
 
-      {/* Footer */}
-      {currentRoute !== '/keuangan/cashflow' && (
-        <footer className="spatial-footer border-t border-white/10 bg-[#161823] py-4 text-center text-xs text-zinc-400">
-          <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-            <div>
-              <strong className="text-white">Seller Profit</strong> • Akuntansi Penjualan Live &amp; Manajemen Toko
-            </div>
-            <div className="text-[11px] text-zinc-500">
-              {currentUser.storeName}
-            </div>
-          </div>
-        </footer>
-      )}
-
       {/* PWA Install Guide Modal */}
       <InstallGuideModal
         isOpen={showInstallGuide}
         onClose={() => setShowInstallGuide(false)}
+        onNotify={handleNotify}
       />
-
-      {/* Floating Assistive Touch Nav (Lingkaran Pintasan - Hidden on Cashflow view) */}
-      {currentRoute !== '/keuangan/cashflow' && (
-        <FloatingAssistiveNav
-          currentRoute={currentRoute}
-          currentUser={currentUser}
-          onNavigate={handleNavigate}
-          onOpenProfile={() => setShowProfileModal(true)}
-          onOpenLogout={() => setShowLogoutModal(true)}
-        />
-      )}
 
       {/* Themed Exit / Logout Confirmation Dialog */}
       <LogoutModal
@@ -940,6 +605,13 @@ export default function App() {
           handleLogout();
         }}
         currentUser={currentUser}
+      />
+
+      {/* Update App Modal */}
+      <UpdateAppModal
+        isOpen={showUpdateModal}
+        onClose={() => setShowUpdateModal(false)}
+        onNotify={handleNotify}
       />
 
       {/* Automatic App Update Prompt */}
@@ -954,32 +626,30 @@ export default function App() {
         canNavigateToViews={true}
         onGoToAttendance={() => {
           handleCloseInvalidAttendanceModal();
-          handleNavigate('/penjualan/kehadiran');
+          setOwnerExternalNav({ id: Date.now(), section: 'data', dataTab: 'kehadiran' });
         }}
         onGoToSales={() => {
           handleCloseInvalidAttendanceModal();
-          handleNavigate('/penjualan/transaksi');
+          setOwnerExternalNav({ id: Date.now(), section: 'data', dataTab: 'penjualan' });
         }}
         onClose={handleCloseInvalidAttendanceModal}
       />
 
       {/* Owner Assisten Overlap Verification Modal */}
-      {currentUser.isOwner && (
-        <AssistenVerificationModal
-          isOpen={showAssistenVerificationModal}
-          items={pendingAssistenItems}
-          ownerName={currentUser.name || currentUser.username || 'Owner'}
-          onGoToAttendance={() => {
-            handleCloseAssistenVerificationModal();
-            handleNavigate('/penjualan/kehadiran');
-          }}
-          onClose={handleCloseAssistenVerificationModal}
-          onNotify={handleNotify}
-        />
-      )}
+      <AssistenVerificationModal
+        isOpen={showAssistenVerificationModal}
+        items={pendingAssistenItems}
+        ownerName={currentUser.name || currentUser.username || 'Owner'}
+        onGoToAttendance={() => {
+          handleCloseAssistenVerificationModal();
+          setOwnerExternalNav({ id: Date.now(), section: 'data', dataTab: 'kehadiran' });
+        }}
+        onClose={handleCloseAssistenVerificationModal}
+        onNotify={handleNotify}
+      />
 
-      {/* Futuristic Global Processing HUD Popup */}
+      {/* Global Processing HUD Popup */}
       <ProcessingModal />
-    </div>
+    </>
   );
 }

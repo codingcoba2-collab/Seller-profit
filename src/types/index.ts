@@ -9,6 +9,7 @@ export type IncentiveType =
   | 'per_pcs_sold'         // per isi terjual
   | 'per_package_sold'     // per paket terjual
   | 'per_ball_pcs'         // per isi ball
+  | 'per_bongkar_ball_input' // per setiap input bongkar ball
   | 'per_training_session' // per sesi / calon training
   | 'fixed_amount'         // ditentukan langsung oleh owner
   | 'profit_percentage';   // persentase laba owner

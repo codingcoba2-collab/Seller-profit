@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AttendanceRecord,
-  BallInventory,
   CurrentUser,
   SalesRecord,
   SteamSortirRecord,
@@ -44,12 +43,10 @@ import {
   Home,
   LogOut,
   Megaphone,
-  Package,
   PackageOpen,
   PlusCircle,
   RefreshCw,
   Ruler,
-  Scissors,
   ShieldQuestion,
   TrendingUp,
   User,
@@ -86,7 +83,6 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
 
   const [editingAttendance, setEditingAttendance] = useState<AttendanceRecord | null>(null);
   const [editingSale, setEditingSale] = useState<SalesRecord | null>(null);
-  const [editingInventory, setEditingInventory] = useState<BallInventory | null>(null);
   const [editingMeasurement, setEditingMeasurement] = useState<SteamSortirRecord | null>(null);
 
   const [announcements, setAnnouncements] = useState<StoreAnnouncement[]>(() =>
@@ -134,7 +130,6 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
   const clearEditing = () => {
     setEditingAttendance(null);
     setEditingSale(null);
-    setEditingInventory(null);
     setEditingMeasurement(null);
   };
 
@@ -203,13 +198,6 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
       accentClass: 'bg-emerald-50 text-emerald-600',
     },
     {
-      key: 'stok',
-      title: 'Stok',
-      subtitle: 'Stok masuk / ball',
-      icon: Package,
-      accentClass: 'bg-amber-50 text-amber-600',
-    },
-    {
       key: 'steam',
       title: 'Input Steam',
       subtitle: 'Proses steam & finishing',
@@ -222,13 +210,6 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
       subtitle: 'Bongkar ball & isi pcs',
       icon: PackageOpen,
       accentClass: 'bg-violet-50 text-violet-600',
-    },
-    {
-      key: 'sortir',
-      title: 'Input Sortir',
-      subtitle: 'Sortir kelas & QC',
-      icon: Scissors,
-      accentClass: 'bg-teal-50 text-teal-600',
     },
     {
       key: 'pengukuran',
@@ -261,13 +242,6 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
       accentClass: 'bg-emerald-50 text-emerald-600',
     },
     {
-      key: 'stok',
-      title: 'Stok Masuk, Stok Keluar, Sisa Stok',
-      subtitle: 'Lihat jumlah stok masuk, keluar & sisa',
-      icon: Package,
-      accentClass: 'bg-amber-50 text-amber-600',
-    },
-    {
       key: 'steam',
       title: 'Data Steam',
       subtitle: 'Lihat hasil pengerjaan steam & finishing',
@@ -280,13 +254,6 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
       subtitle: 'Lihat riwayat bongkar ball & isi pcs',
       icon: PackageOpen,
       accentClass: 'bg-violet-50 text-violet-600',
-    },
-    {
-      key: 'sortir',
-      title: 'Data Sortir',
-      subtitle: 'Lihat hasil sortir kelas Kepala/Badan/Kaki',
-      icon: Scissors,
-      accentClass: 'bg-teal-50 text-teal-600',
     },
     {
       key: 'pengukuran',
@@ -693,7 +660,6 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
               }}
               editingAttendance={editingAttendance}
               editingSale={editingSale}
-              editingInventory={editingInventory}
               editingMeasurement={editingMeasurement}
               onClearEditing={clearEditing}
             />
@@ -808,29 +774,12 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                 setInputViewMode('form');
                 setSection('input');
               }}
-              onEditInventory={(inv) => {
-                if (!permissions.canEditStock) {
-                  onNotify('Hanya bagian Sortir & Ukur yang dapat mengubah data stok.', 'error');
-                  return;
-                }
-                if (!permissions.canViewAllData && !isRecordInputtedByUser(currentUser, employeeProfile, inv, false)) {
-                  onNotify('Anda hanya dapat mengubah data stok yang Anda inputkan sendiri.', 'error');
-                  return;
-                }
-                clearEditing();
-                setEditingInventory(inv);
-                setInputSubTab('stok');
-                setInputViewMode('form');
-                setSection('input');
-              }}
               onEditMeasurement={(rec) => {
                 const targetTab: EmployeeInputSubTab =
                   rec.processType === 'steam'
                     ? 'steam'
                     : rec.processType === 'bongkar_ball'
                     ? 'bongkar_ball'
-                    : rec.processType === 'sortir'
-                    ? 'sortir'
                     : 'pengukuran';
 
                 const canEditTarget =
@@ -838,8 +787,6 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                     ? permissions.canEditSteam
                     : targetTab === 'bongkar_ball'
                     ? permissions.canEditBongkarBall
-                    : targetTab === 'sortir'
-                    ? permissions.canEditSortir
                     : permissions.canEditMeasurement;
 
                 if (!canEditTarget) {

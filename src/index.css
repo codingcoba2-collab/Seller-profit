@@ -1244,6 +1244,57 @@ body:not([data-theme-mode="light"])::before {
   background: #94a3b8;
 }
 
+/* ==========================================================================
+   OWNER DARK PORTAL THEME
+   Matches the clean portal layout of employee roles in a crisp dark theme
+   ========================================================================== */
+.owner-dark-portal {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background-color: #0b0f17;
+  color: #f1f5f9;
+  color-scheme: dark;
+}
 
+.owner-dark-portal .font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
 
+.owner-dark-portal input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.owner-dark-portal select,
+.owner-dark-portal textarea {
+  background-color: #0f172a;
+  color: #f1f5f9;
+  border-color: #334155;
+}
 
+.owner-dark-portal input::placeholder,
+.owner-dark-portal textarea::placeholder {
+  color: #64748b;
+}
+
+.owner-dark-portal input:focus,
+.owner-dark-portal select:focus,
+.owner-dark-portal textarea:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+  outline: none;
+}
+
+.owner-dark-portal option {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+.owner-dark-portal ::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+
+.owner-dark-portal ::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+}
+
+.owner-dark-portal ::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}

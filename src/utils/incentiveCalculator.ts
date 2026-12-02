@@ -862,12 +862,33 @@ function computeEmployeeSingleSliceRoleIncentives(
           });
         }
       }
-    } else if (role === 'sortir' || role === 'steam' || role === 'bongkar_ball') {
+    } else if (role === 'bongkar_ball') {
+      const workerLogs = empSortirLogs.filter((log) => log.processType === 'bongkar_ball');
+      const inputCount = workerLogs.length;
+
+      if (config.type === 'per_bongkar_ball_input' || config.type === 'per_ball_pcs') {
+        const amount = inputCount * (config.rate || 0);
+        if (amount > 0 || inputCount > 0) {
+          lines.push({
+            role: 'bongkar_ball',
+            desc: `${inputCount} input bongkar ball x ${formatRupiah(config.rate)} (Masuk HPP)`,
+            amount,
+            isHppIncentive: true,
+          });
+        }
+      } else if (config.type === 'fixed_amount') {
+        if (!requireActivityForFixed || hasAnyActivity) {
+          lines.push({
+            role: 'bongkar_ball',
+            desc: `Insentif Tetap ${roleLabels.bongkar_ball || 'Bongkar Ball'} (Masuk HPP)`,
+            amount: config.rate || 0,
+            isHppIncentive: true,
+          });
+        }
+      }
+    } else if (role === 'sortir' || role === 'steam') {
       const workerLogs = empSortirLogs.filter((log) => {
-        const isMatchRole =
-          role === 'bongkar_ball'
-            ? log.processType === 'bongkar_ball'
-            : log.processType === role || log.processType === 'sortir_dan_steam';
+        const isMatchRole = log.processType === role || log.processType === 'sortir_dan_steam';
         const isMatchEmp =
           log.employeeIds?.includes(emp.id) ||
           log.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower));
@@ -1058,7 +1079,8 @@ export function evaluateStoreIncentivesForPeriod(
     const empSortirLogs = periodSteamSortirLogs.filter(
       (l) =>
         l.employeeIds?.includes(emp.id) ||
-        l.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower))
+        (empNameLower.length > 0 &&
+          l.employeeNames?.some((en) => en.trim().toLowerCase() === empNameLower))
     );
 
     const hasAnyActivity =
@@ -1242,13 +1264,36 @@ export function evaluateStoreIncentivesForPeriod(
             }
           });
         });
+      } else if (tType === 'per_bongkar_ball_input') {
+        empSortirLogs
+          .filter((log) => log.processType === 'bongkar_ball')
+          .forEach((log) => {
+            const amt = Math.round(rate);
+            if (amt <= 0) return;
+
+            const buckets = getBucketsForDate(log.date);
+            const totalW = buckets.reduce((sum, b) => sum + b.weight, 0) || 1;
+            buckets.forEach((b) => {
+              const part = Math.round(amt * (b.weight / totalW));
+              if (b.trainerEmp && part > 0) {
+                const tLabel = b.trainees.length > 0 ? ` (${b.trainees.join(', ')})` : '';
+                creditToEmployee(b.trainerEmp.id, {
+                  role: 'trainer',
+                  desc: `🎓 Trainer Bongkar Ball Training${tLabel} via ${emp.name}: 1 input bongkar ball x ${formatRupiah(rate)} (Masuk HPP)`,
+                  amount: part,
+                  isHppIncentive: true,
+                });
+              }
+            });
+          });
       } else if (tType === 'per_ball_pcs') {
         empSortirLogs.forEach((log) => {
+          const isBongkarBall = log.processType === 'bongkar_ball';
           const pcsLayak =
             log.pcsLayakJual !== undefined
               ? log.pcsLayakJual
               : Math.max(0, (log.pcsTotal || 0) - (log.pcsReject || 0));
-          const amt = Math.round(pcsLayak * rate);
+          const amt = isBongkarBall ? Math.round(rate) : Math.round(pcsLayak * rate);
           if (amt <= 0) return;
 
           const buckets = getBucketsForDate(log.date);
@@ -1259,7 +1304,9 @@ export function evaluateStoreIncentivesForPeriod(
               const tLabel = b.trainees.length > 0 ? ` (${b.trainees.join(', ')})` : '';
               creditToEmployee(b.trainerEmp.id, {
                 role: 'trainer',
-                desc: `🎓 Trainer Sortir/Steam Training${tLabel} via ${emp.name}: ${Math.round(pcsLayak * (b.weight / totalW))} pcs x ${formatRupiah(rate)} (Masuk HPP)`,
+                desc: isBongkarBall
+                  ? `🎓 Trainer Bongkar Ball Training${tLabel} via ${emp.name}: 1 input bongkar ball x ${formatRupiah(rate)} (Masuk HPP)`
+                  : `🎓 Trainer Sortir/Steam Training${tLabel} via ${emp.name}: ${Math.round(pcsLayak * (b.weight / totalW))} pcs x ${formatRupiah(rate)} (Masuk HPP)`,
                 amount: part,
                 isHppIncentive: true,
               });

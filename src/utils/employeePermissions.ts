@@ -58,9 +58,9 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
   const isTrainingRestricted = isTraining && !isOwner && !isManager;
 
   // Aturan akses data:
-  // - Owner: bisa akses semua data
+  // - Owner: bisa akses semua fitur lengkap termasuk Data Stok & Sortir
   // - Admin, Host & Training: bisa akses data penjualan (+ data kehadiran sendiri)
-  // - Selain itu: hanya dapat melihat data yang diinputkan sendiri
+  // - Selain Owner: fitur stok & sortir dihapus (tidak tampil)
   const canViewAllData = isOwner;
   const canViewSalesData = isOwner || isAdmin || isHost || isTraining;
 
@@ -71,8 +71,9 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
   const canInputSales = !isTrainingRestricted && (isOwner || isManager || isAdmin);
   const canEditSales = canInputSales;
 
-  const canInputStock = !isTrainingRestricted && (isOwner || isManager || isProduction);
-  const canEditStock = canInputStock;
+  // Stok & Sortir khusus untuk Owner saja (fitur lengkap)
+  const canInputStock = isOwner;
+  const canEditStock = isOwner;
 
   const canInputSteam = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditSteam = canInputSteam;
@@ -80,8 +81,8 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
   const canInputBongkarBall = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditBongkarBall = canInputBongkarBall;
 
-  const canInputSortir = !isTrainingRestricted && (isOwner || isManager || isProduction);
-  const canEditSortir = canInputSortir;
+  const canInputSortir = isOwner;
+  const canEditSortir = isOwner;
 
   const canInputMeasurement = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditMeasurement = canInputMeasurement;
@@ -96,8 +97,11 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
 
   const allowedDataTabs: EmployeeModuleTab[] = ['kehadiran'];
   if (canViewSalesData) allowedDataTabs.push('penjualan');
+  if (isOwner) allowedDataTabs.push('stok');
   if (!isTrainingRestricted && (isOwner || isProduction)) {
-    allowedDataTabs.push('stok', 'steam', 'bongkar_ball', 'sortir', 'pengukuran');
+    allowedDataTabs.push('steam', 'bongkar_ball');
+    if (isOwner) allowedDataTabs.push('sortir');
+    allowedDataTabs.push('pengukuran');
   }
 
   return {

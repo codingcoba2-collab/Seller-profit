@@ -11,12 +11,7 @@ import {
 import { CATEGORIES, RoutePath } from '../services/navigation';
 import {
   TrendingUp,
-  Coins,
-  Megaphone,
-  Package,
   Layers,
-  Flame,
-  CheckCircle2,
   ShieldAlert,
   AlertTriangle,
   ArrowRight,
@@ -46,8 +41,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNotify,
 }) => {
   const store = StorageService.getStoreById(currentUser.storeId);
-  const [stockInfo, setStockInfo] = useState(() => StorageService.calculateStock(currentUser.storeId));
-  const [adsCoinInfo, setAdsCoinInfo] = useState(() => StorageService.calculateAdsAndCoins(currentUser.storeId));
   const [hppInfo, setHppInfo] = useState(() => StorageService.calculateHPP(currentUser.storeId));
   const [salesList, setSalesList] = useState(() => StorageService.getSales(currentUser.storeId));
   const [invalidAttendanceItems, setInvalidAttendanceItems] = useState<InvalidAttendanceItem[]>(() =>
@@ -101,8 +94,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   useEffect(() => {
     const refreshAll = () => {
-      setStockInfo(StorageService.calculateStock(currentUser.storeId));
-      setAdsCoinInfo(StorageService.calculateAdsAndCoins(currentUser.storeId));
       setHppInfo(StorageService.calculateHPP(currentUser.storeId));
       const latestSales = StorageService.getSales(currentUser.storeId);
       setSalesList(latestSales);
@@ -304,7 +295,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       )}
 
       {/* 2. METRIK UTAMA DASHBOARD */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5">
         {/* Card 1: Omzet Hari Ini - Variasi Kabel Samping Magenta */}
         <div 
           id="card-stat-omzet-hari-ini"
@@ -336,7 +327,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* Card 2: HPP - Variasi Kabel Samping Cyan */}
         <div 
           id="card-stat-hpp"
-          onClick={() => onNavigate('/persiapan/modal-stok')}
+          onClick={() => onNavigate('/persiapan/daftar-ball')}
           className="spatial-card relative p-3.5 sm:p-4 rounded-2xl hover:border-[#25F4EE]/40 transition-all cursor-pointer shadow-md flex flex-col justify-between gap-2.5 active:scale-[0.99] group overflow-hidden"
         >
           <NeonCorners variant="side-left" color="cyan" />
@@ -355,34 +346,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <MarqueeText
               text="Rata-rata modal per pcs"
-              speed={16}
-              className="text-[11px] text-zinc-400 mt-0.5"
-            />
-          </div>
-        </div>
-
-        {/* Card 3: Sisa Stok - Variasi Kabel Samping Emerald */}
-        <div 
-          id="card-stat-sisa-stok"
-          onClick={() => onNavigate('/persiapan/modal-stok')}
-          className="spatial-card relative p-3.5 sm:p-4 rounded-2xl hover:border-emerald-500/40 transition-all cursor-pointer shadow-md flex flex-col justify-between gap-2.5 active:scale-[0.99] group col-span-2 md:col-span-1 overflow-hidden"
-        >
-          <NeonCorners variant="side-left" color="emerald" />
-          <div className="flex items-center justify-between gap-1 relative z-10 w-full overflow-hidden">
-            <MarqueeText
-              text="Sisa Stok Barang"
-              className="text-xs text-zinc-400 font-bold group-hover:text-white transition-colors"
-            />
-            <div className="w-6 h-6 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
-              <Package className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="relative z-10 w-full overflow-hidden">
-            <div className="text-lg sm:text-xl font-black text-white tracking-tight truncate">
-              {formatNumber(stockInfo.remainingStock)} <span className="text-xs font-normal text-zinc-400">pcs</span>
-            </div>
-            <MarqueeText
-              text={`Terjual: ${formatNumber(stockInfo.totalPcsSold)} pcs`}
               speed={16}
               className="text-[11px] text-zinc-400 mt-0.5"
             />

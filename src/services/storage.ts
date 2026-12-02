@@ -4229,19 +4229,16 @@ export class StorageService {
       if (emp.roles.includes('bongkar_ball')) {
         const config = emp.incentiveConfigs?.bongkar_ball;
         if (config && config.type !== 'none') {
+          const empNameLower = (emp.name || '').trim().toLowerCase();
           const workerLogs = steamSortirLogs.filter(log => {
             const isMatchRole = log.processType === 'bongkar_ball';
             const isMatchEmp = log.employeeIds?.includes(emp.id) || 
-              log.employeeNames?.some(en => en.toLowerCase().includes(emp.name.toLowerCase()));
+              (empNameLower.length > 0 && log.employeeNames?.some(en => en.trim().toLowerCase() === empNameLower));
             return isMatchRole && isMatchEmp;
           });
-          const totalPcsWorked = workerLogs.reduce((acc, l) => {
-            const pcsLayak = l.pcsLayakJual !== undefined ? l.pcsLayakJual : Math.max(0, (l.pcsTotal || 0) - (l.pcsReject || 0));
-            return acc + pcsLayak;
-          }, 0);
 
-          if (config.type === 'per_ball_pcs') {
-            totalInsentifSortir += totalPcsWorked * (config.rate || 0);
+          if (config.type === 'per_bongkar_ball_input' || config.type === 'per_ball_pcs') {
+            totalInsentifSortir += workerLogs.length * (config.rate || 0);
           } else if (config.type === 'fixed_amount') {
             totalInsentifSortir += (config.rate || 0);
           }

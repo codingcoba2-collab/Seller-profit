@@ -5,7 +5,6 @@ import {
   TrendingUp,
   Wallet,
   Users,
-  Scissors,
   Settings,
   Coins,
   Clock,
@@ -16,12 +15,12 @@ import {
   Receipt,
   Calculator,
   UserCheck,
-  PlusCircle,
-  History,
   MessageSquare,
   MessageCircle,
   Megaphone,
-  Database
+  Database,
+  Layers,
+  Scissors
 } from 'lucide-react';
 
 export type RoutePath =
@@ -97,7 +96,7 @@ export const CATEGORIES: CategoryDefinition[] = [
     key: 'persiapan',
     path: '/persiapan',
     title: 'Persiapan',
-    description: 'Manajemen tim & role pegawai, modal & stok (HPP), sortir QC & finishing, biaya admin channel marketplace, dan deposit saldo iklan & koin live.',
+    description: 'Manajemen tim & role pegawai, daftar ball, biaya admin channel marketplace, dan deposit saldo iklan & koin live.',
     icon: Package,
     iconColor: 'text-emerald-400',
     gradientBg: 'from-emerald-500/15 via-emerald-500/5 to-transparent',
@@ -117,22 +116,21 @@ export const CATEGORIES: CategoryDefinition[] = [
       },
       {
         path: '/persiapan/modal-stok',
-        title: 'Modal & Stok (HPP)',
-        subtitle: 'Input ball/grosir, ukuran S-XL, ongkir & HPP otomatis',
-        badgeText: 'HPP & Stok',
-        icon: Package,
+        title: 'Modal & Stok Masuk (Data Ball)',
+        subtitle: 'Input pembelian ball baru, harga modal, ongkir, steam & sisa stok',
+        badgeText: 'Stok & HPP',
+        icon: Layers,
         iconColor: 'text-emerald-400',
-        allowedRoles: ['owner', 'manager', 'investor'],
+        allowedRoles: ['owner'],
       },
       {
         path: '/persiapan/sortir-qc',
-        title: 'Sortir, QC & Finishing',
-        subtitle: 'Pencatatan pcs layak jual, reject, kelas kepala/badan/kaki & upah',
-        badgeText: 'Sortir & QC',
+        title: 'Steam & Sortir QC',
+        subtitle: 'Pencatatan tenaga kerja sortir per kelas (Kepala/Badan/Kaki), steam & biaya per pcs',
+        badgeText: 'Sortir & Steam',
         icon: Scissors,
         iconColor: 'text-teal-400',
-        allowedRoles: ['owner', 'manager', 'investor', 'admin_toko', 'host', 'sortir', 'steam', 'bongkar_ball', 'assisten', 'training'],
-        allEmployeesCanView: true,
+        allowedRoles: ['owner'],
       },
       {
         path: '/persiapan/daftar-ball',
@@ -373,9 +371,12 @@ export function normalizePath(path: string): RoutePath {
       return '/persiapan/manajemen-pegawai';
     case '/persiapan/modal-stok':
     case '/persiapan/stok':
+    case '/modal-stok':
       return '/persiapan/modal-stok';
     case '/persiapan/sortir-qc':
     case '/persiapan/sortir':
+    case '/persiapan/qc':
+    case '/steam-sortir':
       return '/persiapan/sortir-qc';
     case '/persiapan/daftar-ball':
     case '/daftar-ball':
@@ -524,13 +525,12 @@ export function isRouteAllowed(route: RoutePath, user: CurrentUser): boolean {
   }
 
   // Persiapan
-  if (route === '/persiapan/manajemen-pegawai') {
+  if (
+    route === '/persiapan/manajemen-pegawai' ||
+    route === '/persiapan/modal-stok' ||
+    route === '/persiapan/sortir-qc'
+  ) {
     return user.isOwner;
-  }
-
-  // Modal & Stok (HPP) viewable by Owner, Manager, and Investor (read-only)
-  if (route === '/persiapan/modal-stok') {
-    return user.isOwner || isManager || isInvestor;
   }
 
   if (route === '/persiapan/biaya-admin' ||
@@ -541,7 +541,7 @@ export function isRouteAllowed(route: RoutePath, user: CurrentUser): boolean {
     return user.isOwner || isManager;
   }
 
-  if (route === '/persiapan/sortir-qc' || route === '/persiapan/daftar-ball') {
+  if (route === '/persiapan/daftar-ball') {
     return true;
   }
 
@@ -584,8 +584,8 @@ export function getPageTitle(route: RoutePath): string {
     case '/dashboard': return 'Beranda';
     case '/persiapan': return 'Persiapan';
     case '/persiapan/manajemen-pegawai': return 'Manajemen Pegawai & Role';
-    case '/persiapan/modal-stok': return 'Modal & Stok (HPP)';
-    case '/persiapan/sortir-qc': return 'Sortir, QC & Finishing';
+    case '/persiapan/modal-stok': return 'Modal & Stok Masuk (Data Ball)';
+    case '/persiapan/sortir-qc': return 'Steam & Sortir QC';
     case '/persiapan/daftar-ball': return 'Daftar Ball';
     case '/persiapan/biaya-admin': return 'Biaya Admin Marketplace';
     case '/persiapan/saldo-iklan':
