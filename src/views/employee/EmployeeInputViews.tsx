@@ -27,6 +27,7 @@ import {
 import { CommaNumberInput } from '../../components/CommaNumberInput';
 import { EmployeeConfirmModal } from './EmployeeConfirmModal';
 import { resolveCurrentEmployeeProfile } from '../../utils/employeeSalary';
+import { evaluateAttendanceVerificationForSave } from '../../utils/attendanceAudit';
 import {
   EmployeeModuleTab,
   getEmployeePermissions,
@@ -375,7 +376,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           }
         : { extraJobEnabled: false };
 
-    const recordsToSave: AttendanceRecord[] = isTraining
+    const rawRecordsToSave: AttendanceRecord[] = isTraining
       ? cleanTrainees.map((trainee, idx) => ({
           id:
             editingAttendance && idx === 0
@@ -425,14 +426,39 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           },
         ];
 
+    const existingAttendance = StorageService.getAttendance(storeId);
+    const existingSteamSortir = StorageService.getSteamSortir(storeId);
+    let anyNeedsVerification = false;
+    let verificationNoticeReason = '';
+
+    const recordsToSave: AttendanceRecord[] = rawRecordsToSave.map((rec) => {
+      const evaluated = evaluateAttendanceVerificationForSave({
+        record: rec,
+        isOwnerActor: permissions.isOwner,
+        actorName: currentUser.name || currentUser.username || 'Owner',
+        allAttendance: existingAttendance,
+        steamSortirLogs: existingSteamSortir,
+        employees,
+      });
+      if (evaluated.requiresOwnerVerification) {
+        anyNeedsVerification = true;
+        verificationNoticeReason = evaluated.overlap.reason;
+      }
+      return evaluated.record;
+    });
+
     const summaryNames = isTraining ? cleanTrainees.map((t) => t.name).join(', ') : empName;
+    const baseConfirmMessage =
+      isTraining && cleanTrainees.length > 1
+        ? `Catat kehadiran untuk ${cleanTrainees.length} calon pegawai (${summaryNames}) pada tanggal ${formatDateIndo(attDate)}? Masing-masing akan terhitung di tampilan gaji sesuai namanya.`
+        : `${editingAttendance ? 'Perbarui' : 'Catat'} kehadiran untuk ${isTraining ? `${summaryNames} (via ${empName})` : empName} pada tanggal ${formatDateIndo(attDate)}?`;
 
     setConfirmState({
       isOpen: true,
       title: editingAttendance ? 'Simpan Perubahan Kehadiran' : 'Simpan Data Kehadiran',
-      message: isTraining && cleanTrainees.length > 1
-        ? `Catat kehadiran untuk ${cleanTrainees.length} calon pegawai (${summaryNames}) pada tanggal ${formatDateIndo(attDate)}? Masing-masing akan terhitung di tampilan gaji sesuai namanya.`
-        : `${editingAttendance ? 'Perbarui' : 'Catat'} kehadiran untuk ${isTraining ? `${summaryNames} (via ${empName})` : empName} pada tanggal ${formatDateIndo(attDate)}?`,
+      message: anyNeedsVerification
+        ? `${baseConfirmMessage}\n\nCatatan: ${verificationNoticeReason} Kehadiran ini akan masuk dengan status Menunggu Verifikasi Owner hingga dikonfirmasi.`
+        : baseConfirmMessage,
       onConfirm: () => {
         setConfirmState((prev) => ({ ...prev, isOpen: false }));
         if (editingAttendance) {
@@ -440,14 +466,21 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           for (let i = 1; i < recordsToSave.length; i++) {
             StorageService.addAttendance(recordsToSave[i]);
           }
-          onNotify('Data kehadiran berhasil diperbarui.', 'success');
+          onNotify(
+            anyNeedsVerification
+              ? 'Kehadiran diperbarui & menunggu verifikasi Owner (overlap Assisten dengan Steam/Pengukuran).'
+              : 'Data kehadiran berhasil diperbarui.',
+            anyNeedsVerification ? 'info' : 'success'
+          );
         } else {
           recordsToSave.forEach((rec) => StorageService.addAttendance(rec));
           onNotify(
-            recordsToSave.length > 1
-              ? `${recordsToSave.length} data kehadiran calon pegawai berhasil dicatat.`
-              : 'Kehadiran berhasil dicatat.',
-            'success'
+            anyNeedsVerification
+              ? 'Kehadiran dicatat & menunggu verifikasi Owner karena bersamaan dengan aktivitas Steam/Pengukuran.'
+              : recordsToSave.length > 1
+                ? `${recordsToSave.length} data kehadiran calon pegawai berhasil dicatat.`
+                : 'Kehadiran berhasil dicatat.',
+            anyNeedsVerification ? 'info' : 'success'
           );
         }
         onClearEditing();

@@ -10,6 +10,10 @@ import {
 import { StorageService } from '../../services/storage';
 import { resolveCurrentEmployeeProfile } from '../../utils/employeeSalary';
 import {
+  PendingAssistenVerificationItem,
+  findPendingAssistenVerifications,
+} from '../../utils/attendanceAudit';
+import {
   getEmployeePermissions,
   isOwnEmployeeRecord,
   isRecordInputtedByUser,
@@ -46,6 +50,7 @@ import {
   RefreshCw,
   Ruler,
   Scissors,
+  ShieldQuestion,
   TrendingUp,
   User,
   Wallet,
@@ -87,10 +92,12 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
   const [announcements, setAnnouncements] = useState<StoreAnnouncement[]>(() =>
     StorageService.getActiveAnnouncements(storeId)
   );
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     const refresh = () => {
       setAnnouncements(StorageService.getActiveAnnouncements(storeId));
+      setRefreshTick((t) => t + 1);
     };
     refresh();
     const unsub = StorageService.subscribe(refresh);
@@ -99,8 +106,19 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
 
   const employeeProfile = useMemo(
     () => resolveCurrentEmployeeProfile(currentUser),
-    [currentUser]
+    [currentUser, refreshTick]
   );
+
+  const myPendingVerifications = useMemo<PendingAssistenVerificationItem[]>(() => {
+    const allPending = findPendingAssistenVerifications({
+      attendance: StorageService.getAttendance(storeId),
+      steamSortirLogs: StorageService.getSteamSortir(storeId),
+      employees: StorageService.getEmployees(storeId),
+    });
+    return allPending.filter((item) =>
+      isOwnEmployeeRecord(currentUser, employeeProfile, item.employeeId, item.employeeName)
+    );
+  }, [storeId, currentUser, employeeProfile, refreshTick]);
 
   const permissions = useMemo(
     () => getEmployeePermissions(currentUser),
@@ -455,6 +473,24 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                     {employeeProfile.trainingTraineeName || employeeProfile.trainingTrainerName
                       ? `Calon Pegawai: ${employeeProfile.trainingTraineeName || '-'} • Trainer / a.n.: ${employeeProfile.trainingTrainerName || '-'}`
                       : 'Saat mencatat Kehadiran, isi nama calon pegawai yang ditraining serta nama trainer pendamping agar muncul di rincian.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Pending Owner Verification Banner for Assistant */}
+            {myPendingVerifications.length > 0 && (
+              <div className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+                  <ShieldQuestion className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-amber-900">
+                    {myPendingVerifications.length} Kehadiran Assisten Menunggu Verifikasi Owner
+                  </div>
+                  <p className="text-xs text-amber-800 mt-0.5 leading-relaxed">
+                    Kehadiran Anda bersamaan dengan aktivitas Steam/Pengukuran pada tanggal{' '}
+                    <strong>{myPendingVerifications.map((i) => formatDateIndo(i.date)).join(', ')}</strong>. Gaji kehadiran akan otomatis terhitung setelah Owner mengonfirmasi.
                   </p>
                 </div>
               </div>

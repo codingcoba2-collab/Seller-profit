@@ -8,7 +8,10 @@ import {
 } from '../types';
 import { getTodayString } from './formatters';
 import { isSaleAdminMatchedToEmployee, resolveSaleHostCount } from './incentiveCalculator';
-import { getInvalidAttendanceIdsForSalary } from './attendanceAudit';
+import {
+  getInvalidAttendanceIdsForSalary,
+  getUnverifiedAttendanceIdsForSalary,
+} from './attendanceAudit';
 
 export type PerformanceGrade = 'A+' | 'A' | 'B' | 'C' | 'D';
 
@@ -233,6 +236,11 @@ export function evaluateStorePerformanceIndex(params: {
     sales,
     employees,
   });
+  const unverifiedAttSets = getUnverifiedAttendanceIdsForSalary({
+    attendance,
+    steamSortirLogs: steamSortir,
+    employees,
+  });
 
   const empResults: EmployeePerformanceResult[] = employees.map((emp) => {
     const empNameLower = (emp.name || '').trim().toLowerCase();
@@ -242,7 +250,8 @@ export function evaluateStorePerformanceIndex(params: {
       (a) =>
         (a.employeeId === emp.id ||
           (empNameLower.length > 0 && (a.employeeName || '').trim().toLowerCase() === empNameLower)) &&
-        !invalidAttIds.has(a.id)
+        !invalidAttIds.has(a.id) &&
+        !unverifiedAttSets.excludedIds.has(a.id)
     );
 
     const hostSales = sales.filter(

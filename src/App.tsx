@@ -10,14 +10,18 @@ import { LogoutModal } from './components/LogoutModal';
 import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 import { UpdateAppModal } from './components/UpdateAppModal';
 import { InvalidAttendanceModal } from './components/InvalidAttendanceModal';
+import { AssistenVerificationModal } from './components/AssistenVerificationModal';
 import { AppLogo } from './components/AppLogo';
 import { SoundFx } from './services/soundFx';
 import { networkService } from './services/networkService';
 import { getTodayString } from './utils/formatters';
 import {
   InvalidAttendanceItem,
+  PendingAssistenVerificationItem,
   buildAuditSignature,
+  buildPendingVerificationSignature,
   findInvalidAttendanceWithoutSales,
+  findPendingAssistenVerifications,
 } from './utils/attendanceAudit';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { 
@@ -95,6 +99,9 @@ export default function App() {
   const [invalidAttendanceItems, setInvalidAttendanceItems] = useState<InvalidAttendanceItem[]>([]);
   const [showInvalidAttendanceModal, setShowInvalidAttendanceModal] = useState<boolean>(false);
   const acknowledgedInvalidAttKeyRef = React.useRef<string>('');
+  const [pendingAssistenItems, setPendingAssistenItems] = useState<PendingAssistenVerificationItem[]>([]);
+  const [showAssistenVerificationModal, setShowAssistenVerificationModal] = useState<boolean>(false);
+  const acknowledgedAssistenKeyRef = React.useRef<string>('');
 
   // Helper toast notification
   const handleNotify = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -297,22 +304,32 @@ export default function App() {
     return () => unsub();
   }, [currentUser?.storeId]);
 
-  // Setiap tanggal 29: periksa apakah ada pegawai yang masuk & input kehadiran
-  // namun di penjualan pada tanggal tersebut tidak ada penginputan namanya
+  // Setiap tanggal 29 & Verifikasi Assisten overlap Steam/Pengukuran untuk Owner
   useEffect(() => {
     if (isLoading || !currentUser) {
       setShowInvalidAttendanceModal(false);
       setInvalidAttendanceItems([]);
+      setShowAssistenVerificationModal(false);
+      setPendingAssistenItems([]);
       return;
     }
 
     const evaluateMonthlyAttendance = () => {
       const todayStr = getTodayString();
+      if (currentUser.isOwner) {
+        StorageService.reconcilePendingAssistenVerifications(currentUser.storeId);
+      }
+
+      const storeAttendance = StorageService.getAttendance(currentUser.storeId);
+      const storeSales = StorageService.getSales(currentUser.storeId);
+      const storeEmployees = StorageService.getEmployees(currentUser.storeId);
+      const storeSteamSortir = StorageService.getSteamSortir(currentUser.storeId);
+
       const items = findInvalidAttendanceWithoutSales({
         todayStr,
-        attendance: StorageService.getAttendance(currentUser.storeId),
-        sales: StorageService.getSales(currentUser.storeId),
-        employees: StorageService.getEmployees(currentUser.storeId),
+        attendance: storeAttendance,
+        sales: storeSales,
+        employees: storeEmployees,
         currentUser,
       });
 
@@ -320,13 +337,33 @@ export default function App() {
 
       if (items.length === 0) {
         setShowInvalidAttendanceModal(false);
-        return;
+      } else {
+        const signature = buildAuditSignature(items);
+        const ackKey = `${currentUser.storeId}:${currentUser.id}:${todayStr}:${signature}`;
+        if (acknowledgedInvalidAttKeyRef.current !== ackKey) {
+          setShowInvalidAttendanceModal(true);
+        }
       }
 
-      const signature = buildAuditSignature(items);
-      const ackKey = `${currentUser.storeId}:${currentUser.id}:${todayStr}:${signature}`;
-      if (acknowledgedInvalidAttKeyRef.current !== ackKey) {
-        setShowInvalidAttendanceModal(true);
+      if (currentUser.isOwner) {
+        const pendingAssisten = findPendingAssistenVerifications({
+          attendance: storeAttendance,
+          steamSortirLogs: storeSteamSortir,
+          employees: storeEmployees,
+        });
+        setPendingAssistenItems(pendingAssisten);
+        if (pendingAssisten.length === 0) {
+          setShowAssistenVerificationModal(false);
+        } else {
+          const pendingSig = buildPendingVerificationSignature(pendingAssisten);
+          const pendingAckKey = `${currentUser.storeId}:${currentUser.id}:${pendingSig}`;
+          if (acknowledgedAssistenKeyRef.current !== pendingAckKey) {
+            setShowAssistenVerificationModal(true);
+          }
+        }
+      } else {
+        setPendingAssistenItems([]);
+        setShowAssistenVerificationModal(false);
       }
     };
 
@@ -337,6 +374,7 @@ export default function App() {
         collectionName === 'attendance' ||
         collectionName === 'sales' ||
         collectionName === 'employees' ||
+        collectionName === 'steam_sortir' ||
         collectionName === 'all'
       ) {
         evaluateMonthlyAttendance();
@@ -359,6 +397,14 @@ export default function App() {
     }
     setShowInvalidAttendanceModal(false);
   }, [currentUser, invalidAttendanceItems]);
+
+  const handleCloseAssistenVerificationModal = useCallback(() => {
+    if (currentUser && pendingAssistenItems.length > 0) {
+      const sig = buildPendingVerificationSignature(pendingAssistenItems);
+      acknowledgedAssistenKeyRef.current = `${currentUser.storeId}:${currentUser.id}:${sig}`;
+    }
+    setShowAssistenVerificationModal(false);
+  }, [currentUser, pendingAssistenItems]);
 
   // Listen to browser Back and Forward button events (popstate)
   useEffect(() => {
@@ -573,6 +619,7 @@ export default function App() {
             onNavigate={handleNavigate}
             onOpenInstallGuide={() => setShowInstallGuide(true)}
             onOpenInvalidAttendanceModal={() => setShowInvalidAttendanceModal(true)}
+            onOpenAssistenVerificationModal={() => setShowAssistenVerificationModal(true)}
             onNotify={handleNotify}
           />
         )}
@@ -915,6 +962,21 @@ export default function App() {
         }}
         onClose={handleCloseInvalidAttendanceModal}
       />
+
+      {/* Owner Assisten Overlap Verification Modal */}
+      {currentUser.isOwner && (
+        <AssistenVerificationModal
+          isOpen={showAssistenVerificationModal}
+          items={pendingAssistenItems}
+          ownerName={currentUser.name || currentUser.username || 'Owner'}
+          onGoToAttendance={() => {
+            handleCloseAssistenVerificationModal();
+            handleNavigate('/penjualan/kehadiran');
+          }}
+          onClose={handleCloseAssistenVerificationModal}
+          onNotify={handleNotify}
+        />
+      )}
 
       {/* Futuristic Global Processing HUD Popup */}
       <ProcessingModal />

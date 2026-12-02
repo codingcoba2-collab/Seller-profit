@@ -4,7 +4,9 @@ import { StorageService } from '../services/storage';
 import { formatRupiah, formatNumber, formatDateIndo, getTodayString } from '../utils/formatters';
 import {
   InvalidAttendanceItem,
+  PendingAssistenVerificationItem,
   findInvalidAttendanceWithoutSales,
+  findPendingAssistenVerifications,
 } from '../utils/attendanceAudit';
 import { CATEGORIES, RoutePath } from '../services/navigation';
 import {
@@ -18,6 +20,8 @@ import {
   ShieldAlert,
   AlertTriangle,
   ArrowRight,
+  BellRing,
+  ShieldQuestion,
 } from 'lucide-react';
 import { ThemeSelectorModal } from '../components/ThemeSelectorModal';
 import { RunningTextBanner } from '../components/RunningTextBanner';
@@ -29,6 +33,7 @@ interface DashboardViewProps {
   onNavigate: (route: RoutePath) => void;
   onOpenInstallGuide: () => void;
   onOpenInvalidAttendanceModal?: () => void;
+  onOpenAssistenVerificationModal?: () => void;
   onNotify?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -37,6 +42,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onOpenInstallGuide,
   onOpenInvalidAttendanceModal,
+  onOpenAssistenVerificationModal,
   onNotify,
 }) => {
   const store = StorageService.getStoreById(currentUser.storeId);
@@ -52,6 +58,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       employees: StorageService.getEmployees(currentUser.storeId),
       currentUser,
     })
+  );
+  const [pendingAssistenItems, setPendingAssistenItems] = useState<PendingAssistenVerificationItem[]>(() =>
+    currentUser.isOwner
+      ? findPendingAssistenVerifications({
+          attendance: StorageService.getAttendance(currentUser.storeId),
+          steamSortirLogs: StorageService.getSteamSortir(currentUser.storeId),
+          employees: StorageService.getEmployees(currentUser.storeId),
+        })
+      : []
   );
 
   const [showThemeModal, setShowThemeModal] = useState(false);
@@ -92,15 +107,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       const latestSales = StorageService.getSales(currentUser.storeId);
       setSalesList(latestSales);
       setAnnouncements(StorageService.getActiveAnnouncements(currentUser.storeId));
+      const latestAtt = StorageService.getAttendance(currentUser.storeId);
+      const latestEmps = StorageService.getEmployees(currentUser.storeId);
+      const latestSteam = StorageService.getSteamSortir(currentUser.storeId);
       setInvalidAttendanceItems(
         findInvalidAttendanceWithoutSales({
           todayStr: getTodayString(),
-          attendance: StorageService.getAttendance(currentUser.storeId),
+          attendance: latestAtt,
           sales: latestSales,
-          employees: StorageService.getEmployees(currentUser.storeId),
+          employees: latestEmps,
           currentUser,
         })
       );
+      if (currentUser.isOwner) {
+        setPendingAssistenItems(
+          findPendingAssistenVerifications({
+            attendance: latestAtt,
+            steamSortirLogs: latestSteam,
+            employees: latestEmps,
+          })
+        );
+      } else {
+        setPendingAssistenItems([]);
+      }
     };
 
     refreshAll();
@@ -129,6 +158,74 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       >
         <RunningTextBanner messages={runningMessages} speed={20} iconType="volume" badgeText="LIVE INFO" />
       </div>
+
+      {/* 1.4. NOTIFIKASI BERANDA OWNER: VERIFIKASI KEHADIRAN ASSISTEN (OVERLAP STEAM / PENGUKURAN) */}
+      {currentUser.isOwner && pendingAssistenItems.length > 0 && (
+        <div
+          id="owner-beranda-assisten-verification-alert"
+          className="rounded-2xl border-2 border-amber-400/80 bg-gradient-to-br from-amber-950/95 via-[#251806] to-orange-950/95 p-4 sm:p-5 shadow-[0_0_30px_rgba(245,158,11,0.3)] space-y-3"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/25 border border-amber-400/50 flex items-center justify-center shrink-0">
+                <BellRing className="w-5 h-5 text-amber-300 animate-pulse" />
+              </div>
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-black uppercase tracking-wider">
+                  <ShieldQuestion className="w-3 h-3" />
+                  Menunggu Verifikasi Owner
+                </div>
+                <h2 className="text-sm sm:text-base font-black text-white">
+                  {pendingAssistenItems.length} Kehadiran Assisten Bersamaan dengan Steam / Pengukuran
+                </h2>
+                <p className="text-xs text-amber-100/90 leading-relaxed">
+                  Konfirmasi apakah pada hari tersebut pegawai memang benar bekerja sebagai <strong>Assisten dan role lain</strong>. Gaji ditahan sementara sampai diverifikasi.
+                </p>
+              </div>
+            </div>
+
+            {onOpenAssistenVerificationModal && (
+              <button
+                type="button"
+                onClick={onOpenAssistenVerificationModal}
+                className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow-md shadow-amber-500/30 transition cursor-pointer"
+              >
+                Verifikasi Sekarang
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {pendingAssistenItems.slice(0, 6).map((item) => (
+              <div
+                key={item.key}
+                className="rounded-xl bg-amber-900/35 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-white truncate">{item.employeeName}</div>
+                  <div className="text-[11px] text-amber-200/90 truncate">
+                    {formatDateIndo(item.date)} • Assisten + {item.otherRoleLabels.join(' & ') || 'Steam/Ukur'}
+                  </div>
+                </div>
+                <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-extrabold">
+                  Pending
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onNavigate('/penjualan/kehadiran')}
+              className="px-3 py-1.5 rounded-xl bg-amber-950/80 hover:bg-amber-900 border border-amber-400/50 text-xs font-bold text-amber-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              Cek Data Kehadiran
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 1.5. NOTIFIKASI MERAH BERANDA OWNER: KEHADIRAN TIDAK SAH (AUDIT TANGGAL 29) */}
       {invalidAttendanceItems.length > 0 && (

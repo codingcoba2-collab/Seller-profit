@@ -223,6 +223,8 @@ export interface BallInventory {
   createdAt: string;
 }
 
+export type OwnerVerificationStatus = 'pending' | 'approved' | 'rejected';
+
 export interface AttendanceRecord {
   id: string;
   storeId: string;
@@ -245,6 +247,13 @@ export interface AttendanceRecord {
   extraJobItemCount?: number;
   extraJobManualAmount?: number;
   extraJobNote?: string;
+  // Verifikasi Owner jika role Assisten masuk bersamaan dengan aktivitas Steam / Pengukuran
+  ownerVerificationStatus?: OwnerVerificationStatus;
+  ownerVerificationReason?: string;
+  ownerVerificationConflictTypes?: string[];
+  ownerVerifiedAt?: string;
+  ownerVerifiedBy?: string;
+  updatedAt?: string;
   notes?: string;
   recordedById?: string;
   recordedBy?: string;

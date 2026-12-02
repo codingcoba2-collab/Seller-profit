@@ -788,6 +788,16 @@ export const GajiView: React.FC<GajiViewProps> = ({
                           {formatRupiah(viewData.totalBaseSalary)}
                         </strong>
                       </div>
+                      {viewData.pendingVerificationAttendanceIds && viewData.pendingVerificationAttendanceIds.length > 0 && (
+                        <div className="text-[10.5px] text-amber-200 bg-amber-950/60 border border-amber-400/50 rounded-xl px-2.5 py-1.5">
+                          ⏳ {viewData.pendingVerificationAttendanceIds.length} kehadiran Assisten berstatus <strong>Menunggu Verifikasi Owner (Rp 0)</strong> karena bersamaan dengan Steam/Pengukuran.
+                        </div>
+                      )}
+                      {viewData.rejectedAttendanceIds && viewData.rejectedAttendanceIds.length > 0 && (
+                        <div className="text-[10.5px] text-rose-200 bg-rose-950/60 border border-rose-500/40 rounded-xl px-2.5 py-1.5">
+                          ✖️ {viewData.rejectedAttendanceIds.length} kehadiran berstatus <strong>Ditolak Owner (Rp 0)</strong>.
+                        </div>
+                      )}
                       {viewData.invalidAttendanceIds && viewData.invalidAttendanceIds.length > 0 && (
                         <div className="text-[10.5px] text-red-300 bg-red-950/60 border border-red-500/40 rounded-xl px-2.5 py-1.5">
                           ⚠️ {viewData.invalidAttendanceIds.length} kehadiran berstatus <strong>Tidak Sah (Rp 0)</strong> karena belum ada di Penjualan tanggal tersebut.
@@ -1090,36 +1100,85 @@ export const GajiView: React.FC<GajiViewProps> = ({
                       detailData.attendanceRecords.map(att => {
                         const trainingInfo = formatTrainingSummary(att);
                         const isInvalidAtt = detailData.invalidAttendanceIds?.includes(att.id);
+                        const isPendingAtt = detailData.pendingVerificationAttendanceIds?.includes(att.id);
+                        const isRejectedAtt = detailData.rejectedAttendanceIds?.includes(att.id);
+                        const isExcludedAtt = Boolean(isInvalidAtt || isPendingAtt || isRejectedAtt);
                         return (
                           <div
                             key={att.id}
                             className={`p-2.5 rounded-xl border space-y-1 text-[11px] ${
-                              isInvalidAtt
+                              isInvalidAtt || isRejectedAtt
                                 ? 'bg-red-950/60 border-red-500/50'
+                                : isPendingAtt
+                                ? 'bg-amber-950/50 border-amber-400/50'
                                 : 'bg-[#0b0c10] border-white/5'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="min-w-0 flex flex-wrap items-center gap-1.5">
-                                <span className={`font-semibold ${isInvalidAtt ? 'text-red-200' : 'text-zinc-200'}`}>
+                                <span
+                                  className={`font-semibold ${
+                                    isInvalidAtt || isRejectedAtt
+                                      ? 'text-red-200'
+                                      : isPendingAtt
+                                      ? 'text-amber-200'
+                                      : 'text-zinc-200'
+                                  }`}
+                                >
                                   {formatDateIndo(att.date)}
                                 </span>
-                                <span className={isInvalidAtt ? 'text-red-300/80' : 'text-zinc-400'}>
+                                <span
+                                  className={
+                                    isInvalidAtt || isRejectedAtt
+                                      ? 'text-red-300/80'
+                                      : isPendingAtt
+                                      ? 'text-amber-300/80'
+                                      : 'text-zinc-400'
+                                  }
+                                >
                                   ({formatAttendanceRole(att.role)})
                                 </span>
-                                {isInvalidAtt && (
+                                {isPendingAtt && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[9.5px] font-bold">
+                                    Menunggu Verifikasi · Rp 0
+                                  </span>
+                                )}
+                                {isRejectedAtt && (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9.5px] font-bold">
+                                    Ditolak Owner · Rp 0
+                                  </span>
+                                )}
+                                {isInvalidAtt && !isPendingAtt && !isRejectedAtt && (
                                   <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9.5px] font-bold">
                                     Tidak Sah · Rp 0
                                   </span>
                                 )}
                               </div>
-                              <span className={`font-semibold shrink-0 ${isInvalidAtt ? 'text-red-400' : 'text-[#25F4EE]'}`}>
-                                {isInvalidAtt
+                              <span
+                                className={`font-semibold shrink-0 ${
+                                  isInvalidAtt || isRejectedAtt
+                                    ? 'text-red-400'
+                                    : isPendingAtt
+                                    ? 'text-amber-300'
+                                    : 'text-[#25F4EE]'
+                                }`}
+                              >
+                                {isExcludedAtt
                                   ? `${att.salaryType === 'hourly' ? `${att.hoursWorked} Jam` : '1 Hari'} (Rp 0)`
                                   : `${att.salaryType === 'hourly' ? `${att.hoursWorked} Jam` : '1 Hari'} (${formatRupiah(att.salaryType === 'hourly' ? att.hoursWorked * selectedEmpForDetail.salaryRate : selectedEmpForDetail.salaryRate)})`}
                               </span>
                             </div>
-                            {isInvalidAtt && (
+                            {isPendingAtt && (
+                              <div className="text-[10px] text-amber-200 font-medium">
+                                Assisten masuk bersamaan dengan Steam/Pengukuran — menunggu verifikasi Owner.
+                              </div>
+                            )}
+                            {isRejectedAtt && (
+                              <div className="text-[10px] text-rose-300 font-medium">
+                                Kehadiran ditolak oleh Owner — gaji shift tidak dihitung.
+                              </div>
+                            )}
+                            {isInvalidAtt && !isPendingAtt && !isRejectedAtt && (
                               <div className="text-[10px] text-red-300 font-medium">
                                 Belum ada penginputan nama di data Penjualan tanggal ini — gaji kehadiran tidak dihitung.
                               </div>

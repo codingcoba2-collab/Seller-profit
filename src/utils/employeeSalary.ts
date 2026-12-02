@@ -13,7 +13,10 @@ import {
   evaluateStoreIncentivesForPeriod,
   findTrainerEmployeeForTraining,
 } from './incentiveCalculator';
-import { getInvalidAttendanceIdsForSalary } from './attendanceAudit';
+import {
+  getInvalidAttendanceIdsForSalary,
+  getUnverifiedAttendanceIdsForSalary,
+} from './attendanceAudit';
 
 export interface EmployeeSalaryBreakdownItem {
   role: UserRole | 'multi_role' | 'monthly_bonus' | 'trainer';
@@ -51,6 +54,8 @@ export interface TraineeSalaryBreakdown {
   payments: CashflowRecord[];
   attendanceRecords: AttendanceRecord[];
   invalidAttendanceIds: string[];
+  pendingVerificationAttendanceIds: string[];
+  rejectedAttendanceIds: string[];
 }
 
 export interface EmployeeSalarySummary {
@@ -66,6 +71,8 @@ export interface EmployeeSalarySummary {
   attendanceCount: number;
   attendanceRecords: AttendanceRecord[];
   invalidAttendanceIds: string[];
+  pendingVerificationAttendanceIds: string[];
+  rejectedAttendanceIds: string[];
   incentiveBreakdowns: EmployeeSalaryBreakdownItem[];
   traineeBreakdowns: TraineeSalaryBreakdown[];
   transferredOutToTrainer?: boolean;
@@ -125,14 +132,30 @@ function evaluatePeriodEarnings(
     employees: employeesPool,
   });
 
+  const unverifiedSets = getUnverifiedAttendanceIdsForSalary({
+    attendance: allAttendance,
+    steamSortirLogs,
+    employees: employeesPool,
+  });
+
   const periodAttendance = allAttendance.filter((a) => filterByPeriod(a.date));
-  const validPeriodAttendance = periodAttendance.filter((a) => !invalidAttIdSet.has(a.id));
+  const validPeriodAttendance = periodAttendance.filter(
+    (a) => !invalidAttIdSet.has(a.id) && !unverifiedSets.excludedIds.has(a.id)
+  );
   const empAttendance = periodAttendance.filter(
     (a) => a.employeeId === emp.id || a.employeeName?.trim().toLowerCase() === empNameLower
   );
-  const validEmpAttendance = empAttendance.filter((a) => !invalidAttIdSet.has(a.id));
+  const validEmpAttendance = empAttendance.filter(
+    (a) => !invalidAttIdSet.has(a.id) && !unverifiedSets.excludedIds.has(a.id)
+  );
   const invalidAttendanceIds = empAttendance
     .filter((a) => invalidAttIdSet.has(a.id))
+    .map((a) => a.id);
+  const pendingVerificationAttendanceIds = empAttendance
+    .filter((a) => unverifiedSets.pendingIds.has(a.id))
+    .map((a) => a.id);
+  const rejectedAttendanceIds = empAttendance
+    .filter((a) => unverifiedSets.rejectedIds.has(a.id))
     .map((a) => a.id);
 
   let totalBaseSalary = 0;
@@ -289,6 +312,8 @@ function evaluatePeriodEarnings(
       empAttendance,
       validAttendanceCount: validEmpAttendance.length,
       invalidAttendanceIds,
+      pendingVerificationAttendanceIds,
+      rejectedAttendanceIds,
       totalBaseSalary: 0,
       totalHours: 0,
       totalDays: 0,
@@ -304,6 +329,8 @@ function evaluatePeriodEarnings(
     empAttendance,
     validAttendanceCount: validEmpAttendance.length,
     invalidAttendanceIds,
+    pendingVerificationAttendanceIds,
+    rejectedAttendanceIds,
     totalBaseSalary,
     totalHours,
     totalDays,
@@ -509,6 +536,7 @@ function buildTraineeBreakdowns(
   emp: Employee,
   allAttendance: AttendanceRecord[],
   allSales: SalesRecord[],
+  steamSortirLogs: SteamSortirRecord[],
   filterByPeriod: (dateStr: string) => boolean,
   targetMonth?: string
 ): TraineeSalaryBreakdown[] {
@@ -523,6 +551,11 @@ function buildTraineeBreakdowns(
   const invalidAttIdSet = getInvalidAttendanceIdsForSalary({
     attendance: allAttendance,
     sales: allSales,
+    employees: employeesPool,
+  });
+  const unverifiedSets = getUnverifiedAttendanceIdsForSalary({
+    attendance: allAttendance,
+    steamSortirLogs,
     employees: employeesPool,
   });
 
@@ -579,18 +612,23 @@ function buildTraineeBreakdowns(
     let validCount = 0;
     const matchedRecords: AttendanceRecord[] = [];
     const invalidIds: string[] = [];
+    const pendingIds: string[] = [];
+    const rejectedIds: string[] = [];
     const trainerSet = new Set<string>();
 
     records.forEach((att) => {
       const names = extractTraineeNamesFromAttendance(att);
       const isInvalid = invalidAttIdSet.has(att.id);
+      const isPending = unverifiedSets.pendingIds.has(att.id);
+      const isRejected = unverifiedSets.rejectedIds.has(att.id);
+      const isExcluded = isInvalid || isPending || isRejected;
       if (traineeKey === '__untagged__') {
         if (names.length > 0) return;
         matchedRecords.push(att);
-        if (isInvalid) {
-          invalidIds.push(att.id);
-          return;
-        }
+        if (isInvalid) invalidIds.push(att.id);
+        if (isPending) pendingIds.push(att.id);
+        if (isRejected) rejectedIds.push(att.id);
+        if (isExcluded) return;
         validCount += 1;
         if (att.salaryType === 'hourly') {
           const hrs = att.hoursWorked || 0;
@@ -610,10 +648,10 @@ function buildTraineeBreakdowns(
       if (att.trainingTrainerName?.trim()) {
         trainerSet.add(att.trainingTrainerName.trim());
       }
-      if (isInvalid) {
-        invalidIds.push(att.id);
-        return;
-      }
+      if (isInvalid) invalidIds.push(att.id);
+      if (isPending) pendingIds.push(att.id);
+      if (isRejected) rejectedIds.push(att.id);
+      if (isExcluded) return;
       validCount += 1;
       if (att.salaryType === 'hourly') {
         const hrs = (att.hoursWorked || 0) * share;
@@ -629,6 +667,8 @@ function buildTraineeBreakdowns(
       matchedRecords,
       validCount,
       invalidIds,
+      pendingIds,
+      rejectedIds,
       baseSalary,
       totalHours: Math.round(totalHours * 100) / 100,
       totalDays: Math.round(totalDays * 100) / 100,
@@ -756,6 +796,8 @@ function buildTraineeBreakdowns(
       payments: periodPayments,
       attendanceRecords: slice.matchedRecords,
       invalidAttendanceIds: slice.invalidIds,
+      pendingVerificationAttendanceIds: slice.pendingIds,
+      rejectedAttendanceIds: slice.rejectedIds,
     });
   });
 
@@ -810,6 +852,7 @@ export function calculateSingleEmployeeSalary(
     emp,
     allAttendance,
     allSales,
+    steamSortirLogs,
     filterByPeriod,
     options?.targetMonth
   );
@@ -827,6 +870,8 @@ export function calculateSingleEmployeeSalary(
     attendanceCount: periodResult.validAttendanceCount,
     attendanceRecords: periodResult.empAttendance,
     invalidAttendanceIds: periodResult.invalidAttendanceIds,
+    pendingVerificationAttendanceIds: periodResult.pendingVerificationAttendanceIds,
+    rejectedAttendanceIds: periodResult.rejectedAttendanceIds,
     incentiveBreakdowns: periodResult.incentiveBreakdowns,
     traineeBreakdowns,
     transferredOutToTrainer: periodResult.transferredOutToTrainer,

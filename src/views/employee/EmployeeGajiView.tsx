@@ -127,6 +127,14 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
     () => new Set(displaySummary.invalidAttendanceIds || []),
     [displaySummary.invalidAttendanceIds]
   );
+  const pendingAttSet = useMemo(
+    () => new Set(displaySummary.pendingVerificationAttendanceIds || []),
+    [displaySummary.pendingVerificationAttendanceIds]
+  );
+  const rejectedAttSet = useMemo(
+    () => new Set(displaySummary.rejectedAttendanceIds || []),
+    [displaySummary.rejectedAttendanceIds]
+  );
 
   const getPcsSoldForAttendance = (att: AttendanceRecord): number => {
     const attDate = (att.date || '').slice(0, 10);
@@ -374,6 +382,30 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
           </div>
         )}
 
+        {pendingAttSet.size > 0 && (
+          <div className="mb-3 rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold text-amber-800">
+                {pendingAttSet.size} Kehadiran Assisten Menunggu Verifikasi Owner (Rp 0 sementara):
+              </span>{' '}
+              Kehadiran diinput bersamaan dengan aktivitas Steam/Pengukuran. Gaji akan otomatis dihitung setelah Owner mengonfirmasi role Anda pada hari tersebut.
+            </div>
+          </div>
+        )}
+
+        {rejectedAttSet.size > 0 && (
+          <div className="mb-3 rounded-xl bg-rose-50 border border-rose-300 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-rose-900">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold text-rose-800">
+                {rejectedAttSet.size} Kehadiran Ditolak Owner (Rp 0):
+              </span>{' '}
+              Kehadiran tersebut tidak disetujui saat verifikasi Owner sehingga tidak dihitung ke gaji.
+            </div>
+          </div>
+        )}
+
         {invalidAttSet.size > 0 && (
           <div className="mb-4 rounded-xl bg-red-50 border border-red-300 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-red-800">
             <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
@@ -509,29 +541,66 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
                 const pcsSold = getPcsSoldForAttendance(att);
                 const trainingInfo = formatTrainingSummary(att);
                 const isInvalidAtt = invalidAttSet.has(att.id);
+                const isPendingAtt = pendingAttSet.has(att.id);
+                const isRejectedAtt = rejectedAttSet.has(att.id);
+                const isExcluded = isInvalidAtt || isPendingAtt || isRejectedAtt;
                 return (
                   <div
                     key={att.id}
                     className={`py-2.5 pr-4 sm:pr-6 flex items-center justify-between gap-3 text-xs ${
-                      isInvalidAtt
+                      isInvalidAtt || isRejectedAtt
                         ? 'bg-red-50/90 border border-red-200 rounded-xl px-3 my-1'
+                        : isPendingAtt
+                        ? 'bg-amber-50/90 border border-amber-200 rounded-xl px-3 my-1'
                         : ''
                     }`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`font-semibold truncate ${isInvalidAtt ? 'text-red-800' : 'text-slate-900'}`}>
+                        <span
+                          className={`font-semibold truncate ${
+                            isInvalidAtt || isRejectedAtt
+                              ? 'text-red-800'
+                              : isPendingAtt
+                              ? 'text-amber-900'
+                              : 'text-slate-900'
+                          }`}
+                        >
                           {formatDateIndo(att.date)}
                         </span>
-                        {isInvalidAtt && (
+                        {isPendingAtt && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-bold">
+                            Menunggu Verifikasi Owner · Rp 0
+                          </span>
+                        )}
+                        {isRejectedAtt && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
+                            Ditolak Owner · Rp 0
+                          </span>
+                        )}
+                        {isInvalidAtt && !isPendingAtt && !isRejectedAtt && (
                           <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">
                             Tidak Sah · Rp 0
                           </span>
                         )}
                       </div>
-                      <div className={`text-[11px] ${isInvalidAtt ? 'text-red-600' : 'text-slate-500'}`}>
+                      <div
+                        className={`text-[11px] ${
+                          isInvalidAtt || isRejectedAtt
+                            ? 'text-red-600'
+                            : isPendingAtt
+                            ? 'text-amber-800'
+                            : 'text-slate-500'
+                        }`}
+                      >
                         {formatAttendanceRole(att.role)}
-                        {isInvalidAtt ? ' • Belum ada nama di Penjualan' : ''}
+                        {isPendingAtt
+                          ? ' • Menunggu konfirmasi Assisten + Steam/Ukur'
+                          : isRejectedAtt
+                          ? ' • Ditolak oleh Owner'
+                          : isInvalidAtt
+                          ? ' • Belum ada nama di Penjualan'
+                          : ''}
                       </div>
                       {trainingInfo && (
                         <div className="text-[11px] text-orange-700 font-semibold truncate mt-0.5">
@@ -546,17 +615,33 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
                     </div>
                     <div className="flex items-center gap-4 sm:gap-6 shrink-0">
                       <div className="text-right font-mono-num">
-                        <div className={`font-semibold whitespace-nowrap ${isInvalidAtt ? 'text-red-600' : 'text-blue-600'}`}>
+                        <div className={`font-semibold whitespace-nowrap ${isExcluded ? 'text-slate-400' : 'text-blue-600'}`}>
                           {formatNumber(pcsSold)} pcs
                         </div>
                         <div className="text-[10px] text-slate-400">Terjual</div>
                       </div>
                       <div className="text-right font-mono-num min-w-[54px] pr-1 sm:pr-2">
-                        <div className={`font-semibold whitespace-nowrap ${isInvalidAtt ? 'text-red-600 line-through' : 'text-slate-700'}`}>
+                        <div
+                          className={`font-semibold whitespace-nowrap ${
+                            isInvalidAtt || isRejectedAtt
+                              ? 'text-red-600 line-through'
+                              : isPendingAtt
+                              ? 'text-amber-700'
+                              : 'text-slate-700'
+                          }`}
+                        >
                           {att.salaryType === 'hourly' ? `${att.hoursWorked} jam` : '1 shift'}
                         </div>
-                        <div className={`text-[10px] ${isInvalidAtt ? 'text-red-500 font-semibold' : 'text-slate-400'}`}>
-                          {isInvalidAtt ? 'Tidak Dihitung' : 'Durasi'}
+                        <div
+                          className={`text-[10px] ${
+                            isInvalidAtt || isRejectedAtt
+                              ? 'text-red-500 font-semibold'
+                              : isPendingAtt
+                              ? 'text-amber-700 font-semibold'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {isPendingAtt ? 'Ditahan' : isExcluded ? 'Tidak Dihitung' : 'Durasi'}
                         </div>
                       </div>
                     </div>

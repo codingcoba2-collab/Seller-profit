@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService } from '../services/storage';
 import { registerSubViewBackHandler } from '../services/navigation';
-import { AssistenExtraJobMode, AttendanceRecord, CurrentUser, Employee, UserRole } from '../types';
+import { AssistenExtraJobMode, AttendanceRecord, CurrentUser, Employee, SteamSortirRecord, UserRole } from '../types';
 import { formatDateIndo, getTodayString, roleLabels, roleBadgeColors, formatAttendanceRole, formatTrainingSummary, formatExtraJobSummary, formatRupiah } from '../utils/formatters';
+import { evaluateAttendanceVerificationForSave, getAttendanceOwnerVerificationStatus } from '../utils/attendanceAudit';
 import { CommaNumberInput } from '../components/CommaNumberInput';
 import { 
   CalendarCheck, 
@@ -23,7 +24,9 @@ import {
   Users,
   Calendar,
   ChevronDown,
-  X
+  X,
+  XCircle,
+  ShieldQuestion,
 } from 'lucide-react';
 import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { MarqueeText } from '../components/MarqueeText';
@@ -66,6 +69,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
   const [inputStep, setInputStep] = useState<number>(1);
   const [attendanceList, setAttendanceList] = useState<AttendanceRecord[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [steamSortirLogs, setSteamSortirLogs] = useState<SteamSortirRecord[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   // Confirmation Modal State
@@ -134,6 +138,9 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     const empList = StorageService.getEmployees(currentUser.storeId);
     setEmployees(empList);
 
+    const steamList = StorageService.getSteamSortir(currentUser.storeId);
+    setSteamSortirLogs(steamList);
+
     if (empList.length > 0 && !selectedEmpId) {
       const matched = empList.find(e => e.id === currentUser.id) || empList[0];
       setSelectedEmpId(matched.id);
@@ -170,6 +177,17 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
 
   useEffect(() => {
     loadData();
+    const unsub = StorageService.subscribe((collectionName) => {
+      if (
+        collectionName === 'attendance' ||
+        collectionName === 'employees' ||
+        collectionName === 'steam_sortir' ||
+        collectionName === 'all'
+      ) {
+        loadData();
+      }
+    });
+    return () => unsub();
   }, [currentUser.storeId]);
 
   const currentEmp = employees.find(e => e.id === selectedEmpId);
@@ -357,7 +375,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
           }
         : { extraJobEnabled: false };
 
-    const recordsToSave: AttendanceRecord[] = isTraining
+    const rawRecordsToSave: AttendanceRecord[] = isTraining
       ? cleanTrainees.map((trainee, idx) => ({
           id:
             editingId && idx === 0
@@ -407,6 +425,24 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
           },
         ];
 
+    let anyNeedsVerification = false;
+    let verificationNoticeReason = '';
+    const recordsToSave: AttendanceRecord[] = rawRecordsToSave.map((rec) => {
+      const evaluated = evaluateAttendanceVerificationForSave({
+        record: rec,
+        isOwnerActor: isOwnerUser,
+        actorName: currentUser.name || currentUser.username || 'Owner',
+        allAttendance: attendanceList,
+        steamSortirLogs,
+        employees,
+      });
+      if (evaluated.requiresOwnerVerification) {
+        anyNeedsVerification = true;
+        verificationNoticeReason = evaluated.overlap.reason;
+      }
+      return evaluated.record;
+    });
+
     const summaryNames = isTraining ? cleanTrainees.map(t => t.name).join(', ') : currentEmp.name;
 
     const executeSave = () => {
@@ -417,14 +453,21 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
           for (let i = 1; i < recordsToSave.length; i++) {
             StorageService.addAttendance(recordsToSave[i]);
           }
-          onNotify('Perubahan data kehadiran berhasil disimpan!', 'success');
+          onNotify(
+            anyNeedsVerification
+              ? 'Perubahan disimpan & menunggu verifikasi Owner (overlap Assisten dengan Steam/Pengukuran).'
+              : 'Perubahan data kehadiran berhasil disimpan!',
+            anyNeedsVerification ? 'info' : 'success'
+          );
         } else {
           recordsToSave.forEach(rec => StorageService.addAttendance(rec));
           onNotify(
-            recordsToSave.length > 1
-              ? `${recordsToSave.length} presensi calon pegawai berhasil dicatat!`
-              : 'Presensi kehadiran berhasil dicatat!',
-            'success'
+            anyNeedsVerification
+              ? 'Kehadiran dicatat & menunggu verifikasi Owner karena bersamaan dengan aktivitas Steam/Pengukuran.'
+              : recordsToSave.length > 1
+                ? `${recordsToSave.length} presensi calon pegawai berhasil dicatat!`
+                : 'Presensi kehadiran berhasil dicatat!',
+            anyNeedsVerification ? 'info' : 'success'
           );
         }
 
@@ -437,14 +480,18 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
       }
     };
 
+    const baseConfirmMsg = editingId
+      ? `Apakah Anda yakin ingin menyimpan perubahan presensi untuk ${isTraining ? summaryNames : currentEmp.name}?`
+      : isTraining && cleanTrainees.length > 1
+        ? `Catat presensi untuk ${cleanTrainees.length} calon pegawai (${summaryNames}) pada tanggal ${date}? Masing-masing akan terhitung sesuai nama calon pegawai di slip gaji.`
+        : `Apakah Anda yakin ingin mencatat presensi untuk ${isTraining ? `${summaryNames} (via ${currentEmp.name})` : currentEmp.name} pada tanggal ${date}?`;
+
     setConfirmModal({
       isOpen: true,
       title: editingId ? 'Konfirmasi Simpan Perubahan Presensi' : 'Konfirmasi Simpan Presensi',
-      message: editingId
-        ? `Apakah Anda yakin ingin menyimpan perubahan presensi untuk ${isTraining ? summaryNames : currentEmp.name}?`
-        : isTraining && cleanTrainees.length > 1
-          ? `Catat presensi untuk ${cleanTrainees.length} calon pegawai (${summaryNames}) pada tanggal ${date}? Masing-masing akan terhitung sesuai nama calon pegawai di slip gaji.`
-          : `Apakah Anda yakin ingin mencatat presensi untuk ${isTraining ? `${summaryNames} (via ${currentEmp.name})` : currentEmp.name} pada tanggal ${date}?`,
+      message: anyNeedsVerification
+        ? `${baseConfirmMsg}\n\nCatatan: ${verificationNoticeReason}`
+        : baseConfirmMsg,
       type: editingId ? 'edit' : 'create',
       confirmText: editingId ? 'Ya, Simpan Perubahan' : 'Ya, Catat Presensi',
       onConfirm: executeSave,
@@ -1419,6 +1466,12 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                         const firstChar = (att.employeeName || 'P').charAt(0).toUpperCase();
                         const trainingInfo = formatTrainingSummary(att);
                         const extraJobInfo = formatExtraJobSummary(att);
+                        const verification = getAttendanceOwnerVerificationStatus({
+                          att,
+                          allAttendance: attendanceList,
+                          steamSortirLogs,
+                          employees,
+                        });
 
                         return (
                           <tr
@@ -1475,9 +1528,23 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
 
                             {/* Status */}
                             <td className="py-1 xs:py-1.5 sm:py-2 px-0.5 xs:px-1 sm:px-2 text-right">
-                              <span className="text-[#00e676] font-extrabold text-[6.5px] xs:text-[7px] sm:text-[8.5px] md:text-xs whitespace-nowrap tabular-nums block">
-                                Hadir
-                              </span>
+                              {verification.status === 'pending' ? (
+                                <span className="text-amber-300 font-extrabold text-[6px] xs:text-[6.5px] sm:text-[8px] md:text-[11px] whitespace-nowrap block">
+                                  Verifikasi
+                                </span>
+                              ) : verification.status === 'rejected' ? (
+                                <span className="text-rose-400 font-extrabold text-[6px] xs:text-[6.5px] sm:text-[8px] md:text-[11px] whitespace-nowrap block">
+                                  Ditolak
+                                </span>
+                              ) : verification.status === 'approved' ? (
+                                <span className="text-cyan-300 font-extrabold text-[6px] xs:text-[6.5px] sm:text-[8px] md:text-[11px] whitespace-nowrap block">
+                                  Terverifikasi
+                                </span>
+                              ) : (
+                                <span className="text-[#00e676] font-extrabold text-[6.5px] xs:text-[7px] sm:text-[8.5px] md:text-xs whitespace-nowrap tabular-nums block">
+                                  Hadir
+                                </span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -1489,135 +1556,228 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
             </div>
 
             {/* Detail Modal */}
-            {selectedDetailAtt && (
-              <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
-                <div className="bg-[#0a1220] border border-[#1b2b48] rounded-3xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-4">
-                  {/* Header Modal */}
-                  <div className="flex items-center justify-between border-b border-[#14233c] pb-3">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-full bg-[#00e676]/10 border border-[#00e676] flex items-center justify-center text-[#00e676]">
-                        <UserCheck className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h3 className="text-sm sm:text-base font-black text-white">Detail Presensi Shift</h3>
-                        <p className="text-[10px] text-slate-400">{formatDateIndo(selectedDetailAtt.date)}</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDetailAtt(null)}
-                      className="p-1 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+            {selectedDetailAtt && (() => {
+              const detailVerification = getAttendanceOwnerVerificationStatus({
+                att: selectedDetailAtt,
+                allAttendance: attendanceList,
+                steamSortirLogs,
+                employees,
+              });
 
-                  {/* Jam Kerja Card */}
-                  <div className="p-3 rounded-2xl bg-[#060b14] border border-[#142239] text-center space-y-1">
-                    <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Total Durasi Shift</span>
-                    <div className="text-xl sm:text-2xl font-black text-[#00f2fe] tabular-nums">
-                      {selectedDetailAtt.hoursWorked} Jam Kerja
-                    </div>
-                  </div>
+              const handleQuickOwnerDecision = (decision: 'approved' | 'rejected') => {
+                const updated: AttendanceRecord = {
+                  ...selectedDetailAtt,
+                  ownerVerificationStatus: decision,
+                  ownerVerificationReason:
+                    decision === 'rejected'
+                      ? 'Ditolak oleh Owner saat verifikasi kehadiran Assisten.'
+                      : selectedDetailAtt.ownerVerificationReason,
+                  ownerVerifiedAt: new Date().toISOString(),
+                  ownerVerifiedBy: currentUser.name || currentUser.username || 'Owner',
+                };
+                StorageService.updateAttendance(updated);
+                loadData();
+                setSelectedDetailAtt(updated);
+                onNotify(
+                  decision === 'approved'
+                    ? `Kehadiran ${selectedDetailAtt.employeeName} disetujui oleh Owner.`
+                    : `Kehadiran ${selectedDetailAtt.employeeName} ditolak oleh Owner (Rp 0).`,
+                  decision === 'approved' ? 'success' : 'info'
+                );
+              };
 
-                  {/* Metadata Rows */}
-                  <div className="space-y-2 text-xs divide-y divide-[#14233c]">
-                    <div className="flex justify-between items-center pt-2">
-                      <span className="text-slate-400">Nama Pegawai:</span>
-                      <span className="font-bold text-white">{selectedDetailAtt.employeeName}</span>
-                    </div>
-
-                    <div className="flex justify-between items-center pt-2">
-                      <span className="text-slate-400">Role Pekerjaan:</span>
-                      <span className="font-semibold text-cyan-300">
-                        {selectedDetailAtt.role ? selectedDetailAtt.role.split(',').map(r => roleLabels[r.trim() as UserRole] || r).join(', ') : 'Host Live'}
-                      </span>
-                    </div>
-
-                    {((selectedDetailAtt.role || '').toLowerCase().includes('training') ||
-                      selectedDetailAtt.trainingTraineeName ||
-                      selectedDetailAtt.trainingTrainerName) && (
-                      <>
-                        <div className="flex justify-between items-center pt-2">
-                          <span className="text-orange-300">Calon Pegawai Ditraining:</span>
-                          <span className="font-bold text-white">
-                            {selectedDetailAtt.trainingTraineeName || '-'}
-                          </span>
+              return (
+                <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
+                  <div className="bg-[#0a1220] border border-[#1b2b48] rounded-3xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-4">
+                    {/* Header Modal */}
+                    <div className="flex items-center justify-between border-b border-[#14233c] pb-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-full bg-[#00e676]/10 border border-[#00e676] flex items-center justify-center text-[#00e676]">
+                          <UserCheck className="w-4 h-4" />
                         </div>
-                        <div className="flex justify-between items-center pt-2">
-                          <span className="text-orange-300">Atas Nama Trainer:</span>
-                          <span className="font-bold text-orange-200">
-                            {selectedDetailAtt.trainingTrainerName || '-'}
-                          </span>
+                        <div>
+                          <h3 className="text-sm sm:text-base font-black text-white">Detail Presensi Shift</h3>
+                          <p className="text-[10px] text-slate-400">{formatDateIndo(selectedDetailAtt.date)}</p>
                         </div>
-                      </>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDetailAtt(null)}
+                        className="p-1 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Jam Kerja Card */}
+                    <div className="p-3 rounded-2xl bg-[#060b14] border border-[#142239] text-center space-y-1">
+                      <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Total Durasi Shift</span>
+                      <div className="text-xl sm:text-2xl font-black text-[#00f2fe] tabular-nums">
+                        {selectedDetailAtt.hoursWorked} Jam Kerja
+                      </div>
+                    </div>
+
+                    {/* Status Verifikasi Owner Banner */}
+                    {detailVerification.status === 'pending' && (
+                      <div className="p-3 rounded-2xl bg-amber-950/60 border border-amber-400/50 space-y-2">
+                        <div className="flex items-center gap-1.5 text-amber-300 font-bold text-xs">
+                          <ShieldQuestion className="w-4 h-4 shrink-0" />
+                          <span>Menunggu Verifikasi Owner</span>
+                        </div>
+                        <p className="text-[11px] text-amber-100/90 leading-relaxed">
+                          {detailVerification.reason}
+                        </p>
+                        {isOwnerUser && (
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickOwnerDecision('approved')}
+                              className="flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Benar, Setujui</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickOwnerDecision('rejected')}
+                              className="flex-1 py-1.5 px-2.5 rounded-xl bg-rose-600/80 hover:bg-rose-500 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Tolak</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     )}
 
-                    {selectedDetailAtt.extraJobEnabled && (
-                      <div className="flex justify-between items-center pt-2 gap-3">
-                        <span className="text-sky-300">Extra Job Assisten:</span>
-                        <span className="font-bold text-sky-200 text-right">
-                          {formatExtraJobSummary(selectedDetailAtt) || 'Aktif'}
+                    {detailVerification.status === 'rejected' && (
+                      <div className="p-3 rounded-2xl bg-rose-950/60 border border-rose-500/50 space-y-2">
+                        <div className="flex items-center gap-1.5 text-rose-300 font-bold text-xs">
+                          <XCircle className="w-4 h-4 shrink-0" />
+                          <span>Ditolak Owner (Gaji Rp 0)</span>
+                        </div>
+                        <p className="text-[11px] text-rose-100/90">{detailVerification.reason}</p>
+                        {isOwnerUser && (
+                          <button
+                            type="button"
+                            onClick={() => handleQuickOwnerDecision('approved')}
+                            className="w-full py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Ubah Menjadi Disetujui</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {detailVerification.status === 'approved' && (
+                      <div className="px-3 py-2 rounded-xl bg-emerald-950/40 border border-emerald-500/35 text-[11px] text-emerald-300 font-semibold flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Diverifikasi Owner{selectedDetailAtt.ownerVerifiedBy ? ` (${selectedDetailAtt.ownerVerifiedBy})` : ''}
                         </span>
                       </div>
                     )}
 
-                    <div className="flex justify-between items-center pt-2">
-                      <span className="text-slate-400">Skema Penggajian:</span>
-                      <span className="font-semibold text-white">
-                        {selectedDetailAtt.salaryType === 'hourly' ? 'Hitungan Per Jam' : 'Gaji Pokok Bulanan/Harian'}
-                      </span>
+                    {/* Metadata Rows */}
+                    <div className="space-y-2 text-xs divide-y divide-[#14233c]">
+                      <div className="flex justify-between items-center pt-2">
+                        <span className="text-slate-400">Nama Pegawai:</span>
+                        <span className="font-bold text-white">{selectedDetailAtt.employeeName}</span>
+                      </div>
+
+                      <div className="flex justify-between items-center pt-2">
+                        <span className="text-slate-400">Role Pekerjaan:</span>
+                        <span className="font-semibold text-cyan-300">
+                          {selectedDetailAtt.role ? selectedDetailAtt.role.split(',').map(r => roleLabels[r.trim() as UserRole] || r).join(', ') : 'Host Live'}
+                        </span>
+                      </div>
+
+                      {((selectedDetailAtt.role || '').toLowerCase().includes('training') ||
+                        selectedDetailAtt.trainingTraineeName ||
+                        selectedDetailAtt.trainingTrainerName) && (
+                        <>
+                          <div className="flex justify-between items-center pt-2">
+                            <span className="text-orange-300">Calon Pegawai Ditraining:</span>
+                            <span className="font-bold text-white">
+                              {selectedDetailAtt.trainingTraineeName || '-'}
+                            </span>
+                          </div>
+                          <div className="flex justify-between items-center pt-2">
+                            <span className="text-orange-300">Atas Nama Trainer:</span>
+                            <span className="font-bold text-orange-200">
+                              {selectedDetailAtt.trainingTrainerName || '-'}
+                            </span>
+                          </div>
+                        </>
+                      )}
+
+                      {selectedDetailAtt.extraJobEnabled && (
+                        <div className="flex justify-between items-center pt-2 gap-3">
+                          <span className="text-sky-300">Extra Job Assisten:</span>
+                          <span className="font-bold text-sky-200 text-right">
+                            {formatExtraJobSummary(selectedDetailAtt) || 'Aktif'}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex justify-between items-center pt-2">
+                        <span className="text-slate-400">Skema Penggajian:</span>
+                        <span className="font-semibold text-white">
+                          {selectedDetailAtt.salaryType === 'hourly' ? 'Hitungan Per Jam' : 'Gaji Pokok Bulanan/Harian'}
+                        </span>
+                      </div>
+
+                      {selectedDetailAtt.notes && (
+                        <div className="pt-2">
+                          <span className="text-slate-400 block mb-1">Catatan Shift:</span>
+                          <p className="text-white bg-[#060b14] p-2.5 rounded-xl border border-[#142239] text-[11px] leading-relaxed">
+                            {selectedDetailAtt.notes}
+                          </p>
+                        </div>
+                      )}
                     </div>
 
-                    {selectedDetailAtt.notes && (
-                      <div className="pt-2">
-                        <span className="text-slate-400 block mb-1">Catatan Shift:</span>
-                        <p className="text-white bg-[#060b14] p-2.5 rounded-xl border border-[#142239] text-[11px] leading-relaxed">
-                          {selectedDetailAtt.notes}
-                        </p>
-                      </div>
-                    )}
-                  </div>
+                    {/* Action Buttons */}
+                    <div className="flex items-center gap-2 pt-2 border-t border-[#14233c]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const item = selectedDetailAtt;
+                          handleDelete(item.id, `${item.employeeName} (${formatDateIndo(item.date)})`);
+                          setSelectedDetailAtt(null);
+                        }}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-white/5 hover:bg-rose-500/20 text-[#ff3366] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
 
-                  {/* Action Buttons */}
-                  <div className="flex items-center gap-2 pt-2 border-t border-[#14233c]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const item = selectedDetailAtt;
-                        handleDelete(item.id, `${item.employeeName} (${formatDateIndo(item.date)})`);
-                        setSelectedDetailAtt(null);
-                      }}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-white/5 hover:bg-rose-500/20 text-[#ff3366] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Hapus</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const item = selectedDetailAtt;
+                          setSelectedDetailAtt(null);
+                          handleStartEdit(item);
+                        }}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-white/5 hover:bg-cyan-500/20 text-[#00f2fe] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const item = selectedDetailAtt;
-                        setSelectedDetailAtt(null);
-                        handleStartEdit(item);
-                      }}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-white/5 hover:bg-cyan-500/20 text-[#00f2fe] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>Edit</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDetailAtt(null)}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer"
-                    >
-                      Tutup
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDetailAtt(null)}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer"
+                      >
+                        Tutup
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         );
       })()}

@@ -22,6 +22,7 @@ import {
 } from '../../utils/formatters';
 import { EmployeeConfirmModal } from './EmployeeConfirmModal';
 import { resolveCurrentEmployeeProfile } from '../../utils/employeeSalary';
+import { getAttendanceOwnerVerificationStatus } from '../../utils/attendanceAudit';
 import { formatDecimalQty, resolveSaleHostCount } from '../../utils/incentiveCalculator';
 import {
   EmployeeModuleTab,
@@ -447,11 +448,23 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                       (!permissions.canOnlySelfAttendance ||
                         isOwnEmployeeRecord(currentUser, myEmployee, att.employeeId, att.employeeName));
                     const trainingInfo = formatTrainingSummary(att);
+                    const verification = getAttendanceOwnerVerificationStatus({
+                      att,
+                      allAttendance: attendanceList,
+                      steamSortirLogs: measurementList,
+                      employees,
+                    });
                     return (
                       <tr
                         key={att.id}
                         onClick={() => setDetailAttendance(att)}
-                        className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                        className={`transition-colors cursor-pointer ${
+                          verification.status === 'pending'
+                            ? 'bg-amber-50/60 hover:bg-amber-50'
+                            : verification.status === 'rejected'
+                            ? 'bg-rose-50/60 hover:bg-rose-50'
+                            : 'hover:bg-slate-50/80'
+                        }`}
                       >
                         <td className="py-2.5 px-2.5 text-slate-600 whitespace-nowrap">
                           {formatShortDate(att.date)}
@@ -461,6 +474,21 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                         </td>
                         <td className="py-2.5 px-2.5 text-slate-600">
                           <div className="truncate font-medium">{formatAttendanceRole(att.role)}</div>
+                          {verification.status === 'pending' && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9.5px] font-bold">
+                              Menunggu Verifikasi Owner
+                            </span>
+                          )}
+                          {verification.status === 'rejected' && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[9.5px] font-bold">
+                              Ditolak Owner
+                            </span>
+                          )}
+                          {verification.status === 'approved' && (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-bold">
+                              Diverifikasi Owner
+                            </span>
+                          )}
                           {trainingInfo && (
                             <div className="text-[10px] text-orange-700 font-semibold truncate mt-0.5">
                               {trainingInfo}
@@ -1020,6 +1048,12 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
           (detailAttendance.role || '').toLowerCase().includes('training') ||
           Boolean(detailAttendance.trainingTraineeName) ||
           Boolean(detailAttendance.trainingTrainerName);
+        const detailVerification = getAttendanceOwnerVerificationStatus({
+          att: detailAttendance,
+          allAttendance: attendanceList,
+          steamSortirLogs: measurementList,
+          employees,
+        });
 
         return (
           <div
@@ -1045,6 +1079,24 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
               </div>
 
               <div className="p-5 space-y-3 text-xs">
+                {detailVerification.status === 'pending' && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 space-y-1">
+                    <div className="font-bold">Menunggu Verifikasi Owner</div>
+                    <p className="text-[11px] leading-relaxed">{detailVerification.reason}</p>
+                  </div>
+                )}
+                {detailVerification.status === 'rejected' && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 space-y-1">
+                    <div className="font-bold">Kehadiran Ditolak Owner (Rp 0)</div>
+                    <p className="text-[11px] leading-relaxed">{detailVerification.reason}</p>
+                  </div>
+                )}
+                {detailVerification.status === 'approved' && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+                    Diverifikasi Owner{detailAttendance.ownerVerifiedBy ? ` (${detailAttendance.ownerVerifiedBy})` : ''}
+                  </div>
+                )}
+
                 <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between">
                   <div>
                     <div className="text-[10px] font-semibold text-blue-700 uppercase">Durasi Kerja</div>

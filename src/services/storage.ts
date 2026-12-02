@@ -35,7 +35,11 @@ import {
 import { FirestoreTelemetry } from './firestoreTelemetry';
 import { formatNumber, getTodayString, evaluateBallQuality } from '../utils/formatters';
 import { evaluateStoreIncentivesForPeriod } from '../utils/incentiveCalculator';
-import { getInvalidAttendanceIdsForSalary } from '../utils/attendanceAudit';
+import {
+  getInvalidAttendanceIdsForSalary,
+  getUnverifiedAttendanceIdsForSalary,
+  getAttendanceOwnerVerificationStatus,
+} from '../utils/attendanceAudit';
 
 const STORAGE_KEYS = {
   STORES: 'shopee_lr_stores',
@@ -2471,12 +2475,54 @@ export class StorageService {
     }
   }
 
+  static reconcilePendingAssistenVerifications(storeId: string, targetDate?: string): number {
+    if (!storeId) return 0;
+    const allAttendance = this.getAttendance(storeId);
+    const steamSortirLogs = this.getSteamSortir(storeId);
+    const employees = this.getEmployees(storeId);
+    const normTargetDate = targetDate ? targetDate.slice(0, 10) : '';
+    let updatedCount = 0;
+
+    for (const att of allAttendance) {
+      if (!att || !att.id) continue;
+      if (att.ownerVerificationStatus) continue; // Do not overwrite pending/approved/rejected
+      if (normTargetDate && (att.date || '').slice(0, 10) !== normTargetDate) continue;
+
+      const verification = getAttendanceOwnerVerificationStatus({
+        att,
+        allAttendance,
+        steamSortirLogs,
+        employees,
+      });
+
+      if (verification.status === 'pending') {
+        const updatedAtt: AttendanceRecord = {
+          ...att,
+          ownerVerificationStatus: 'pending',
+          ownerVerificationReason: verification.reason,
+          ownerVerificationConflictTypes: verification.conflictTypes,
+        };
+        this.upsertLocalRecord<AttendanceRecord>('attendance', updatedAtt);
+        updatedCount++;
+      }
+    }
+    return updatedCount;
+  }
+
   static addAttendance(att: AttendanceRecord): boolean {
-    return Boolean(this.upsertLocalRecord<AttendanceRecord>('attendance', att));
+    const ok = Boolean(this.upsertLocalRecord<AttendanceRecord>('attendance', att));
+    if (ok) {
+      this.reconcilePendingAssistenVerifications(att.storeId, att.date);
+    }
+    return ok;
   }
 
   static updateAttendance(att: AttendanceRecord): boolean {
-    return Boolean(this.upsertLocalRecord<AttendanceRecord>('attendance', att));
+    const ok = Boolean(this.upsertLocalRecord<AttendanceRecord>('attendance', att));
+    if (ok) {
+      this.reconcilePendingAssistenVerifications(att.storeId, att.date);
+    }
+    return ok;
   }
 
   static deleteAttendance(id: string): boolean {
@@ -3845,11 +3891,25 @@ export class StorageService {
   static addSteamSortir(item: SteamSortirRecord) {
     this.upsertLocalRecord<SteamSortirRecord>('steam_sortir', item);
     this.syncSortirToBallData(item);
+    if (
+      item.processType === 'steam' ||
+      item.processType === 'sortir' ||
+      item.processType === 'sortir_dan_steam'
+    ) {
+      this.reconcilePendingAssistenVerifications(item.storeId, item.date);
+    }
   }
 
   static updateSteamSortir(item: SteamSortirRecord) {
     this.upsertLocalRecord<SteamSortirRecord>('steam_sortir', item);
     this.syncSortirToBallData(item);
+    if (
+      item.processType === 'steam' ||
+      item.processType === 'sortir' ||
+      item.processType === 'sortir_dan_steam'
+    ) {
+      this.reconcilePendingAssistenVerifications(item.storeId, item.date);
+    }
   }
 
   static deleteSteamSortir(id: string) {
@@ -4246,11 +4306,17 @@ export class StorageService {
     const fullSales = this.getSales(storeId);
     let attendance = fullAttendance;
     let sales = fullSales;
-    let steamSortirLogs = this.getSteamSortir(storeId);
+    const fullSteamSortirLogs = this.getSteamSortir(storeId);
+    let steamSortirLogs = fullSteamSortirLogs;
 
     const invalidAttIdSet = getInvalidAttendanceIdsForSalary({
       attendance: fullAttendance,
       sales: fullSales,
+      employees,
+    });
+    const unverifiedSets = getUnverifiedAttendanceIdsForSalary({
+      attendance: fullAttendance,
+      steamSortirLogs: fullSteamSortirLogs,
       employees,
     });
 
@@ -4260,7 +4326,9 @@ export class StorageService {
       steamSortirLogs = steamSortirLogs.filter(s => filterDateFn(s.date));
     }
 
-    const validAttendance = attendance.filter(a => !invalidAttIdSet.has(a.id));
+    const validAttendance = attendance.filter(
+      a => !invalidAttIdSet.has(a.id) && !unverifiedSets.excludedIds.has(a.id)
+    );
 
     const totalStoreOmzet = sales.reduce((acc, s) => acc + (s.omzet || 0), 0);
     const totalStorePackages = sales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);

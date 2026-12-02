@@ -76,6 +76,12 @@
         "extraJobItemCount": { "type": "number" },
         "extraJobManualAmount": { "type": "number" },
         "extraJobNote": { "type": "string" },
+        "ownerVerificationStatus": { "type": "string" },
+        "ownerVerificationReason": { "type": "string" },
+        "ownerVerificationConflictTypes": { "type": "array" },
+        "ownerVerifiedAt": { "type": "string" },
+        "ownerVerifiedBy": { "type": "string" },
+        "updatedAt": { "type": "string" },
         "recordedById": { "type": "string" },
         "recordedBy": { "type": "string" }
       },
