@@ -662,6 +662,11 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
               Riwayat Pembayaran &amp; Kasbon {activeTrainee ? `· ${activeTrainee.traineeName}` : ''}
             </h3>
           </div>
+          {(displaySummary.settledPreviousCarryover || 0) > 0 && (
+            <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
+              Sebesar <strong>{formatRupiah(displaySummary.settledPreviousCarryover || 0)}</strong> dari pembayaran periode ini telah melunasi sisa gaji bulan sebelumnya.
+            </div>
+          )}
           <div className="divide-y divide-slate-100">
             {displaySummary.payments.map((pay) => (
               <div key={pay.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">

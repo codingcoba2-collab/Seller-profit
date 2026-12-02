@@ -43,6 +43,7 @@ export interface TraineeSalaryBreakdown {
   totalIncentive: number;
   currentPeriodSalary: number;
   previousUnpaidCarryover: number;
+  settledPreviousCarryover?: number;
   carryoverBreakdown: MonthlyCarryoverEntry[];
   totalGrandSalary: number;
   totalPaid: number;
@@ -66,6 +67,7 @@ export interface EmployeeSalarySummary {
   totalIncentive: number;
   currentPeriodSalary: number;
   previousUnpaidCarryover: number;
+  settledPreviousCarryover?: number;
   carryoverBreakdown: MonthlyCarryoverEntry[];
   totalGrandSalary: number;
   attendanceCount: number;
@@ -455,8 +457,7 @@ export function calculatePreviousMonthsUnpaidCarryover(
     return { previousUnpaidCarryover: 0, carryoverBreakdown: [] };
   }
 
-  let runningCarryover = 0;
-  const history: MonthlyCarryoverEntry[] = [];
+  const unpaidBuckets: MonthlyCarryoverEntry[] = [];
 
   sortedMonths.forEach((ym) => {
     const monthFilter = (d: string) => Boolean(d && d.slice(0, 7) === ym);
@@ -477,38 +478,88 @@ export function calculatePreviousMonthsUnpaidCarryover(
       monthFilter
     );
     const paid = paymentSummary.totalPaid;
-    const unpaidEnd = Math.max(0, runningCarryover + earnedTotal - paid);
+    const carryoverBefore = unpaidBuckets.reduce((sum, b) => sum + b.unpaidEnd, 0);
 
-    if (earnedTotal > 0 || paid > 0 || runningCarryover > 0) {
-      history.push({
+    if (earnedTotal > 0) {
+      unpaidBuckets.push({
         month: ym,
         earned: earnedTotal,
-        paid,
-        carryoverIn: runningCarryover,
-        unpaidEnd,
+        paid: 0,
+        carryoverIn: carryoverBefore,
+        unpaidEnd: earnedTotal,
       });
     }
 
-    runningCarryover = unpaidEnd;
+    let toApply = Math.max(0, paid);
+    for (const bucket of unpaidBuckets) {
+      if (toApply <= 0) break;
+      if (bucket.unpaidEnd <= 0) continue;
+      const applied = Math.min(bucket.unpaidEnd, toApply);
+      bucket.paid += applied;
+      bucket.unpaidEnd -= applied;
+      toApply -= applied;
+    }
   });
+
+  const activeChain = unpaidBuckets.filter((b) => b.unpaidEnd > 0);
+  const runningCarryover = activeChain.reduce((sum, b) => sum + b.unpaidEnd, 0);
 
   if (runningCarryover <= 0) {
     return { previousUnpaidCarryover: 0, carryoverBreakdown: [] };
   }
 
-  // Ambil hanya rangkaian bulan sejak sisa terakhir kali 0 agar rinciannya relevan
-  let lastSettledIdx = -1;
-  for (let i = history.length - 1; i >= 0; i--) {
-    if (history[i].unpaidEnd === 0) {
-      lastSettledIdx = i;
-      break;
-    }
-  }
-  const activeChain = history.slice(lastSettledIdx + 1);
-
   return {
     previousUnpaidCarryover: runningCarryover,
     carryoverBreakdown: activeChain,
+  };
+}
+
+export interface CarryoverSettlementResult {
+  previousUnpaidCarryover: number;
+  carryoverBreakdown: MonthlyCarryoverEntry[];
+  settledPreviousCarryover: number;
+  remainingGajiPaid: number;
+}
+
+/**
+ * Mengalokasikan pembayaran gaji di periode berjalan (FIFO dari bulan tertua)
+ * untuk melunasi sisa gaji bulan sebelumnya terlebih dahulu.
+ * Bulan yang sudah lunas otomatis tidak ditampilkan, dan bulan yang terbayar sebagian
+ * hanya menyisakan nominal yang masih belum terbayar.
+ */
+export function applyGajiPaymentToCarryoverFIFO(
+  breakdown: MonthlyCarryoverEntry[],
+  gajiPaidInPeriod: number
+): CarryoverSettlementResult {
+  let toApply = Math.max(0, gajiPaidInPeriod);
+  let settledPreviousCarryover = 0;
+
+  const updated: MonthlyCarryoverEntry[] = [];
+  for (const entry of breakdown) {
+    const unpaidBefore = Math.max(0, entry.unpaidEnd);
+    if (unpaidBefore <= 0) continue;
+
+    const applied = Math.min(unpaidBefore, toApply);
+    toApply -= applied;
+    settledPreviousCarryover += applied;
+
+    const remaining = unpaidBefore - applied;
+    if (remaining > 0) {
+      updated.push({
+        ...entry,
+        paid: entry.paid + applied,
+        unpaidEnd: remaining,
+      });
+    }
+  }
+
+  const previousUnpaidCarryover = updated.reduce((sum, item) => sum + item.unpaidEnd, 0);
+
+  return {
+    previousUnpaidCarryover,
+    carryoverBreakdown: updated,
+    settledPreviousCarryover,
+    remainingGajiPaid: Math.max(0, gajiPaidInPeriod - settledPreviousCarryover),
   };
 }
 
@@ -685,9 +736,9 @@ function buildTraineeBreakdowns(
     const periodAtt = empAttendanceAll.filter((a) => filterByPeriod(a.date));
     const slice = evalAttendanceSlice(periodAtt, key);
 
-    // Carryover per trainee for targetMonth
-    let previousUnpaidCarryover = 0;
-    let carryoverBreakdown: MonthlyCarryoverEntry[] = [];
+    // Carryover per trainee for targetMonth (FIFO buckets across prior months)
+    let rawPreviousUnpaidCarryover = 0;
+    let rawCarryoverBreakdown: MonthlyCarryoverEntry[] = [];
 
     if (targetMonth && /^\d{4}-\d{2}$/.test(targetMonth) && !isUntagged) {
       const pastMonthSet = new Set<string>();
@@ -707,8 +758,7 @@ function buildTraineeBreakdowns(
       });
 
       const sortedPastMonths = Array.from(pastMonthSet).sort((a, b) => a.localeCompare(b));
-      let running = 0;
-      const history: MonthlyCarryoverEntry[] = [];
+      const unpaidBuckets: MonthlyCarryoverEntry[] = [];
 
       sortedPastMonths.forEach((ym) => {
         const mAtt = empAttendanceAll.filter((a) => a.date && a.date.slice(0, 7) === ym);
@@ -717,30 +767,31 @@ function buildTraineeBreakdowns(
         const mPaid = empCashflowsAll
           .filter((c) => c.date && c.date.slice(0, 7) === ym && doesPaymentMatchTrainee(c, key))
           .reduce((acc, c) => acc + (c.amount || 0), 0);
-        const unpaidEnd = Math.max(0, running + mEarned - mPaid);
-        if (mEarned > 0 || mPaid > 0 || running > 0) {
-          history.push({
+        const carryoverBefore = unpaidBuckets.reduce((sum, b) => sum + b.unpaidEnd, 0);
+
+        if (mEarned > 0) {
+          unpaidBuckets.push({
             month: ym,
             earned: mEarned,
-            paid: mPaid,
-            carryoverIn: running,
-            unpaidEnd,
+            paid: 0,
+            carryoverIn: carryoverBefore,
+            unpaidEnd: mEarned,
           });
         }
-        running = unpaidEnd;
+
+        let toApply = Math.max(0, mPaid);
+        for (const bucket of unpaidBuckets) {
+          if (toApply <= 0) break;
+          if (bucket.unpaidEnd <= 0) continue;
+          const applied = Math.min(bucket.unpaidEnd, toApply);
+          bucket.paid += applied;
+          bucket.unpaidEnd -= applied;
+          toApply -= applied;
+        }
       });
 
-      if (running > 0) {
-        let lastSettledIdx = -1;
-        for (let i = history.length - 1; i >= 0; i--) {
-          if (history[i].unpaidEnd === 0) {
-            lastSettledIdx = i;
-            break;
-          }
-        }
-        previousUnpaidCarryover = running;
-        carryoverBreakdown = history.slice(lastSettledIdx + 1);
-      }
+      rawCarryoverBreakdown = unpaidBuckets.filter((b) => b.unpaidEnd > 0);
+      rawPreviousUnpaidCarryover = rawCarryoverBreakdown.reduce((sum, b) => sum + b.unpaidEnd, 0);
     }
 
     const periodPayments = empCashflowsAll.filter((c) => {
@@ -752,7 +803,7 @@ function buildTraineeBreakdowns(
     // Skip trainees with zero activity in current period and zero carryover and zero payments
     if (
       slice.matchedRecords.length === 0 &&
-      previousUnpaidCarryover === 0 &&
+      rawPreviousUnpaidCarryover === 0 &&
       periodPayments.length === 0
     ) {
       return;
@@ -761,9 +812,16 @@ function buildTraineeBreakdowns(
     const totalKasbon = periodPayments
       .filter((c) => isKasbonRecord(c))
       .reduce((acc, c) => acc + (c.amount || 0), 0);
-    const totalGajiPaid = periodPayments
+    const rawTotalGajiPaid = periodPayments
       .filter((c) => !isKasbonRecord(c))
       .reduce((acc, c) => acc + (c.amount || 0), 0);
+
+    const settlement = applyGajiPaymentToCarryoverFIFO(rawCarryoverBreakdown, rawTotalGajiPaid);
+    const previousUnpaidCarryover = settlement.previousUnpaidCarryover;
+    const carryoverBreakdown = settlement.carryoverBreakdown;
+    const settledPreviousCarryover = settlement.settledPreviousCarryover;
+    const totalGajiPaid = settlement.remainingGajiPaid;
+
     const totalPaid = totalGajiPaid + totalKasbon;
     const currentPeriodSalary = slice.baseSalary;
     const totalGrandSalary = currentPeriodSalary + previousUnpaidCarryover;
@@ -771,7 +829,11 @@ function buildTraineeBreakdowns(
 
     let paymentStatus: 'paid' | 'partial' | 'unpaid' | 'kasbon_exceeded' = 'unpaid';
     if (remainingUnpaid < 0) paymentStatus = 'kasbon_exceeded';
-    else if (remainingUnpaid === 0 && (totalGrandSalary > 0 || totalPaid > 0)) paymentStatus = 'paid';
+    else if (
+      remainingUnpaid === 0 &&
+      (totalGrandSalary > 0 || totalPaid > 0 || settledPreviousCarryover > 0)
+    )
+      paymentStatus = 'paid';
     else if (totalPaid > 0) paymentStatus = 'partial';
 
     results.push({
@@ -785,6 +847,7 @@ function buildTraineeBreakdowns(
       totalIncentive: 0,
       currentPeriodSalary,
       previousUnpaidCarryover,
+      settledPreviousCarryover,
       carryoverBreakdown,
       totalGrandSalary,
       totalPaid,
@@ -826,7 +889,7 @@ export function calculateSingleEmployeeSalary(
     false
   );
 
-  const { previousUnpaidCarryover, carryoverBreakdown } = options?.targetMonth
+  const rawCarryover = options?.targetMonth
     ? calculatePreviousMonthsUnpaidCarryover(
         storeId,
         emp,
@@ -837,15 +900,41 @@ export function calculateSingleEmployeeSalary(
       )
     : { previousUnpaidCarryover: 0, carryoverBreakdown: [] };
 
-  const currentPeriodSalary = periodResult.earnedTotal;
-  const totalGrandSalary = currentPeriodSalary + previousUnpaidCarryover;
-
-  const paymentSummary = StorageService.getEmployeeSalaryPaymentSummary(
+  const rawPaymentSummary = StorageService.getEmployeeSalaryPaymentSummary(
     storeId,
     emp.id,
-    totalGrandSalary,
+    0,
     filterByPeriod
   );
+
+  const settlement = applyGajiPaymentToCarryoverFIFO(
+    rawCarryover.carryoverBreakdown,
+    rawPaymentSummary.totalGajiPaid
+  );
+
+  const previousUnpaidCarryover = settlement.previousUnpaidCarryover;
+  const carryoverBreakdown = settlement.carryoverBreakdown;
+  const settledPreviousCarryover = settlement.settledPreviousCarryover;
+  const totalGajiPaid = settlement.remainingGajiPaid;
+  const totalKasbon = rawPaymentSummary.totalKasbon;
+  const totalPaid = totalGajiPaid + totalKasbon;
+  const hasKasbon = rawPaymentSummary.hasKasbon;
+
+  const currentPeriodSalary = periodResult.earnedTotal;
+  const totalGrandSalary = currentPeriodSalary + previousUnpaidCarryover;
+  const remainingUnpaid = totalGrandSalary - totalPaid;
+
+  let paymentStatus: 'paid' | 'partial' | 'unpaid' | 'kasbon_exceeded' = 'unpaid';
+  if (remainingUnpaid < 0) {
+    paymentStatus = 'kasbon_exceeded';
+  } else if (
+    remainingUnpaid === 0 &&
+    (totalGrandSalary > 0 || totalPaid > 0 || settledPreviousCarryover > 0)
+  ) {
+    paymentStatus = 'paid';
+  } else if (totalPaid > 0) {
+    paymentStatus = 'partial';
+  }
 
   const traineeBreakdowns = buildTraineeBreakdowns(
     storeId,
@@ -865,6 +954,7 @@ export function calculateSingleEmployeeSalary(
     totalIncentive: periodResult.totalIncentive,
     currentPeriodSalary,
     previousUnpaidCarryover,
+    settledPreviousCarryover,
     carryoverBreakdown,
     totalGrandSalary,
     attendanceCount: periodResult.validAttendanceCount,
@@ -876,12 +966,12 @@ export function calculateSingleEmployeeSalary(
     traineeBreakdowns,
     transferredOutToTrainer: periodResult.transferredOutToTrainer,
     transferredTrainerNames: periodResult.transferredTrainerNames,
-    totalPaid: paymentSummary.totalPaid,
-    totalGajiPaid: paymentSummary.totalGajiPaid,
-    totalKasbon: paymentSummary.totalKasbon,
-    hasKasbon: paymentSummary.hasKasbon,
-    remainingUnpaid: paymentSummary.remainingUnpaid,
-    paymentStatus: paymentSummary.status,
-    payments: paymentSummary.payments,
+    totalPaid,
+    totalGajiPaid,
+    totalKasbon,
+    hasKasbon,
+    remainingUnpaid,
+    paymentStatus,
+    payments: rawPaymentSummary.payments,
   };
 }

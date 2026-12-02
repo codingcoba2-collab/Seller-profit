@@ -1329,6 +1329,12 @@ export const GajiView: React.FC<GajiViewProps> = ({
                     )}
                   </div>
 
+                  {(detailData.settledPreviousCarryover || 0) > 0 && (
+                    <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-300">
+                      Sebesar <strong>{formatRupiah(detailData.settledPreviousCarryover || 0)}</strong> dari catatan kas periode ini telah melunasi sisa gaji bulan sebelumnya.
+                    </div>
+                  )}
+
                   {detailData.payments.length === 0 ? (
                     <div className="p-3 bg-[#0b0c10] rounded-xl border border-white/5 text-center text-zinc-500 text-[11px]">
                       Belum ada mutasi kas pengeluaran gaji atau kasbon untuk {activeDetailTrainee ? activeDetailTrainee.traineeName : 'pegawai ini'} di periode tersebut.
