@@ -17,6 +17,7 @@ import {
   roleLabels,
   assistenExtraJobModeLabels,
 } from '../utils/formatters';
+import { resolveSortirComponentRates } from '../utils/incentiveCalculator';
 import { CommaNumberInput } from '../components/CommaNumberInput';
 import {
   Users,
@@ -129,7 +130,18 @@ function formatIncentiveSummary(role: UserRole, cfg?: IncentiveConfig): string {
     return base;
   }
 
-  if (role === 'sortir' || role === 'steam') {
+  if (role === 'sortir') {
+    if (cfg.type === 'none') return 'Tanpa Insentif';
+    if (cfg.type === 'fixed_amount') return `Flat ${formatRupiah(cfg.rate || 0)}`;
+    const { ukurRate, sortirRate, setUpRate, totalRate, hasComponentRates } =
+      resolveSortirComponentRates(cfg);
+    if (hasComponentRates) {
+      return `Ukur ${formatRupiah(ukurRate)} • Sortir ${formatRupiah(sortirRate)} • Set Up ${formatRupiah(setUpRate)} (Total ${formatRupiah(totalRate)}/pcs)`;
+    }
+    return `${formatRupiah(cfg.rate || 0)} / pcs layak`;
+  }
+
+  if (role === 'steam') {
     if (cfg.type === 'none') return 'Tanpa Insentif';
     if (cfg.type === 'fixed_amount') return `Flat ${formatRupiah(cfg.rate || 0)}`;
     return `${formatRupiah(cfg.rate || 0)} / pcs layak`;
@@ -468,6 +480,16 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
         configObj.extraJobManualItemCount = Number(cfg.extraJobManualItemCount) || 0;
         configObj.extraJobOwnerAmount = Number(cfg.extraJobOwnerAmount) || 0;
         configObj.extraJobDescription = (cfg.extraJobDescription || '').trim();
+      }
+    }
+
+    if (r === 'sortir') {
+      const rates = resolveSortirComponentRates(cfg);
+      configObj.sortirUkurRate = rates.ukurRate;
+      configObj.sortirSortirRate = rates.sortirRate;
+      configObj.sortirSetUpRate = rates.setUpRate;
+      if (cfg.type === 'per_ball_pcs') {
+        configObj.rate = rates.totalRate;
       }
     }
 
@@ -864,7 +886,10 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                       { value: 'per_pcs_sold', label: 'Per Pcs Dicatat' },
                     ]
                   : []),
-                ...(role === 'sortir' || role === 'steam'
+                ...(role === 'sortir'
+                  ? [{ value: 'per_ball_pcs', label: 'Per Pcs Layak Jual (Ukur, Sortir, Set Up)' }]
+                  : []),
+                ...(role === 'steam'
                   ? [{ value: 'per_ball_pcs', label: 'Per Pcs Layak Jual (Reject Tidak Dihitung)' }]
                   : []),
                 ...(role === 'bongkar_ball'
@@ -894,7 +919,9 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
             />
           </div>
 
-          {config.type !== 'none' && !(role === 'host' && config.hasSeparateBundlingSatuan) && (
+          {config.type !== 'none' &&
+            !(role === 'host' && config.hasSeparateBundlingSatuan) &&
+            !(role === 'sortir' && config.type === 'per_ball_pcs') && (
             <div>
               <label className="block text-[11px] font-bold text-zinc-400 mb-1">
                 {config.type === 'fixed_amount'
@@ -938,6 +965,118 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* 3 Opsi Tarif Per Pcs Khusus Role Sortir: Ukur, Sortir, Set Up */}
+        {role === 'sortir' && config.type === 'per_ball_pcs' && (() => {
+          const { ukurRate, sortirRate, setUpRate, totalRate } = resolveSortirComponentRates(config);
+          return (
+            <div className="p-3.5 rounded-2xl bg-[#161823] border border-teal-500/30 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-black text-teal-300 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-teal-400" />
+                  <span>Tarif Per Pcs Rincian Sortir (Ukur, Sortir, Set Up)</span>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/15 text-teal-200 border border-teal-500/30">
+                  Total Semuanya: {formatRupiah(totalRate)} / pcs
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                    1. Tarif Ukur (Rp / pcs)
+                  </label>
+                  <CommaNumberInput
+                    value={ukurRate}
+                    onChange={(val) =>
+                      onChangeConfig((prev) => {
+                        const cur = resolveSortirComponentRates(prev);
+                        const nextUkur = Math.max(0, Number(val) || 0);
+                        return {
+                          ...prev,
+                          sortirUkurRate: nextUkur,
+                          sortirSortirRate: cur.sortirRate,
+                          sortirSetUpRate: cur.setUpRate,
+                          rate: nextUkur + cur.sortirRate + cur.setUpRate,
+                        };
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-teal-500/30 text-teal-200 font-bold focus:border-teal-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                    2. Tarif Sortir (Rp / pcs)
+                  </label>
+                  <CommaNumberInput
+                    value={sortirRate}
+                    onChange={(val) =>
+                      onChangeConfig((prev) => {
+                        const cur = resolveSortirComponentRates(prev);
+                        const nextSortir = Math.max(0, Number(val) || 0);
+                        return {
+                          ...prev,
+                          sortirUkurRate: cur.ukurRate,
+                          sortirSortirRate: nextSortir,
+                          sortirSetUpRate: cur.setUpRate,
+                          rate: cur.ukurRate + nextSortir + cur.setUpRate,
+                        };
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-teal-500/30 text-teal-200 font-bold focus:border-teal-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                    3. Tarif Set Up (Rp / pcs)
+                  </label>
+                  <CommaNumberInput
+                    value={setUpRate}
+                    onChange={(val) =>
+                      onChangeConfig((prev) => {
+                        const cur = resolveSortirComponentRates(prev);
+                        const nextSetUp = Math.max(0, Number(val) || 0);
+                        return {
+                          ...prev,
+                          sortirUkurRate: cur.ukurRate,
+                          sortirSortirRate: cur.sortirRate,
+                          sortirSetUpRate: nextSetUp,
+                          rate: cur.ukurRate + cur.sortirRate + nextSetUp,
+                        };
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-teal-500/30 text-teal-200 font-bold focus:border-teal-400"
+                  />
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-[#0b0c10] border border-white/10 text-[10.5px] text-zinc-300 space-y-1">
+                <div className="font-bold text-zinc-400">
+                  Preview Tarif Otomatis Berdasarkan Pilihan Pengukuran / Sortir:
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1">
+                  <span>
+                    Ukur Saja: <strong className="text-teal-300">{formatRupiah(ukurRate)}/pcs</strong>
+                  </span>
+                  <span>
+                    Sortir Saja: <strong className="text-teal-300">{formatRupiah(sortirRate)}/pcs</strong>
+                  </span>
+                  <span>
+                    Tanpa Ukur: <strong className="text-teal-300">{formatRupiah(sortirRate + setUpRate)}/pcs</strong>
+                  </span>
+                  <span>
+                    Tanpa Sortir: <strong className="text-teal-300">{formatRupiah(ukurRate + setUpRate)}/pcs</strong>
+                  </span>
+                  <span>
+                    Semuanya: <strong className="text-emerald-300">{formatRupiah(totalRate)}/pcs</strong>
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Opsi Extra Job Khusus Role Assisten */}
         {role === 'assisten' && (
@@ -1519,6 +1658,14 @@ export const RoleManagementView: React.FC<RoleManagementViewProps> = ({
                                   {emp.incentiveConfigs.bongkar_ball.type === 'fixed_amount'
                                     ? `Bongkar Ball Flat: ${formatRupiah(emp.incentiveConfigs.bongkar_ball.rate)}`
                                     : `Bongkar Ball: ${formatRupiah(emp.incentiveConfigs.bongkar_ball.rate)} / Input`}
+                                </span>
+                              )}
+
+                            {emp.roles.includes('sortir') &&
+                              emp.incentiveConfigs?.sortir &&
+                              emp.incentiveConfigs.sortir.type !== 'none' && (
+                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/15 text-teal-300 border border-teal-500/30">
+                                  Sortir: {formatIncentiveSummary('sortir', emp.incentiveConfigs.sortir)}
                                 </span>
                               )}
 

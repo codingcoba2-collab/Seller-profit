@@ -11,6 +11,7 @@ import {
   SalesChannel,
   SalesRecord,
   SalesType,
+  SortirWorkScope,
   SteamSortirRecord,
   UserRole,
 } from '../../types';
@@ -23,11 +24,15 @@ import {
   getTodayString,
   inventoryUnitLabels,
   roleLabels,
+  SORTIR_WORK_SCOPE_OPTIONS,
 } from '../../utils/formatters';
 import { CommaNumberInput } from '../../components/CommaNumberInput';
 import { EmployeeConfirmModal } from './EmployeeConfirmModal';
 import { resolveCurrentEmployeeProfile } from '../../utils/employeeSalary';
-import { resolveTrainingAccountTrainerDisplay } from '../../utils/incentiveCalculator';
+import {
+  resolveEffectiveSortirRateForScope,
+  resolveTrainingAccountTrainerDisplay,
+} from '../../utils/incentiveCalculator';
 import { evaluateAttendanceVerificationForSave } from '../../utils/attendanceAudit';
 import {
   EmployeeModuleTab,
@@ -69,7 +74,6 @@ const INPUT_TABS: { key: EmployeeInputSubTab; label: string; icon: React.Compone
   { key: 'stok', label: 'Stok / Modal', icon: Package },
   { key: 'steam', label: 'Steam', icon: Flame },
   { key: 'bongkar_ball', label: 'Bongkar Ball', icon: PackageOpen },
-  { key: 'sortir', label: 'Sortir', icon: Layers },
   { key: 'pengukuran', label: 'Pengukuran', icon: Ruler },
 ];
 
@@ -1197,134 +1201,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   };
 
   // =========================================================================
-  // 6. SORTIR STATE (Input Sortir & QC - Khusus Owner)
-  // =========================================================================
-  const [sortirDate, setSortirDate] = useState(getTodayString());
-  const [sortirInventoryId, setSortirInventoryId] = useState('');
-  const [sortirBallName, setSortirBallName] = useState('');
-  const [sortirWeightKg, setSortirWeightKg] = useState<number>(45);
-  const [sortirKepala, setSortirKepala] = useState<number>(0);
-  const [sortirBadan, setSortirBadan] = useState<number>(0);
-  const [sortirKaki, setSortirKaki] = useState<number>(0);
-  const [sortirTotal, setSortirTotal] = useState<number>(0);
-  const [sortirReject, setSortirReject] = useState<number>(0);
-  const [sortirEmpIds, setSortirEmpIds] = useState<string[]>([defaultWorkerId]);
-  const [sortirNotes, setSortirNotes] = useState('');
-
-  useEffect(() => {
-    if (editingMeasurement && editingMeasurement.processType === 'sortir') {
-      setSortirDate(editingMeasurement.date || getTodayString());
-      setSortirInventoryId(editingMeasurement.ballInventoryId || editingMeasurement.inventoryBallId || '');
-      setSortirBallName(editingMeasurement.ballName || '');
-      setSortirWeightKg(editingMeasurement.ballWeightKg || 45);
-      setSortirKepala(editingMeasurement.pcsKepala || 0);
-      setSortirBadan(editingMeasurement.pcsBadan || 0);
-      setSortirKaki(editingMeasurement.pcsKaki || 0);
-      setSortirTotal(editingMeasurement.pcsTotal || editingMeasurement.totalPcsProcessed || 0);
-      setSortirReject(editingMeasurement.pcsReject || 0);
-      setSortirEmpIds(
-        editingMeasurement.employeeIds && editingMeasurement.employeeIds.length > 0
-          ? editingMeasurement.employeeIds
-          : [defaultWorkerId]
-      );
-      setSortirNotes(editingMeasurement.notes || '');
-    }
-  }, [editingMeasurement, defaultWorkerId]);
-
-  const handleSortirClassUpdate = (k: number, b: number, f: number) => {
-    setSortirKepala(k);
-    setSortirBadan(b);
-    setSortirKaki(f);
-    const sum = k + b + f;
-    if (sum > 0) setSortirTotal(sum);
-  };
-
-  const sortirLayakJual = Math.max(0, (sortirTotal || 0) - (sortirReject || 0));
-
-  const handleSaveSortir = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!permissions.canInputSortir) {
-      onNotify('Hanya Owner yang dapat menginput atau mengubah data sortir.', 'error');
-      return;
-    }
-    const matchedInv = inventoryList.find((inv) => inv.id === sortirInventoryId);
-    const finalName = sortirBallName.trim() || matchedInv?.ballType || '';
-    if (!finalName) {
-      onNotify('Nama barang/ball yang disortir wajib diisi.', 'error');
-      return;
-    }
-    if (sortirTotal <= 0) {
-      onNotify('Total barang hasil sortir (pcs) harus lebih dari 0.', 'error');
-      return;
-    }
-
-    const empNames = sortirEmpIds
-      .map((id) => employees.find((emp) => emp.id === id)?.name)
-      .filter(Boolean) as string[];
-
-    const isEditingThis = editingMeasurement?.processType === 'sortir';
-    const record: SteamSortirRecord = {
-      id: isEditingThis && editingMeasurement ? editingMeasurement.id : 'sortir-' + Date.now(),
-      storeId,
-      date: sortirDate,
-      ballInventoryId: matchedInv?.id || (isEditingThis ? editingMeasurement?.ballInventoryId : undefined),
-      inventoryBallId: matchedInv?.id || (isEditingThis ? editingMeasurement?.inventoryBallId : undefined),
-      ballName: finalName,
-      ballWeightKg: sortirWeightKg || matchedInv?.weightKg || 45,
-      processType: 'sortir',
-      employeeIds: sortirEmpIds.length > 0 ? sortirEmpIds : [defaultWorkerId],
-      employeeNames: empNames.length > 0 ? empNames : [currentUser.name],
-      pcsKepala: sortirKepala || 0,
-      pcsBadan: sortirBadan || 0,
-      pcsKaki: sortirKaki || 0,
-      ballQuality: evaluateBallQuality(sortirKepala || 0, sortirTotal),
-      pcsTotal: sortirTotal,
-      totalPcsProcessed: sortirTotal,
-      pcsLayakJual: sortirLayakJual,
-      pcsReject: sortirReject || 0,
-      costPerPcs: 0,
-      totalCost: 0,
-      status: 'selesai',
-      notes: sortirNotes.trim(),
-      recordedById: isEditingThis && editingMeasurement?.recordedById ? editingMeasurement.recordedById : currentUser.id,
-      recordedBy: isEditingThis && editingMeasurement?.recordedBy ? editingMeasurement.recordedBy : currentUser.name,
-      createdAt: isEditingThis && editingMeasurement ? editingMeasurement.createdAt : new Date().toISOString(),
-    };
-
-    setConfirmState({
-      isOpen: true,
-      title: isEditingThis ? 'Simpan Perubahan Sortir' : 'Simpan Data Sortir',
-      message: `${isEditingThis ? 'Perbarui' : 'Simpan'} hasil sortir "${finalName}" sebanyak ${formatNumber(sortirTotal)} pcs (${formatNumber(sortirLayakJual)} layak jual)?`,
-      onConfirm: () => {
-        setConfirmState((prev) => ({ ...prev, isOpen: false }));
-        if (isEditingThis) {
-          StorageService.updateSteamSortir(record);
-          onNotify('Data sortir berhasil diperbarui.', 'success');
-        } else {
-          StorageService.addSteamSortir(record);
-          onNotify('Data sortir berhasil disimpan.', 'success');
-        }
-        onClearEditing();
-        setSortirInventoryId('');
-        setSortirBallName('');
-        setSortirKepala(0);
-        setSortirBadan(0);
-        setSortirKaki(0);
-        setSortirTotal(0);
-        setSortirReject(0);
-        setSortirNotes('');
-        onDoneNavigateToData('sortir');
-      },
-    });
-  };
-
-  // =========================================================================
-  // 7. PENGUKURAN STATE (QC & Ukur Barang)
+  // 6. PENGUKURAN STATE (QC, Ukur & Sortir Barang)
   // =========================================================================
   const [measDate, setMeasDate] = useState(getTodayString());
   const [measInventoryId, setMeasInventoryId] = useState('');
   const [measBallName, setMeasBallName] = useState('');
-  const [measProcess, setMeasProcess] = useState<'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam'>('steam');
+  const [measProcess, setMeasProcess] = useState<'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam'>('sortir');
+  const [measSortirScope, setMeasSortirScope] = useState<SortirWorkScope>('semuanya');
   const [measWeightKg, setMeasWeightKg] = useState<number>(45);
   const [measKepala, setMeasKepala] = useState<number>(0);
   const [measBadan, setMeasBadan] = useState<number>(0);
@@ -1339,23 +1222,16 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       setMeasDate(editingMeasurement.date || getTodayString());
       setMeasInventoryId(editingMeasurement.ballInventoryId || editingMeasurement.inventoryBallId || '');
       setMeasBallName(editingMeasurement.ballName || '');
-      const hasClassBreakdown =
-        (editingMeasurement.pcsKepala || 0) > 0 ||
-        (editingMeasurement.pcsBadan || 0) > 0 ||
-        (editingMeasurement.pcsKaki || 0) > 0;
       const rawProc = editingMeasurement.processType;
-      const mappedProcess: 'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam' = permissions.isOwner
-        ? (rawProc === 'sortir' || rawProc === 'sortir_dan_steam' || rawProc === 'bongkar_ball' || rawProc === 'steam'
-            ? rawProc
-            : 'steam')
-        : rawProc === 'bongkar_ball'
-        ? 'bongkar_ball'
-        : rawProc === 'steam'
-        ? 'steam'
-        : hasClassBreakdown
-        ? 'bongkar_ball'
-        : 'steam';
+      const mappedProcess: 'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam' =
+        rawProc === 'sortir' ||
+        rawProc === 'sortir_dan_steam' ||
+        rawProc === 'bongkar_ball' ||
+        rawProc === 'steam'
+          ? rawProc
+          : 'sortir';
       setMeasProcess(mappedProcess);
+      setMeasSortirScope(editingMeasurement.sortirScope || 'semuanya');
       setMeasWeightKg(editingMeasurement.ballWeightKg || 45);
       setMeasKepala(editingMeasurement.pcsKepala || 0);
       setMeasBadan(editingMeasurement.pcsBadan || 0);
@@ -1369,7 +1245,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       );
       setMeasNotes(editingMeasurement.notes || '');
     }
-  }, [editingMeasurement, defaultWorkerId, permissions.isOwner]);
+  }, [editingMeasurement, defaultWorkerId]);
 
   const handleClassUpdate = (k: number, b: number, f: number) => {
     setMeasKepala(k);
@@ -1384,7 +1260,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const handleSaveMeasurement = (e: React.FormEvent) => {
     e.preventDefault();
     if (!permissions.canInputMeasurement) {
-      onNotify('Hanya role Ukur / Admin yang dapat menginput atau mengubah pengukuran.', 'error');
+      onNotify('Hanya role Ukur / Admin / Owner yang dapat menginput atau mengubah pengukuran.', 'error');
       return;
     }
     const matchedInv = permissions.isOwner ? inventoryList.find((inv) => inv.id === measInventoryId) : undefined;
@@ -1402,11 +1278,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       .map((id) => employees.find((e) => e.id === id)?.name)
       .filter(Boolean) as string[];
 
-    const safeProcessType: 'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam' = permissions.isOwner
-      ? measProcess
-      : measProcess === 'bongkar_ball'
-      ? 'bongkar_ball'
-      : 'steam';
+    const safeProcessType: 'steam' | 'bongkar_ball' | 'sortir' | 'sortir_dan_steam' = measProcess;
 
     const record: SteamSortirRecord = {
       id: editingMeasurement ? editingMeasurement.id : 'steam-ukur-' + Date.now(),
@@ -1417,6 +1289,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       ballName: finalName,
       ballWeightKg: measWeightKg || matchedInv?.weightKg || 45,
       processType: safeProcessType,
+      ...(safeProcessType === 'sortir' || safeProcessType === 'sortir_dan_steam'
+        ? { sortirScope: measSortirScope }
+        : {}),
       employeeIds: measEmpIds.length > 0 ? measEmpIds : [defaultWorkerId],
       employeeNames: empNames.length > 0 ? empNames : [currentUser.name],
       pcsKepala: measKepala || 0,
@@ -1452,6 +1327,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         onClearEditing();
         setMeasInventoryId('');
         setMeasBallName('');
+        setMeasProcess('sortir');
+        setMeasSortirScope('semuanya');
         setMeasKepala(0);
         setMeasBadan(0);
         setMeasKaki(0);
@@ -3263,271 +3140,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* FORM 6: INPUT SORTIR (KHUSUS OWNER) */}
-      {/* ===================================================================== */}
-      {activeSubTab === 'sortir' && permissions.canInputSortir && (
-        <form
-          onSubmit={handleSaveSortir}
-          className={`border rounded-2xl p-5 sm:p-6 space-y-5 ${
-            isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200'
-          }`}
-        >
-          <div className={`flex items-center justify-between border-b pb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
-            <div>
-              <h2 className={`text-lg font-bold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
-                {editingMeasurement?.processType === 'sortir' ? 'Edit Data Sortir' : 'Input Sortir & Klasifikasi Ball'}
-              </h2>
-              <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Catat hasil sortir per kelas (Kepala, Badan, Kaki), layak jual, dan reject
-              </p>
-            </div>
-            {editingMeasurement?.processType === 'sortir' && (
-              <button
-                type="button"
-                onClick={onClearEditing}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
-                  isDark
-                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
-                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
-                }`}
-              >
-                Batal Edit
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Sortir</label>
-              <input
-                type="date"
-                value={sortirDate}
-                onChange={(e) => setSortirDate(e.target.value)}
-                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
-                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
-                }`}
-                required
-              />
-            </div>
-
-            {inventoryList.length > 0 && (
-              <div>
-                <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pilih dari Stok (Opsional)</label>
-                <select
-                  value={sortirInventoryId}
-                  onChange={(e) => {
-                    const invId = e.target.value;
-                    setSortirInventoryId(invId);
-                    const found = inventoryList.find((inv) => inv.id === invId);
-                    if (found) {
-                      setSortirBallName(found.ballType);
-                      if (found.weightKg) setSortirWeightKg(found.weightKg);
-                    }
-                  }}
-                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
-                    isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
-                  }`}
-                >
-                  <option value="">-- Ketik Manual / Pilih Stok Ball --</option>
-                  {inventoryList.map((inv) => (
-                    <option key={inv.id} value={inv.id}>
-                      {inv.ballType} ({formatNumber(inv.pcsCount || 0)} pcs)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div>
-              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama Barang / Ball</label>
-              <input
-                type="text"
-                value={sortirBallName}
-                onChange={(e) => setSortirBallName(e.target.value)}
-                placeholder="Misal: Ball Kemeja Flanel #04"
-                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium ${
-                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
-                }`}
-                required
-              />
-            </div>
-
-            <div>
-              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Berat Ball (Kg)</label>
-              <input
-                type="number"
-                min={0}
-                step={0.5}
-                value={sortirWeightKg}
-                onChange={(e) => setSortirWeightKg(parseFloat(e.target.value) || 0)}
-                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold font-mono-num ${
-                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
-                }`}
-              />
-            </div>
-          </div>
-
-          <div
-            className={`p-4 rounded-xl border space-y-3 ${
-              isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className={`text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                Klasifikasi Kelas Sortir (Kepala / Badan / Kaki)
-              </div>
-              {sortirTotal > 0 && (() => {
-                const qMeta = ballQualityMeta[evaluateBallQuality(sortirKepala || 0, sortirTotal)];
-                return (
-                  <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${qMeta.badgeClass}`}>
-                    Grade: {qMeta.label}
-                  </span>
-                );
-              })()}
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kepala</label>
-                <CommaNumberInput
-                  value={sortirKepala}
-                  onChange={(v) => handleSortirClassUpdate(v, sortirBadan, sortirKaki)}
-                  suffix="pcs"
-                  placeholder="0"
-                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
-                />
-              </div>
-              <div>
-                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Badan</label>
-                <CommaNumberInput
-                  value={sortirBadan}
-                  onChange={(v) => handleSortirClassUpdate(sortirKepala, v, sortirKaki)}
-                  suffix="pcs"
-                  placeholder="0"
-                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
-                />
-              </div>
-              <div>
-                <label className={`block text-[11px] font-medium mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Kelas Kaki</label>
-                <CommaNumberInput
-                  value={sortirKaki}
-                  onChange={(v) => handleSortirClassUpdate(sortirKepala, sortirBadan, v)}
-                  suffix="pcs"
-                  placeholder="0"
-                  className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-xs !py-2 font-mono-num`}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Disortir (Pcs)</label>
-              <CommaNumberInput
-                value={sortirTotal}
-                onChange={setSortirTotal}
-                suffix="pcs"
-                placeholder="0"
-                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
-                required
-              />
-            </div>
-
-            <div>
-              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Reject / Cacat (Pcs)</label>
-              <CommaNumberInput
-                value={sortirReject}
-                onChange={setSortirReject}
-                suffix="pcs"
-                placeholder="0"
-                className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
-              />
-            </div>
-
-            <div>
-              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Layak Jual (Otomatis)</label>
-              <div
-                className={`px-3.5 py-2.5 rounded-xl border text-sm font-bold font-mono-num ${
-                  isDark
-                    ? 'bg-emerald-950/40 border-emerald-800/70 text-emerald-300'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                }`}
-              >
-                {formatNumber(sortirLayakJual)} pcs
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Petugas Sortir</label>
-              <div className="flex flex-wrap gap-1.5">
-                {employees.map((emp) => {
-                  const selected = sortirEmpIds.includes(emp.id);
-                  return (
-                    <button
-                      key={emp.id}
-                      type="button"
-                      onClick={() =>
-                        setSortirEmpIds((prev) =>
-                          prev.includes(emp.id) ? prev.filter((x) => x !== emp.id) : [...prev, emp.id]
-                        )
-                      }
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
-                        selected
-                          ? isDark
-                            ? 'bg-blue-950/60 border-blue-500 text-blue-300'
-                            : 'bg-blue-50 border-blue-500 text-blue-700'
-                          : isDark
-                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
-                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {emp.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan Sortir (Opsional)</label>
-              <input
-                type="text"
-                value={sortirNotes}
-                onChange={(e) => setSortirNotes(e.target.value)}
-                placeholder="Catatan hasil sortir / kualitas"
-                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${
-                  isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
-                }`}
-              />
-            </div>
-          </div>
-
-          <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
-            <button
-              type="button"
-              onClick={() => onDoneNavigateToData('sortir')}
-              className={`px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
-                isDark
-                  ? 'border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200'
-                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-              }`}
-            >
-              Lihat Data Sortir
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{editingMeasurement?.processType === 'sortir' ? 'Simpan Perubahan' : 'Simpan Sortir'}</span>
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* ===================================================================== */}
-      {/* FORM 7: INPUT PENGUKURAN */}
+      {/* FORM 6: INPUT PENGUKURAN */}
       {/* ===================================================================== */}
       {activeSubTab === 'pengukuran' && (
         <form
@@ -3539,10 +3152,10 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           <div className={`flex items-center justify-between border-b pb-4 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <div>
               <h2 className={`text-lg font-bold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
-                {editingMeasurement ? 'Edit Data Pengukuran' : 'Input Pengukuran Barang'}
+                {editingMeasurement ? 'Edit Data Pengukuran' : 'Input Pengukuran & Sortir Barang'}
               </h2>
               <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Catat jumlah barang yang diukur, kualitas, layak jual, dan reject
+                Catat barang yang diukur/sortir, rincian pekerjaan, kualitas, layak jual, dan reject
               </p>
             </div>
             {editingMeasurement && (
@@ -3583,10 +3196,10 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                   isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'
                 }`}
               >
+                <option value="sortir">Pengukuran / Sortir (Ukur, Sortir, Set Up)</option>
+                <option value="sortir_dan_steam">Sortir + Steam</option>
                 <option value="steam">Steam / Finishing</option>
                 <option value="bongkar_ball">Bongkar Ball</option>
-                {permissions.isOwner && <option value="sortir">Sortir</option>}
-                {permissions.isOwner && <option value="sortir_dan_steam">Sortir + Steam</option>}
               </select>
             </div>
 
@@ -3604,6 +3217,60 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               />
             </div>
           </div>
+
+          {(measProcess === 'sortir' || measProcess === 'sortir_dan_steam') && (() => {
+            const storeSortirCfg = StorageService.getRoleConfigs(storeId).sortir?.incentiveConfig;
+            const singleSelectedEmp = measEmpIds.length === 1 ? employees.find((e) => e.id === measEmpIds[0]) : undefined;
+            const activeSortirCfg = singleSelectedEmp?.incentiveConfigs?.sortir || storeSortirCfg;
+            const selectedScopeInfo = resolveEffectiveSortirRateForScope(activeSortirCfg, measSortirScope);
+            return (
+              <div className={`p-4 rounded-xl border space-y-2.5 ${isDark ? 'bg-teal-950/25 border-teal-800/70' : 'bg-teal-50/80 border-teal-200'}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className={`text-xs font-bold flex items-center gap-1.5 ${isDark ? 'text-teal-300' : 'text-teal-900'}`}>
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Opsi Pekerjaan Pengukuran / Sortir</span>
+                  </div>
+                  {activeSortirCfg?.type === 'per_ball_pcs' && (
+                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${isDark ? 'bg-slate-900 border-teal-700 text-teal-300' : 'bg-white border-teal-300 text-teal-800'}`}>
+                      {selectedScopeInfo.scopeLabel}: {formatRupiah(selectedScopeInfo.effectiveRate)}/pcs
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {SORTIR_WORK_SCOPE_OPTIONS.map((opt) => {
+                    const isSelected = measSortirScope === opt.value;
+                    const optRate = resolveEffectiveSortirRateForScope(activeSortirCfg, opt.value);
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setMeasSortirScope(opt.value)}
+                        className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                          isSelected
+                            ? isDark
+                              ? 'bg-teal-600/30 border-teal-400 text-white'
+                              : 'bg-teal-600 border-teal-600 text-white'
+                            : isDark
+                            ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{opt.label}</div>
+                        <div className={`text-[10px] mt-0.5 ${isSelected ? (isDark ? 'text-teal-200' : 'text-teal-100') : (isDark ? 'text-slate-400' : 'text-slate-500')}`}>
+                          {opt.componentsHint}
+                        </div>
+                        {activeSortirCfg?.type === 'per_ball_pcs' && (
+                          <div className={`text-[10px] font-bold mt-1 ${isSelected ? 'text-white' : (isDark ? 'text-teal-400' : 'text-teal-700')}`}>
+                            {formatRupiah(optRate.effectiveRate)}/pcs
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           <div className={permissions.isOwner && inventoryList.length > 0 ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : ''}>
             {permissions.isOwner && inventoryList.length > 0 && (

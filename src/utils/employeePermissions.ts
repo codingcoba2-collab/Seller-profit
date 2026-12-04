@@ -7,7 +7,6 @@ export type EmployeeModuleTab =
   | 'stok'
   | 'steam'
   | 'bongkar_ball'
-  | 'sortir'
   | 'pengukuran';
 
 export interface EmployeeModulePermissions {
@@ -29,8 +28,6 @@ export interface EmployeeModulePermissions {
   canEditSteam: boolean;
   canInputBongkarBall: boolean;
   canEditBongkarBall: boolean;
-  canInputSortir: boolean;
-  canEditSortir: boolean;
   canInputMeasurement: boolean;
   canEditMeasurement: boolean;
   allowedInputTabs: EmployeeModuleTab[];
@@ -71,7 +68,7 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
   const canInputSales = !isTrainingRestricted && (isOwner || isManager || isAdmin);
   const canEditSales = canInputSales;
 
-  // Stok & Sortir khusus untuk Owner saja (fitur lengkap)
+  // Stok khusus untuk Owner saja (fitur lengkap)
   const canInputStock = isOwner;
   const canEditStock = isOwner;
 
@@ -81,9 +78,6 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
   const canInputBongkarBall = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditBongkarBall = canInputBongkarBall;
 
-  const canInputSortir = isOwner;
-  const canEditSortir = isOwner;
-
   const canInputMeasurement = !isTrainingRestricted && (isOwner || isManager || isProduction);
   const canEditMeasurement = canInputMeasurement;
 
@@ -92,7 +86,6 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
   if (canInputStock) allowedInputTabs.push('stok');
   if (canInputSteam) allowedInputTabs.push('steam');
   if (canInputBongkarBall) allowedInputTabs.push('bongkar_ball');
-  if (canInputSortir) allowedInputTabs.push('sortir');
   if (canInputMeasurement) allowedInputTabs.push('pengukuran');
 
   const allowedDataTabs: EmployeeModuleTab[] = ['kehadiran'];
@@ -100,7 +93,6 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
   if (isOwner) allowedDataTabs.push('stok');
   if (!isTrainingRestricted && (isOwner || isProduction)) {
     allowedDataTabs.push('steam', 'bongkar_ball');
-    if (isOwner) allowedDataTabs.push('sortir');
     allowedDataTabs.push('pengukuran');
   }
 
@@ -123,8 +115,6 @@ export function getEmployeePermissions(currentUser: CurrentUser): EmployeeModule
     canEditSteam,
     canInputBongkarBall,
     canEditBongkarBall,
-    canInputSortir,
-    canEditSortir,
     canInputMeasurement,
     canEditMeasurement,
     allowedInputTabs,

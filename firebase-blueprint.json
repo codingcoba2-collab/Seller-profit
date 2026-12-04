@@ -165,6 +165,7 @@
         "date": { "type": "string" },
         "employeeId": { "type": "string" },
         "type": { "type": "string" },
+        "sortirScope": { "type": "string" },
         "pcsProcessed": { "type": "number" },
         "recordedById": { "type": "string" },
         "recordedBy": { "type": "string" }

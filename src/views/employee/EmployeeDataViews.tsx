@@ -17,6 +17,7 @@ import {
   formatExtraJobSummary,
   formatNumber,
   formatRupiah,
+  formatSortirScopeSummary,
   formatTrainingSummary,
   getTodayString,
   inventoryUnitLabels,
@@ -65,7 +66,6 @@ const DATA_TITLES: Record<EmployeeDataSubTab, string> = {
   stok: 'Data Stok & Modal Ball',
   steam: 'Data Pengerjaan Steam',
   bongkar_ball: 'Data Bongkar Ball',
-  sortir: 'Data Hasil Sortir',
   pengukuran: 'Data Total Barang Diukur',
 };
 
@@ -75,7 +75,6 @@ const DATA_TAB_LABELS: Record<EmployeeDataSubTab, string> = {
   stok: 'Stok Ball',
   steam: 'Steam',
   bongkar_ball: 'Bongkar Ball',
-  sortir: 'Sortir',
   pengukuran: 'Pengukuran',
 };
 
@@ -302,8 +301,7 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
       .filter((m) => {
         if (activeSubTab === 'steam') return m.processType === 'steam';
         if (activeSubTab === 'bongkar_ball') return m.processType === 'bongkar_ball';
-        if (activeSubTab === 'sortir') return permissions.isOwner && (m.processType === 'sortir' || m.processType === 'sortir_dan_steam');
-        return permissions.isOwner ? true : m.processType !== 'sortir';
+        return true;
       })
       .filter((m) => matchPeriod(m.date))
       .filter(
@@ -936,19 +934,16 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 4-7: DATA STEAM, BONGKAR BALL, SORTIR & PENGUKURAN */}
+      {/* TAB 4-6: DATA STEAM, BONGKAR BALL & PENGUKURAN */}
       {/* ===================================================================== */}
       {(activeSubTab === 'steam' ||
         activeSubTab === 'bongkar_ball' ||
-        (activeSubTab === 'sortir' && permissions.isOwner) ||
         activeSubTab === 'pengukuran') && (() => {
         const totalLabel =
           activeSubTab === 'steam'
             ? 'Total Di-Steam'
             : activeSubTab === 'bongkar_ball'
             ? 'Total Dibongkar'
-            : activeSubTab === 'sortir'
-            ? 'Total Disortir'
             : 'Total Diukur';
 
         const emptyLabel =
@@ -956,8 +951,6 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
             ? 'Belum ada data pengerjaan steam pada periode ini.'
             : activeSubTab === 'bongkar_ball'
             ? 'Belum ada data bongkar ball pada periode ini.'
-            : activeSubTab === 'sortir'
-            ? 'Belum ada data sortir pada periode ini.'
             : 'Belum ada data pengukuran barang pada periode ini.';
 
         const canEditThisTab =
@@ -965,8 +958,6 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
             ? permissions.canEditSteam
             : activeSubTab === 'bongkar_ball'
             ? permissions.canEditBongkarBall
-            : activeSubTab === 'sortir'
-            ? permissions.canEditSortir
             : permissions.canEditMeasurement;
 
         return (
@@ -1037,6 +1028,11 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                               <span className={`inline-block text-[9px] font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                                 {processBadge}
                               </span>
+                            )}
+                            {formatSortirScopeSummary(rec) && (
+                              <div className={`text-[9.5px] font-semibold truncate ${isDark ? 'text-teal-300' : 'text-teal-700'}`}>
+                                {formatSortirScopeSummary(rec)}
+                              </div>
                             )}
                           </td>
                           <td className={`py-2.5 px-2.5 font-bold font-mono-num whitespace-nowrap ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
@@ -1486,6 +1482,14 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                       : 'Pengukuran'}
                   </span>
                 </div>
+                {formatSortirScopeSummary(detailMeasurement) && (
+                  <div className="py-2 flex justify-between gap-3">
+                    <span className={`font-medium ${isDark ? 'text-teal-400' : 'text-teal-700'}`}>Rincian Pekerjaan Sortir</span>
+                    <span className={`font-bold text-right ${isDark ? 'text-teal-300' : 'text-teal-800'}`}>
+                      {formatSortirScopeSummary(detailMeasurement)}
+                    </span>
+                  </div>
+                )}
                 <div className="py-2 flex justify-between">
                   <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>Berat</span>
                   <span className={`font-semibold font-mono-num ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>{detailMeasurement.ballWeightKg || 45} kg</span>
@@ -1514,7 +1518,11 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
               >
                 Tutup
               </button>
-              {(detailMeasurement.processType === 'sortir' ? permissions.canEditSortir : permissions.canEditMeasurement) && (
+              {(detailMeasurement.processType === 'steam'
+                ? permissions.canEditSteam
+                : detailMeasurement.processType === 'bongkar_ball'
+                ? permissions.canEditBongkarBall
+                : permissions.canEditMeasurement) && (
                 <button
                   type="button"
                   onClick={() => {

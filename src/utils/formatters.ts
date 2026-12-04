@@ -1,7 +1,7 @@
 /**
  * Helper functions for formatting numbers, currency, and dates
  */
-import { AssistenExtraJobMode, BallQualityGrade } from '../types';
+import { AssistenExtraJobMode, BallQualityGrade, SortirWorkScope } from '../types';
 
 export const formatRupiah = (amount: number | string | undefined | null): string => {
   const num = typeof amount === 'string' ? parseFloat(amount.replace(/[^0-9.-]+/g, '')) || 0 : amount || 0;
@@ -199,6 +199,43 @@ export const formatExtraJobSummary = (att: {
   }
   const manual = att.extraJobManualAmount || 0;
   return `Extra Job Owner: ${formatRupiah(manual)}${notePart}`;
+};
+
+export const SORTIR_WORK_SCOPE_OPTIONS: {
+  value: SortirWorkScope;
+  label: string;
+  componentsHint: string;
+}[] = [
+  { value: 'ukur_saja', label: 'Ukur Saja', componentsHint: 'Ukur' },
+  { value: 'sortir_saja', label: 'Sortir Saja', componentsHint: 'Sortir' },
+  { value: 'tanpa_ukur', label: 'Tanpa Ukur', componentsHint: 'Sortir + Set Up' },
+  { value: 'tanpa_sortir', label: 'Tanpa Sortir', componentsHint: 'Ukur + Set Up' },
+  { value: 'semuanya', label: 'Semuanya', componentsHint: 'Ukur + Sortir + Set Up' },
+];
+
+export const sortirScopeLabels: Record<SortirWorkScope, string> = {
+  ukur_saja: 'Ukur Saja',
+  sortir_saja: 'Sortir Saja',
+  tanpa_ukur: 'Tanpa Ukur',
+  tanpa_sortir: 'Tanpa Sortir',
+  semuanya: 'Semuanya',
+};
+
+export const formatSortirScopeLabel = (scope?: SortirWorkScope): string => {
+  if (!scope) return sortirScopeLabels.semuanya;
+  return sortirScopeLabels[scope] || sortirScopeLabels.semuanya;
+};
+
+export const formatSortirScopeSummary = (rec: {
+  processType?: string;
+  sortirScope?: SortirWorkScope;
+}): string | null => {
+  if (!rec.sortirScope) return null;
+  if (rec.processType && rec.processType !== 'sortir' && rec.processType !== 'sortir_dan_steam') {
+    return null;
+  }
+  const opt = SORTIR_WORK_SCOPE_OPTIONS.find((o) => o.value === rec.sortirScope);
+  return opt ? `${opt.label} (${opt.componentsHint})` : formatSortirScopeLabel(rec.sortirScope);
 };
 
 /**

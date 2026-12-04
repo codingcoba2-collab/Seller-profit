@@ -18,6 +18,13 @@ export type TierCalculationMode = 'excess_only' | 'all_units';
 
 export type SaleFormat = 'satuan' | 'bundling' | 'campuran';
 
+export type SortirWorkScope =
+  | 'ukur_saja'
+  | 'sortir_saja'
+  | 'tanpa_ukur'
+  | 'tanpa_sortir'
+  | 'semuanya';
+
 export interface IncentiveConfig {
   type: IncentiveType;
   rate: number; // nominal rupiah or percentage (0-100)
@@ -43,6 +50,10 @@ export interface IncentiveConfig {
   extraJobManualItemCount?: number;
   extraJobOwnerAmount?: number;
   extraJobDescription?: string;
+  // Opsi 3 komponen per-pcs khusus Role Sortir (Ukur, Sortir, Set Up)
+  sortirUkurRate?: number;
+  sortirSortirRate?: number;
+  sortirSetUpRate?: number;
 }
 
 // Req 8: Logika if rangkap role dan penjualan diatas sekian paket gaji per jam/per bulan/bonus per paket/pcs berubah
@@ -703,6 +714,7 @@ export interface SteamSortirRecord {
   recordedBy?: string;
   sortirRecordId?: string;
   processType: 'sortir' | 'steam' | 'bongkar_ball' | 'sortir_dan_steam';
+  sortirScope?: SortirWorkScope;
   employeeIds: string[];
   employeeNames: string[];
   pcsTotal: number;

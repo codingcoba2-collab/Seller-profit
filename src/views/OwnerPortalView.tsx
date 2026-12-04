@@ -507,16 +507,9 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
       accentClass: 'bg-violet-950/60 text-violet-400 border border-violet-800/50',
     },
     {
-      key: 'sortir',
-      title: 'Input Sortir',
-      subtitle: 'Sortir kelas Kepala/Badan/Kaki',
-      icon: Scissors,
-      accentClass: 'bg-teal-950/60 text-teal-400 border border-teal-800/50',
-    },
-    {
       key: 'pengukuran',
       title: 'Pengukuran',
-      subtitle: 'Barang diukur & QC',
+      subtitle: 'Barang diukur, sortir & QC',
       icon: Ruler,
       accentClass: 'bg-indigo-950/60 text-indigo-400 border border-indigo-800/50',
     },
@@ -565,16 +558,9 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
       accentClass: 'bg-violet-950/60 text-violet-400 border border-violet-800/50',
     },
     {
-      key: 'sortir',
-      title: 'Data Sortir',
-      subtitle: 'Rekap hasil sortir per kelas & kualitas',
-      icon: Scissors,
-      accentClass: 'bg-teal-950/60 text-teal-400 border border-teal-800/50',
-    },
-    {
       key: 'pengukuran',
       title: 'Total Barang yang Diukur',
-      subtitle: 'Semua data barang diukur, layak & reject',
+      subtitle: 'Semua data barang diukur, sortir & reject',
       icon: Ruler,
       accentClass: 'bg-indigo-950/60 text-indigo-400 border border-indigo-800/50',
     },
@@ -1371,8 +1357,6 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
                     ? 'steam'
                     : rec.processType === 'bongkar_ball'
                     ? 'bongkar_ball'
-                    : rec.processType === 'sortir'
-                    ? 'sortir'
                     : 'pengukuran';
                 clearEditing();
                 setEditingMeasurement(rec);

@@ -201,7 +201,10 @@ function evaluatePeriodEarnings(
     validPeriodAttendance,
     periodSales,
     periodSteamSortir,
-    { requireActivityForFixedAndStoreBonus }
+    {
+      requireActivityForFixedAndStoreBonus,
+      roleConfigs: StorageService.getRoleConfigs(storeId),
+    }
   );
 
   const empIncRes = incentiveMap.get(emp.id);

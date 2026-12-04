@@ -59,7 +59,7 @@ import {
 } from './firebase';
 import { FirestoreTelemetry } from './firestoreTelemetry';
 import { formatNumber, getTodayString, evaluateBallQuality } from '../utils/formatters';
-import { evaluateStoreIncentivesForPeriod } from '../utils/incentiveCalculator';
+import { evaluateStoreIncentivesForPeriod, calculateSortirWorkerIncentive } from '../utils/incentiveCalculator';
 import {
   getInvalidAttendanceIdsForSalary,
   getUnverifiedAttendanceIdsForSalary,
@@ -370,7 +370,14 @@ export const DEFAULT_ROLE_CONFIGS: Record<UserRole, RoleSalaryIncentiveConfig> =
     role: 'sortir',
     salaryType: 'daily',
     salaryRate: 120000,
-    incentiveConfig: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs sortir' },
+    incentiveConfig: {
+      type: 'per_ball_pcs',
+      rate: 150,
+      sortirUkurRate: 0,
+      sortirSortirRate: 150,
+      sortirSetUpRate: 0,
+      description: 'Insentif per pcs sortir (Ukur, Sortir, Set Up)',
+    },
   },
   steam: {
     role: 'steam',
@@ -4747,43 +4754,42 @@ export class StorageService {
     let totalInsentifSortir = 0;
     let totalInsentifSteam = 0;
 
+    const storeRoleConfigs = this.getRoleConfigs(storeId);
     employees.forEach(emp => {
-      if (emp.roles.includes('sortir')) {
-        const config = emp.incentiveConfigs?.sortir;
-        if (config && config.type !== 'none') {
-          const workerLogs = steamSortirLogs.filter(log => {
-            const isMatchRole = log.processType === 'sortir' || log.processType === 'sortir_dan_steam';
-            const isMatchEmp = log.employeeIds?.includes(emp.id) || 
-              log.employeeNames?.some(en => en.toLowerCase().includes(emp.name.toLowerCase()));
-            return isMatchRole && isMatchEmp;
-          });
-          // Hanya hitung pcs yang layak jual (reject tidak dihitung)
-          const totalPcsWorked = workerLogs.reduce((acc, l) => {
-            const pcsLayak = l.pcsLayakJual !== undefined ? l.pcsLayakJual : Math.max(0, (l.pcsTotal || 0) - (l.pcsReject || 0));
-            return acc + pcsLayak;
-          }, 0);
+      const empNameLower = (emp.name || '').trim().toLowerCase();
+      const empAttendance = attendance.filter(
+        a => a.employeeId === emp.id || (empNameLower.length > 0 && a.employeeName?.trim().toLowerCase() === empNameLower)
+      );
+      const hasSortirAttendance = empAttendance.some(
+        a => (a.role || '').toLowerCase().includes('sortir') || Boolean(a.rolesExecuted?.includes('sortir'))
+      );
+      const hasSortirLog = steamSortirLogs.some(log => {
+        const isMatchRole = log.processType === 'sortir' || log.processType === 'sortir_dan_steam';
+        const isMatchEmp =
+          log.employeeIds?.includes(emp.id) ||
+          (empNameLower.length > 0 && log.employeeNames?.some(en => en.trim().toLowerCase() === empNameLower));
+        return isMatchRole && isMatchEmp;
+      });
 
-          if (config.type === 'per_ball_pcs') {
-            totalInsentifSortir += totalPcsWorked * (config.rate || 0);
-          } else if (config.type === 'fixed_amount') {
-            totalInsentifSortir += (config.rate || 0);
-          }
-        }
+      if (emp.roles.includes('sortir') || hasSortirAttendance || hasSortirLog) {
+        const config = emp.incentiveConfigs?.sortir || storeRoleConfigs.sortir?.incentiveConfig;
+        const sortirRes = calculateSortirWorkerIncentive(emp, config, steamSortirLogs, empAttendance);
+        totalInsentifSortir += sortirRes.totalAmount;
       }
 
-      if (emp.roles.includes('bongkar_ball')) {
-        const config = emp.incentiveConfigs?.bongkar_ball;
-        if (config && config.type !== 'none') {
-          const empNameLower = (emp.name || '').trim().toLowerCase();
-          const workerLogs = steamSortirLogs.filter(log => {
-            const isMatchRole = log.processType === 'bongkar_ball';
-            const isMatchEmp = log.employeeIds?.includes(emp.id) || 
-              (empNameLower.length > 0 && log.employeeNames?.some(en => en.trim().toLowerCase() === empNameLower));
-            return isMatchRole && isMatchEmp;
-          });
+      const bongkarWorkerLogs = steamSortirLogs.filter(log => {
+        const isMatchRole = log.processType === 'bongkar_ball';
+        const isMatchEmp =
+          log.employeeIds?.includes(emp.id) ||
+          (empNameLower.length > 0 && log.employeeNames?.some(en => en.trim().toLowerCase() === empNameLower));
+        return isMatchRole && isMatchEmp;
+      });
 
+      if (emp.roles.includes('bongkar_ball') || bongkarWorkerLogs.length > 0) {
+        const config = emp.incentiveConfigs?.bongkar_ball || storeRoleConfigs.bongkar_ball?.incentiveConfig;
+        if (config && config.type !== 'none') {
           if (config.type === 'per_bongkar_ball_input' || config.type === 'per_ball_pcs') {
-            totalInsentifSortir += workerLogs.length * (config.rate || 0);
+            totalInsentifSortir += bongkarWorkerLogs.length * (config.rate || 0);
           } else if (config.type === 'fixed_amount') {
             totalInsentifSortir += (config.rate || 0);
           }
@@ -4881,7 +4887,10 @@ export class StorageService {
       validAttendance,
       sales,
       steamSortirLogs,
-      { requireActivityForFixedAndStoreBonus: false }
+      {
+        requireActivityForFixedAndStoreBonus: false,
+        roleConfigs: this.getRoleConfigs(storeId),
+      }
     );
 
     // Initial pass for employee base salary, incentives, and multi-role bonus

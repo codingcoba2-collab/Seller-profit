@@ -2,11 +2,195 @@ import {
   AttendanceRecord,
   Employee,
   IncentiveConfig,
+  RoleSalaryIncentiveConfig,
   SalesRecord,
+  SortirWorkScope,
   SteamSortirRecord,
   UserRole,
 } from '../types';
 import { formatDateIndo, formatNumber, formatRupiah, roleLabels } from './formatters';
+
+export const SORTIR_SCOPE_FLAGS: Record<
+  SortirWorkScope,
+  { ukur: boolean; sortir: boolean; setUp: boolean; label: string }
+> = {
+  ukur_saja: { ukur: true, sortir: false, setUp: false, label: 'Ukur Saja' },
+  sortir_saja: { ukur: false, sortir: true, setUp: false, label: 'Sortir Saja' },
+  tanpa_ukur: { ukur: false, sortir: true, setUp: true, label: 'Tanpa Ukur' },
+  tanpa_sortir: { ukur: true, sortir: false, setUp: true, label: 'Tanpa Sortir' },
+  semuanya: { ukur: true, sortir: true, setUp: true, label: 'Semuanya' },
+};
+
+export function resolveSortirScopeFlags(scope?: SortirWorkScope) {
+  if (!scope || !SORTIR_SCOPE_FLAGS[scope]) return SORTIR_SCOPE_FLAGS.semuanya;
+  return SORTIR_SCOPE_FLAGS[scope];
+}
+
+export function resolveSortirComponentRates(config?: IncentiveConfig): {
+  ukurRate: number;
+  sortirRate: number;
+  setUpRate: number;
+  totalRate: number;
+  hasComponentRates: boolean;
+} {
+  if (!config) {
+    return { ukurRate: 0, sortirRate: 0, setUpRate: 0, totalRate: 0, hasComponentRates: false };
+  }
+  const hasComponentRates =
+    config.sortirUkurRate !== undefined ||
+    config.sortirSortirRate !== undefined ||
+    config.sortirSetUpRate !== undefined;
+  const ukurRate = Math.max(0, Number(config.sortirUkurRate) || 0);
+  const sortirRate = hasComponentRates
+    ? Math.max(0, Number(config.sortirSortirRate) || 0)
+    : Math.max(0, Number(config.rate) || 0);
+  const setUpRate = Math.max(0, Number(config.sortirSetUpRate) || 0);
+  return {
+    ukurRate,
+    sortirRate,
+    setUpRate,
+    totalRate: ukurRate + sortirRate + setUpRate,
+    hasComponentRates,
+  };
+}
+
+export function resolveEffectiveSortirRateForScope(
+  config: IncentiveConfig | undefined,
+  scope?: SortirWorkScope
+): {
+  effectiveRate: number;
+  activeComponentsDesc: string;
+  scopeLabel: string;
+} {
+  const rates = resolveSortirComponentRates(config);
+  const resolvedScope: SortirWorkScope = scope && SORTIR_SCOPE_FLAGS[scope] ? scope : 'semuanya';
+  const flags = SORTIR_SCOPE_FLAGS[resolvedScope];
+
+  if (!rates.hasComponentRates) {
+    const legacyRate = Math.max(0, Number(config?.rate) || 0);
+    return {
+      effectiveRate: legacyRate,
+      activeComponentsDesc: formatRupiah(legacyRate),
+      scopeLabel: flags.label,
+    };
+  }
+
+  let effectiveRate = 0;
+  const parts: string[] = [];
+  if (flags.ukur) {
+    effectiveRate += rates.ukurRate;
+    parts.push(`Ukur ${formatRupiah(rates.ukurRate)}`);
+  }
+  if (flags.sortir) {
+    effectiveRate += rates.sortirRate;
+    parts.push(`Sortir ${formatRupiah(rates.sortirRate)}`);
+  }
+  if (flags.setUp) {
+    effectiveRate += rates.setUpRate;
+    parts.push(`Set Up ${formatRupiah(rates.setUpRate)}`);
+  }
+
+  return {
+    effectiveRate,
+    activeComponentsDesc:
+      parts.length > 1
+        ? `${parts.join(' + ')} = ${formatRupiah(effectiveRate)}/pcs`
+        : `${parts[0] || formatRupiah(effectiveRate)}/pcs`,
+    scopeLabel: flags.label,
+  };
+}
+
+export function calculateSortirWorkerIncentive(
+  emp: Employee,
+  config: IncentiveConfig | undefined,
+  workerLogs: SteamSortirRecord[],
+  _empAttendance: AttendanceRecord[] = [],
+  options?: { requireActivityForFixed?: boolean; hasAnyActivity?: boolean }
+): {
+  totalAmount: number;
+  lines: { desc: string; amount: number; scope: SortirWorkScope }[];
+  totalPcsWorked: number;
+} {
+  if (!config || config.type === 'none') {
+    return { totalAmount: 0, lines: [], totalPcsWorked: 0 };
+  }
+
+  const empNameLower = (emp.name || '').trim().toLowerCase();
+  const matchedLogs = workerLogs.filter((log) => {
+    const isMatchRole = log.processType === 'sortir' || log.processType === 'sortir_dan_steam';
+    const isMatchEmp =
+      log.employeeIds?.includes(emp.id) ||
+      (empNameLower.length > 0 &&
+        log.employeeNames?.some((en) => (en || '').toLowerCase().includes(empNameLower)));
+    return isMatchRole && isMatchEmp;
+  });
+
+  const totalPcsWorked = matchedLogs.reduce((acc, l) => {
+    const pcsLayak =
+      l.pcsLayakJual !== undefined
+        ? l.pcsLayakJual
+        : Math.max(0, (l.pcsTotal || 0) - (l.pcsReject || 0));
+    return acc + pcsLayak;
+  }, 0);
+
+  if (config.type === 'fixed_amount') {
+    if (!options?.requireActivityForFixed || options?.hasAnyActivity) {
+      const fixedAmt = Math.max(0, Number(config.rate) || 0);
+      return {
+        totalAmount: fixedAmt,
+        lines: [
+          {
+            desc: `Insentif Tetap ${roleLabels.sortir || 'Sortir'} (Masuk HPP)`,
+            amount: fixedAmt,
+            scope: 'semuanya',
+          },
+        ],
+        totalPcsWorked,
+      };
+    }
+    return { totalAmount: 0, lines: [], totalPcsWorked };
+  }
+
+  if (config.type !== 'per_ball_pcs') {
+    return { totalAmount: 0, lines: [], totalPcsWorked };
+  }
+
+  // Kumpulkan pcs layak jual berdasarkan sortirScope langsung pada tiap record Pengukuran/Sortir
+  const pcsByScope = new Map<SortirWorkScope, number>();
+  matchedLogs.forEach((log) => {
+    const pcsLayak =
+      log.pcsLayakJual !== undefined
+        ? log.pcsLayakJual
+        : Math.max(0, (log.pcsTotal || 0) - (log.pcsReject || 0));
+    if (pcsLayak <= 0) return;
+
+    const sc: SortirWorkScope =
+      log.sortirScope && SORTIR_SCOPE_FLAGS[log.sortirScope] ? log.sortirScope : 'semuanya';
+    pcsByScope.set(sc, (pcsByScope.get(sc) || 0) + pcsLayak);
+  });
+
+  const lines: { desc: string; amount: number; scope: SortirWorkScope }[] = [];
+  let totalAmount = 0;
+
+  pcsByScope.forEach((pcs, scope) => {
+    const info = resolveEffectiveSortirRateForScope(config, scope);
+    const amt = Math.round(pcs * info.effectiveRate);
+    totalAmount += amt;
+    if (amt > 0 || pcs > 0) {
+      lines.push({
+        scope,
+        amount: amt,
+        desc: `${formatDecimalQty(pcs)} pcs layak jual (${roleLabels.sortir || 'Sortir'} • ${info.scopeLabel}: ${info.activeComponentsDesc}) (Masuk HPP)`,
+      });
+    }
+  });
+
+  return {
+    totalAmount,
+    lines,
+    totalPcsWorked,
+  };
+}
 
 export interface SingleSaleIncentiveResult {
   totalIncentive: number;
@@ -748,7 +932,8 @@ function computeEmployeeSingleSliceRoleIncentives(
   requireActivityForFixed: boolean,
   excludedRoles: UserRole[] = [],
   allEmployees?: Employee[],
-  empAttendance: AttendanceRecord[] = []
+  empAttendance: AttendanceRecord[] = [],
+  roleConfigs?: Partial<Record<UserRole, RoleSalaryIncentiveConfig>>
 ): {
   lines: StoreIncentiveBreakdownLine[];
   empTotalPackages: number;
@@ -869,7 +1054,7 @@ function computeEmployeeSingleSliceRoleIncentives(
 
   emp.roles.forEach((role) => {
     if (excludedRoles.includes(role)) return;
-    const config = emp.incentiveConfigs?.[role];
+    const config = emp.incentiveConfigs?.[role] || roleConfigs?.[role]?.incentiveConfig;
     if (role !== 'assisten' && (!config || config.type === 'none')) return;
 
     if (role === 'host') {
@@ -969,9 +1154,29 @@ function computeEmployeeSingleSliceRoleIncentives(
           });
         }
       }
-    } else if (role === 'sortir' || role === 'steam') {
+    } else if (role === 'sortir') {
+      const effectiveSortirConfig = config || roleConfigs?.sortir?.incentiveConfig;
+      const sortirRes = calculateSortirWorkerIncentive(
+        emp,
+        effectiveSortirConfig,
+        empSortirLogs,
+        empAttendance,
+        {
+          requireActivityForFixed: requireActivityForFixed,
+          hasAnyActivity: hasAnyActivity,
+        }
+      );
+      sortirRes.lines.forEach((sLine) => {
+        lines.push({
+          role: 'sortir',
+          desc: sLine.desc,
+          amount: sLine.amount,
+          isHppIncentive: true,
+        });
+      });
+    } else if (role === 'steam') {
       const workerLogs = empSortirLogs.filter((log) => {
-        const isMatchRole = log.processType === role || log.processType === 'sortir_dan_steam';
+        const isMatchRole = log.processType === 'steam' || log.processType === 'sortir_dan_steam';
         const isMatchEmp =
           log.employeeIds?.includes(emp.id) ||
           log.employeeNames?.some((en) => en.toLowerCase().includes(empNameLower));
@@ -990,8 +1195,8 @@ function computeEmployeeSingleSliceRoleIncentives(
         const amount = totalPcsWorked * (config.rate || 0);
         if (amount > 0 || totalPcsWorked > 0) {
           lines.push({
-            role,
-            desc: `${totalPcsWorked} pcs layak jual (${roleLabels[role] || role}) x ${formatRupiah(config.rate)} (Masuk HPP)`,
+            role: 'steam',
+            desc: `${totalPcsWorked} pcs layak jual (${roleLabels.steam || 'Steam'}) x ${formatRupiah(config.rate)} (Masuk HPP)`,
             amount,
             isHppIncentive: true,
           });
@@ -999,8 +1204,8 @@ function computeEmployeeSingleSliceRoleIncentives(
       } else if (config.type === 'fixed_amount') {
         if (!requireActivityForFixed || hasAnyActivity) {
           lines.push({
-            role,
-            desc: `Insentif Tetap ${roleLabels[role] || role} (Masuk HPP)`,
+            role: 'steam',
+            desc: `Insentif Tetap ${roleLabels.steam || 'Steam'} (Masuk HPP)`,
             amount: config.rate || 0,
             isHppIncentive: true,
           });
@@ -1053,6 +1258,73 @@ function computeEmployeeSingleSliceRoleIncentives(
     evaluateAssistenExtraJobs(emp.incentiveConfigs?.assisten);
   }
 
+  // Jika pegawai non-sortir mencatat kehadiran/data pengukuran sortir, hitung insentif sortirnya dari config role sortir
+  const hasSortirAttendance = empAttendance.some(
+    (a) => (a.role || '').toLowerCase().includes('sortir') || Boolean(a.rolesExecuted?.includes('sortir'))
+  );
+  const hasSortirLogs = empSortirLogs.some(
+    (l) => l.processType === 'sortir' || l.processType === 'sortir_dan_steam'
+  );
+  if (
+    !emp.roles.includes('sortir') &&
+    !excludedRoles.includes('sortir') &&
+    (hasSortirAttendance || hasSortirLogs)
+  ) {
+    const fallbackSortirCfg = emp.incentiveConfigs?.sortir || roleConfigs?.sortir?.incentiveConfig;
+    const extraSortirRes = calculateSortirWorkerIncentive(
+      emp,
+      fallbackSortirCfg,
+      empSortirLogs,
+      empAttendance,
+      {
+        requireActivityForFixed: requireActivityForFixed,
+        hasAnyActivity: hasAnyActivity,
+      }
+    );
+    extraSortirRes.lines.forEach((sLine) => {
+      lines.push({
+        role: 'sortir',
+        desc: sLine.desc,
+        amount: sLine.amount,
+        isHppIncentive: true,
+      });
+    });
+  }
+
+  // Insentif Bongkar Ball diambil langsung dari Data Bongkar Ball untuk pegawai non-role bongkar_ball yang terlibat
+  const extraBongkarBallLogs = empSortirLogs.filter((l) => l.processType === 'bongkar_ball');
+  if (
+    !emp.roles.includes('bongkar_ball') &&
+    !excludedRoles.includes('bongkar_ball') &&
+    extraBongkarBallLogs.length > 0
+  ) {
+    const fallbackBongkarCfg =
+      emp.incentiveConfigs?.bongkar_ball || roleConfigs?.bongkar_ball?.incentiveConfig;
+    if (fallbackBongkarCfg && fallbackBongkarCfg.type !== 'none') {
+      if (
+        fallbackBongkarCfg.type === 'per_bongkar_ball_input' ||
+        fallbackBongkarCfg.type === 'per_ball_pcs'
+      ) {
+        const amount = extraBongkarBallLogs.length * (fallbackBongkarCfg.rate || 0);
+        if (amount > 0 || extraBongkarBallLogs.length > 0) {
+          lines.push({
+            role: 'bongkar_ball',
+            desc: `${extraBongkarBallLogs.length} input bongkar ball x ${formatRupiah(fallbackBongkarCfg.rate)} (Masuk HPP)`,
+            amount,
+            isHppIncentive: true,
+          });
+        }
+      } else if (fallbackBongkarCfg.type === 'fixed_amount') {
+        lines.push({
+          role: 'bongkar_ball',
+          desc: `Insentif Tetap ${roleLabels.bongkar_ball || 'Bongkar Ball'} (Masuk HPP)`,
+          amount: fallbackBongkarCfg.rate || 0,
+          isHppIncentive: true,
+        });
+      }
+    }
+  }
+
   // Bonus Rangkap Role
   let multiRoleBonus = 0;
   let multiRoleBonusDesc = '';
@@ -1097,7 +1369,10 @@ export function evaluateStoreIncentivesForPeriod(
   periodAttendance: AttendanceRecord[],
   periodSales: SalesRecord[],
   periodSteamSortirLogs: SteamSortirRecord[],
-  options?: { requireActivityForFixedAndStoreBonus?: boolean }
+  options?: {
+    requireActivityForFixedAndStoreBonus?: boolean;
+    roleConfigs?: Partial<Record<UserRole, RoleSalaryIncentiveConfig>>;
+  }
 ): Map<string, EmployeePeriodIncentiveResult> {
   const requireFixedActivity = Boolean(options?.requireActivityForFixedAndStoreBonus);
   const resultMap = new Map<string, EmployeePeriodIncentiveResult>();
@@ -1535,7 +1810,8 @@ export function evaluateStoreIncentivesForPeriod(
           requireFixedActivity,
           ['training'],
           allEmployees,
-          empAttendance
+          empAttendance,
+          options?.roleConfigs
         );
         empResult.empTotalPackages += sliced.empTotalPackages;
         empResult.empTotalPcs += sliced.empTotalPcs;
@@ -1602,7 +1878,8 @@ export function evaluateStoreIncentivesForPeriod(
             requireFixedActivity,
             ['training'],
             allEmployees,
-            empAttendance
+            empAttendance,
+            options?.roleConfigs
           );
           empResult.empTotalPackages += sliced.empTotalPackages;
           empResult.empTotalPcs += sliced.empTotalPcs;
@@ -1766,7 +2043,8 @@ export function evaluateStoreIncentivesForPeriod(
       requireFixedActivity,
       ['training'],
       allEmployees,
-      empAttendance
+      empAttendance,
+      options?.roleConfigs
     );
 
     empResult.empTotalPackages += sliced.empTotalPackages;

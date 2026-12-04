@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService } from '../services/storage';
 import { registerSubViewBackHandler } from '../services/navigation';
-import { CurrentUser, SteamSortirRecord } from '../types';
-import { formatDateIndo, formatNumber, evaluateBallQuality, ballQualityMeta } from '../utils/formatters';
+import { CurrentUser, SortirWorkScope, SteamSortirRecord } from '../types';
+import { formatDateIndo, formatNumber, formatRupiah, evaluateBallQuality, ballQualityMeta, SORTIR_WORK_SCOPE_OPTIONS, formatSortirScopeSummary } from '../utils/formatters';
+import { resolveEffectiveSortirRateForScope } from '../utils/incentiveCalculator';
 import { 
   Trash2, 
   CheckCircle2, 
@@ -22,7 +23,8 @@ import {
   Package,
   Shirt,
   AlertCircle,
-  Filter
+  Filter,
+  Layers
 } from 'lucide-react';
 import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { ThemedSelect } from '../components/ThemedSelect';
@@ -108,6 +110,7 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
   const [customBallName, setCustomBallName] = useState('');
   const [ballWeightKg, setBallWeightKg] = useState<number | ''>(45);
   const [processType, setProcessType] = useState<'sortir' | 'steam' | 'bongkar_ball' | 'sortir_dan_steam'>('sortir');
+  const [sortirScope, setSortirScope] = useState<SortirWorkScope>('semuanya');
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>([]);
   const [pcsKepala, setPcsKepala] = useState<number | ''>('');
   const [pcsBadan, setPcsBadan] = useState<number | ''>('');
@@ -212,6 +215,7 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
     setCustomBallName(record.ballName || '');
     setBallWeightKg(record.ballWeightKg ?? 45);
     setProcessType(record.processType || 'sortir');
+    setSortirScope(record.sortirScope || 'semuanya');
     setSelectedEmployeeIds(record.employeeIds || []);
     setPcsKepala(record.pcsKepala ?? '');
     setPcsBadan(record.pcsBadan ?? '');
@@ -236,6 +240,7 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
     setBallInventoryId('');
     setCustomBallName('');
     setBallWeightKg(45);
+    setSortirScope('semuanya');
     setSelectedEmployeeIds([]);
     setPcsKepala('');
     setPcsBadan('');
@@ -316,6 +321,7 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
       ballName: finalBallName,
       ballWeightKg: calcWeight,
       processType,
+      ...(processType === 'sortir' || processType === 'sortir_dan_steam' ? { sortirScope } : {}),
       employeeIds: selectedEmployeeIds,
       employeeNames: selectedEmpNames.length > 0 ? selectedEmpNames : [currentUser.name],
       pcsKepala: numKepala,
@@ -655,6 +661,56 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              {(processType === 'sortir' || processType === 'sortir_dan_steam') && (() => {
+                const storeSortirCfg = StorageService.getRoleConfigs(storeId).sortir?.incentiveConfig;
+                const selectedScopeInfo = resolveEffectiveSortirRateForScope(storeSortirCfg, sortirScope);
+                return (
+                  <div className="p-3.5 rounded-2xl bg-teal-500/10 border border-teal-500/35 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-black text-teal-300 flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-teal-400" />
+                        <span>Opsi Pekerjaan Pengukuran / Sortir</span>
+                      </span>
+                      {storeSortirCfg?.type === 'per_ball_pcs' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#0b0c10] text-teal-200 border border-teal-500/30">
+                          {selectedScopeInfo.scopeLabel}: {formatRupiah(selectedScopeInfo.effectiveRate)}/pcs
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      {SORTIR_WORK_SCOPE_OPTIONS.map((opt) => {
+                        const isSelected = sortirScope === opt.value;
+                        const optRate = resolveEffectiveSortirRateForScope(storeSortirCfg, opt.value);
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setSortirScope(opt.value)}
+                            className={`p-2 rounded-xl border text-left transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-teal-500/20 border-teal-400 text-white shadow-sm shadow-teal-500/20'
+                                : 'bg-[#0b0c10] border-white/10 text-zinc-400 hover:border-white/25 hover:text-white'
+                            }`}
+                          >
+                            <div className={`text-[11px] font-black ${isSelected ? 'text-teal-200' : 'text-zinc-200'}`}>
+                              {opt.label}
+                            </div>
+                            <div className="text-[9.5px] text-zinc-400 mt-0.5 leading-tight">
+                              {opt.componentsHint}
+                            </div>
+                            {storeSortirCfg?.type === 'per_ball_pcs' && (
+                              <div className={`text-[10px] font-bold mt-1 ${isSelected ? 'text-emerald-300' : 'text-teal-400/80'}`}>
+                                {formatRupiah(optRate.effectiveRate)}/pcs
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -1355,6 +1411,11 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
                             <span className={`inline-block mt-0.5 text-[5.5px] xs:text-[6px] sm:text-[7px] font-semibold px-0.5 xs:px-1 py-[0.5px] rounded border ${badgeClass} leading-none whitespace-nowrap`}>
                               {badgeLabel}
                             </span>
+                            {formatSortirScopeSummary(rec) && (
+                              <span className="block mt-0.5 text-[5.5px] xs:text-[6px] sm:text-[7.5px] text-teal-300 font-semibold truncate">
+                                {formatSortirScopeSummary(rec)}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -1444,6 +1505,15 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
                     : 'Sortir'}
                 </span>
               </div>
+
+              {formatSortirScopeSummary(selectedDetailRecord) && (
+                <div className="flex justify-between items-center pt-2 gap-3">
+                  <span className="text-teal-300">Rincian Pekerjaan Sortir:</span>
+                  <span className="font-bold text-teal-200 text-right">
+                    {formatSortirScopeSummary(selectedDetailRecord)}
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-between items-center pt-2">
                 <span className="text-slate-400">Hasil Sortir:</span>
