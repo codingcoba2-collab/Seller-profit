@@ -91,10 +91,11 @@ export const ShiftSwapConfirmationModal: React.FC<ShiftSwapConfirmationModalProp
       : `Menggantikan shift ${WEEK_DAY_LABELS[swapRequest.fromDay]}`;
 
   const isTakeover = swapRequest.swapType === 'takeover_slot';
-  const requesterLabel = swapRequest.requestedByName || swapRequest.fromStaffName;
+  const requesterLabel = swapRequest.requestedByName || swapRequest.fromStaffName || 'Pegawai';
+  const approverLabel = approver.staffName || swapRequest.toStaffName || 'Rekan';
   const isCoverOffer =
     isTakeover &&
-    approver.staffName.trim().toLowerCase() === swapRequest.fromStaffName.trim().toLowerCase();
+    approverLabel.trim().toLowerCase() === (swapRequest.fromStaffName || '').trim().toLowerCase();
 
   const headerBadge = isTakeover
     ? isCoverOffer
@@ -110,9 +111,9 @@ export const ShiftSwapConfirmationModal: React.FC<ShiftSwapConfirmationModalProp
 
   const headerSubtitle = isTakeover
     ? isCoverOffer
-      ? `Ditujukan kepada ${approver.staffName} untuk menyetujui penggantian shift.`
-      : `Meminta konfirmasi ${approver.staffName} untuk menggantikan shift ini.`
-    : `Ditujukan kepada ${approver.staffName} untuk konfirmasi persetujuan.`;
+      ? `Ditujukan kepada ${approverLabel} untuk menyetujui penggantian shift.`
+      : `Meminta konfirmasi ${approverLabel} untuk menggantikan shift ini.`
+    : `Ditujukan kepada ${approverLabel} untuk konfirmasi persetujuan.`;
 
   return (
     <div

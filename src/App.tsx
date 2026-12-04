@@ -64,13 +64,81 @@ const ModuleLoader = () => (
   </div>
 );
 
+interface AppErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, AppErrorBoundaryState> {
+  declare state: AppErrorBoundaryState;
+  declare props: Readonly<{ children: React.ReactNode }>;
+
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: Error): AppErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Terjadi kendala saat memuat tampilan.',
+    };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('App render error recovered by boundary:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex items-center justify-center p-5">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#121826] p-6 shadow-2xl space-y-4 text-center">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
+              <AlertCircle className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-base font-bold text-white">Aplikasi Mengalami Kendala</h2>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Sesi tampilan terhenti sementara. Tekan tombol di bawah untuk memuat ulang aplikasi dengan aman.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="w-full py-2.5 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition cursor-pointer"
+              >
+                Muat Ulang Aplikasi
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    StorageService.setCurrentUser(null);
+                  } catch {}
+                  window.location.replace('/dashboard');
+                }}
+                className="w-full py-2.5 px-4 rounded-xl border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 font-semibold text-xs transition cursor-pointer"
+              >
+                Reset Sesi &amp; Masuk Ulang
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 interface ToastState {
   id: number;
   message: string;
   type: 'success' | 'error' | 'info';
 }
 
-export default function App() {
+function AppContent() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [ownerExternalNav, setOwnerExternalNav] = useState<OwnerExternalNavRequest | null>(null);
   const [employeeExternalNav, setEmployeeExternalNav] = useState<EmployeeExternalNavRequest | null>(null);
@@ -129,26 +197,33 @@ export default function App() {
   const isOfflineStuckRef = React.useRef(false);
 
   const finalizeBootSession = useCallback((delayMs: number = 3500) => {
-    StorageService.syncStoresAndEmployeesFromCloud();
+    try {
+      StorageService.syncStoresAndEmployeesFromCloud();
+    } catch {}
     return setTimeout(() => {
-      const user = StorageService.getCurrentUser();
-      const initialPath = normalizePath(window.location.pathname);
+      try {
+        const user = StorageService.getCurrentUser();
+        const initialPath = normalizePath(window.location.pathname);
 
-      if (user) {
-        setCurrentUser(user);
-        StorageService.syncAllFromCloud(user.storeId);
-        if (isRouteAllowed(initialPath, user)) {
-          window.history.replaceState({}, '', initialPath);
+        if (user) {
+          setCurrentUser(user);
+          StorageService.syncAllFromCloud(user.storeId);
+          if (isRouteAllowed(initialPath, user)) {
+            window.history.replaceState({}, '', initialPath);
+          } else {
+            window.history.replaceState({}, '', '/dashboard');
+          }
+          const targetName = user.name || user.username || user.storeName || 'Seller';
+          SoundFx.playRobotVoiceWelcome(targetName);
         } else {
           window.history.replaceState({}, '', '/dashboard');
         }
-        const targetName = user.name || user.username || user.storeName || 'Seller';
-        SoundFx.playRobotVoiceWelcome(targetName);
-      } else {
-        window.history.replaceState({}, '', '/dashboard');
+      } catch (err) {
+        console.warn('Boot session recovery:', err);
+      } finally {
+        hasBootedRef.current = true;
+        setIsLoading(false);
       }
-      hasBootedRef.current = true;
-      setIsLoading(false);
     }, delayMs);
   }, []);
 
@@ -161,7 +236,7 @@ export default function App() {
       setIsOnline(online);
       if (!online) {
         const trulyDisconnected = typeof navigator !== 'undefined' && navigator.onLine === false;
-        if (!hasBootedRef.current || trulyDisconnected) {
+        if (trulyDisconnected) {
           isOfflineStuckRef.current = true;
           setIsOfflineStuck(true);
           if (!hasBootedRef.current) {
@@ -199,28 +274,47 @@ export default function App() {
 
     let bootTimer: NodeJS.Timeout | null = null;
     let offlineAlertTimer: NodeJS.Timeout | null = null;
+    let bootWatchdogTimer: NodeJS.Timeout | null = null;
+
+    // Watchdog: never stay stuck forever on LoadingScreen when browser reports online
+    bootWatchdogTimer = setTimeout(() => {
+      const trulyOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (!hasBootedRef.current && !trulyOffline) {
+        isOfflineStuckRef.current = false;
+        setIsOfflineStuck(false);
+        setShowOfflineAlert(false);
+        bootTimer = finalizeBootSession(0);
+      }
+    }, 6500);
 
     const initializeApp = async () => {
-      // Step 1: Online-only check with cold-start resilience
-      let online = await networkService.checkConnection();
-      if (!online && typeof navigator !== 'undefined' && navigator.onLine) {
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        online = await networkService.checkConnection();
-      }
-      setIsOnline(online);
+      try {
+        // Step 1: Online-only check with cold-start resilience
+        let online = await networkService.checkConnection();
+        if (!online && typeof navigator !== 'undefined' && navigator.onLine) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          online = await networkService.checkConnection();
+        }
+        const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const effectiveOnline = online || !browserOffline;
+        setIsOnline(effectiveOnline);
 
-      if (!online) {
-        isOfflineStuckRef.current = true;
-        setIsLoading(true);
-        setIsOfflineStuck(true);
-        offlineAlertTimer = setTimeout(() => {
-          setShowOfflineAlert(true);
-        }, 2500);
-        return;
-      }
+        if (!effectiveOnline) {
+          isOfflineStuckRef.current = true;
+          setIsLoading(true);
+          setIsOfflineStuck(true);
+          offlineAlertTimer = setTimeout(() => {
+            setShowOfflineAlert(true);
+          }, 2500);
+          return;
+        }
 
-      // Step 2 & 3: Start cloud sync and complete boot sequence
-      bootTimer = finalizeBootSession(3500);
+        // Step 2 & 3: Start cloud sync and complete boot sequence
+        bootTimer = finalizeBootSession(3500);
+      } catch (err) {
+        console.warn('Initialize app fallback:', err);
+        bootTimer = finalizeBootSession(1200);
+      }
     };
 
     initializeApp();
@@ -228,6 +322,7 @@ export default function App() {
     return () => {
       if (bootTimer) clearTimeout(bootTimer);
       if (offlineAlertTimer) clearTimeout(offlineAlertTimer);
+      if (bootWatchdogTimer) clearTimeout(bootWatchdogTimer);
     };
   }, [finalizeBootSession]);
 
@@ -532,68 +627,72 @@ export default function App() {
     }
 
     const evaluateLiveAlarm = () => {
-      const schedule = StorageService.getShiftSchedule(currentUser.storeId);
-      const swapRequests = StorageService.getShiftSwapRequests(currentUser.storeId);
-      const now = new Date();
-      // Alarm sebelum live hanya muncul di akun/HP Host atau Admin yang akan memulai shift
-      const triggered = findTriggeredLiveAlarm(schedule, now, swapRequests, currentUser);
-      if (!triggered) return;
-
-      const scopedKey = `${currentUser.storeId}:${currentUser.id}:${triggered.alarmKey}`;
-      const storageAckKey = `seller_profit_alarm_dismissed_${scopedKey}`;
-      let wasDismissedPersistently = false;
       try {
-        wasDismissedPersistently = localStorage.getItem(storageAckKey) === '1';
-      } catch {}
+        const schedule = StorageService.getShiftSchedule(currentUser.storeId);
+        const swapRequests = StorageService.getShiftSwapRequests(currentUser.storeId);
+        const now = new Date();
+        // Alarm sebelum live hanya muncul di akun/HP Host atau Admin yang akan memulai shift
+        const triggered = findTriggeredLiveAlarm(schedule, now, swapRequests, currentUser);
+        if (!triggered) return;
 
-      if (dismissedAlarmKeysRef.current.has(scopedKey) || wasDismissedPersistently) {
-        return;
-      }
+        const scopedKey = `${currentUser.storeId}:${currentUser.id}:${triggered.alarmKey}`;
+        const storageAckKey = `seller_profit_alarm_dismissed_${scopedKey}`;
+        let wasDismissedPersistently = false;
+        try {
+          wasDismissedPersistently = localStorage.getItem(storageAckKey) === '1';
+        } catch {}
 
-      const snoozeUntil = snoozedAlarmUntilRef.current[scopedKey];
-      if (snoozeUntil && Date.now() < snoozeUntil) {
-        return;
-      }
+        if (dismissedAlarmKeysRef.current.has(scopedKey) || wasDismissedPersistently) {
+          return;
+        }
 
-      setActiveLiveAlarm(triggered);
-      setIsTestLiveAlarm(false);
-      setShowLiveAlarmModal(true);
+        const snoozeUntil = snoozedAlarmUntilRef.current[scopedKey];
+        if (snoozeUntil && Date.now() < snoozeUntil) {
+          return;
+        }
 
-      if (!audioPlayedAlarmKeysRef.current.has(scopedKey)) {
-        audioPlayedAlarmKeysRef.current.add(scopedKey);
-        const shiftCap =
-          triggered.shift === 'pagi' ? 'Pagi' : triggered.shift === 'siang' ? 'Siang' : 'Malam';
-        const staffSummary = triggered.slot.adminStaffName
-          ? `${triggered.slot.primaryStaffName} dan ${triggered.slot.adminStaffName}`
-          : triggered.slot.primaryStaffName;
+        setActiveLiveAlarm(triggered);
+        setIsTestLiveAlarm(false);
+        setShowLiveAlarmModal(true);
 
-        StorageService.addScheduleNotification({
-          storeId: currentUser.storeId,
-          type: 'live_alarm',
-          title: `Alarm Live: Shift ${shiftCap} (${triggered.startTime.replace(':', '.')}–${triggered.endTime.replace(':', '.')})`,
-          message: `Pengingat ${schedule.alarmSettings.minutesBeforeLive} menit sebelum Live. Petugas: ${staffSummary}.`,
-          actorName: 'Sistem Alarm Live',
-          week: triggered.week,
-          day: triggered.day,
-          shift: triggered.shift,
-          alarmKey: triggered.alarmKey,
-        });
+        if (!audioPlayedAlarmKeysRef.current.has(scopedKey)) {
+          audioPlayedAlarmKeysRef.current.add(scopedKey);
+          const shiftCap =
+            triggered.shift === 'pagi' ? 'Pagi' : triggered.shift === 'siang' ? 'Siang' : 'Malam';
+          const staffSummary = triggered.slot.adminStaffName
+            ? `${triggered.slot.primaryStaffName} dan ${triggered.slot.adminStaffName}`
+            : triggered.slot.primaryStaffName;
 
-        if (schedule.alarmSettings.soundEnabled) {
-          const customAudio = StorageService.getAlarmAudio(currentUser.storeId);
-          const soundMode = schedule.alarmSettings.alarmSoundMode || 'default';
-          SoundFx.playLiveAlarmSound({
-            mode: soundMode,
-            customAudioDataUrl: customAudio?.audioDataUrl,
-            loop: soundMode === 'custom',
+          StorageService.addScheduleNotification({
+            storeId: currentUser.storeId,
+            type: 'live_alarm',
+            title: `Alarm Live: Shift ${shiftCap} (${triggered.startTime.replace(':', '.')}–${triggered.endTime.replace(':', '.')})`,
+            message: `Pengingat ${schedule.alarmSettings.minutesBeforeLive} menit sebelum Live. Petugas: ${staffSummary}.`,
+            actorName: 'Sistem Alarm Live',
+            week: triggered.week,
+            day: triggered.day,
+            shift: triggered.shift,
+            alarmKey: triggered.alarmKey,
           });
-        }
-        if (schedule.alarmSettings.voiceAnnouncementEnabled) {
-          SoundFx.playLiveAlarmVoice(shiftCap, triggered.minutesUntilStart, staffSummary);
-        }
 
-        // Fire OS / heads-up notification so alarm appears outside the app window as well
-        alarmPushService.showOsLiveAlarmNotification(triggered);
+          if (schedule.alarmSettings.soundEnabled) {
+            const customAudio = StorageService.getAlarmAudio(currentUser.storeId);
+            const soundMode = schedule.alarmSettings.alarmSoundMode || 'default';
+            SoundFx.playLiveAlarmSound({
+              mode: soundMode,
+              customAudioDataUrl: customAudio?.audioDataUrl,
+              loop: soundMode === 'custom',
+            });
+          }
+          if (schedule.alarmSettings.voiceAnnouncementEnabled) {
+            SoundFx.playLiveAlarmVoice(shiftCap, triggered.minutesUntilStart, staffSummary);
+          }
+
+          // Fire OS / heads-up notification so alarm appears outside the app window as well
+          alarmPushService.showOsLiveAlarmNotification(triggered);
+        }
+      } catch (err) {
+        console.warn('Live alarm evaluation notice:', err);
       }
     };
 
@@ -623,54 +722,58 @@ export default function App() {
     }
 
     const evaluateSwapPopups = () => {
-      const requests = StorageService.getShiftSwapRequests(currentUser.storeId);
-      const employees = StorageService.getEmployees(currentUser.storeId);
+      try {
+        const requests = StorageService.getShiftSwapRequests(currentUser.storeId);
+        const employees = StorageService.getEmployees(currentUser.storeId);
 
-      // Notify requester if one of their requests transitioned while online
-      requests.forEach((req) => {
-        const prev = prevSwapStatusesRef.current[req.id];
-        if (
-          prev === 'pending' &&
-          req.status !== 'pending' &&
-          isSwapRequester(currentUser, req)
-        ) {
-          const approver = getSwapApprover(req);
-          if (req.status === 'approved') {
-            handleNotify(
-              `${approver.staffName} menyetujui pengajuan tukar jadwal Anda (${WEEK_DAY_LABELS[req.fromDay]} ${req.fromShift}).`,
-              'success'
-            );
-          } else if (req.status === 'rejected') {
-            handleNotify(
-              `${approver.staffName} menolak pengajuan tukar jadwal (${WEEK_DAY_LABELS[req.fromDay]} ${req.fromShift}).`,
-              'info'
-            );
-          }
-        }
-        prevSwapStatusesRef.current[req.id] = req.status;
-      });
-
-      // Find pending swap targeting currentUser as the approver (never the requester)
-      const pendingForTarget = requests.find(
-        (r) =>
-          !dismissedSwapPopupIdsRef.current.has(r.id) &&
-          canUserConfirmSwap(currentUser, r, employees)
-      );
-
-      if (pendingForTarget) {
-        setIncomingSwapRequest(pendingForTarget);
-        if (!alertedSwapPopupIdsRef.current.has(pendingForTarget.id)) {
-          alertedSwapPopupIdsRef.current.add(pendingForTarget.id);
-          SoundFx.playChatNotificationSound(false);
-          try {
-            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-              navigator.vibrate([250, 100, 250]);
+        // Notify requester if one of their requests transitioned while online
+        requests.forEach((req) => {
+          const prev = prevSwapStatusesRef.current[req.id];
+          if (
+            prev === 'pending' &&
+            req.status !== 'pending' &&
+            isSwapRequester(currentUser, req)
+          ) {
+            const approver = getSwapApprover(req);
+            if (req.status === 'approved') {
+              handleNotify(
+                `${approver.staffName || 'Rekan kerja'} menyetujui pengajuan tukar jadwal Anda (${WEEK_DAY_LABELS[req.fromDay]} ${req.fromShift}).`,
+                'success'
+              );
+            } else if (req.status === 'rejected') {
+              handleNotify(
+                `${approver.staffName || 'Rekan kerja'} menolak pengajuan tukar jadwal (${WEEK_DAY_LABELS[req.fromDay]} ${req.fromShift}).`,
+                'info'
+              );
             }
-          } catch {}
+          }
+          prevSwapStatusesRef.current[req.id] = req.status;
+        });
+
+        // Find pending swap targeting currentUser as the approver (never the requester)
+        const pendingForTarget = requests.find(
+          (r) =>
+            !dismissedSwapPopupIdsRef.current.has(r.id) &&
+            canUserConfirmSwap(currentUser, r, employees)
+        );
+
+        if (pendingForTarget) {
+          setIncomingSwapRequest(pendingForTarget);
+          if (!alertedSwapPopupIdsRef.current.has(pendingForTarget.id)) {
+            alertedSwapPopupIdsRef.current.add(pendingForTarget.id);
+            SoundFx.playChatNotificationSound(false);
+            try {
+              if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                navigator.vibrate([250, 100, 250]);
+              }
+            } catch {}
+          }
+          alarmPushService.showOsSwapNotification(pendingForTarget);
+        } else {
+          setIncomingSwapRequest(null);
         }
-        alarmPushService.showOsSwapNotification(pendingForTarget);
-      } else {
-        setIncomingSwapRequest(null);
+      } catch (err) {
+        console.warn('Swap popup evaluation notice:', err);
       }
     };
 
@@ -1222,3 +1325,12 @@ export default function App() {
     </>
   );
 }
+
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <AppContent />
+    </AppErrorBoundary>
+  );
+}
+

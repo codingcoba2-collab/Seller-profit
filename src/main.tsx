@@ -9,8 +9,8 @@ import { appUpdateService } from './services/appUpdateService';
 // Apply active theme to DOM immediately on boot
 ThemeService.applyToDOM();
 
-// Register service worker safely with instant update detection
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+// Register VitePWA service worker in production builds cleanly
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
   try {
     const hadControllerOnBoot = Boolean(navigator.serviceWorker.controller);
 

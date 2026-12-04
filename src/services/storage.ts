@@ -1741,15 +1741,20 @@ export class StorageService {
   public static async syncShiftSwapsFromCloud(): Promise<boolean> {
     if (!db || !this.isNetworkOnline()) return false;
     try {
-      await this.flushPendingCloudOps();
-      await this.syncManagedCollectionFromCloud<ShiftSwapRequest>(
-        'shift_swap_requests',
-        'Sinkronisasi cepat tukar jadwal'
-      );
-      await this.syncManagedCollectionFromCloud<StoreShiftSchedule>(
-        'shift_schedules',
-        'Sinkronisasi cepat jadwal shift'
-      );
+      this.flushPendingCloudOps().catch(() => {});
+      await Promise.race([
+        Promise.all([
+          this.syncManagedCollectionFromCloud<ShiftSwapRequest>(
+            'shift_swap_requests',
+            'Sinkronisasi cepat tukar jadwal'
+          ),
+          this.syncManagedCollectionFromCloud<StoreShiftSchedule>(
+            'shift_schedules',
+            'Sinkronisasi cepat jadwal shift'
+          ),
+        ]),
+        new Promise<void>((resolve) => setTimeout(resolve, 6000)),
+      ]);
       this.notifyListeners('shift_swap_requests');
       this.notifyListeners('shift_schedules');
       return true;
@@ -1765,10 +1770,18 @@ export class StorageService {
   public static async syncStoresAndEmployeesFromCloud(): Promise<boolean> {
     if (!db) return false;
     try {
-      await this.flushPendingCloudOps();
+      this.flushPendingCloudOps().catch(() => {});
+
+      const withTimeout = <T,>(promise: Promise<T>, label: string): Promise<T> =>
+        Promise.race([
+          promise,
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`${label} timeout`)), 5000)
+          ),
+        ]);
 
       // 1. Sync Stores
-      const storesSnap = await getDocs(collection(db, 'stores'));
+      const storesSnap = await withTimeout(getDocs(collection(db, 'stores')), 'stores');
       FirestoreTelemetry.recordReads(storesSnap.size || 1, 'stores', 'Sinkronisasi daftar toko');
       const storesServerConfirmed = !storesSnap.metadata?.fromCache && this.isNetworkOnline();
 
@@ -1789,7 +1802,7 @@ export class StorageService {
       }
 
       // 2. Sync Employees
-      const empSnap = await getDocs(collection(db, 'employees'));
+      const empSnap = await withTimeout(getDocs(collection(db, 'employees')), 'employees');
       FirestoreTelemetry.recordReads(empSnap.size || 1, 'employees', 'Sinkronisasi daftar pegawai');
       const empServerConfirmed = !empSnap.metadata?.fromCache && this.isNetworkOnline();
 

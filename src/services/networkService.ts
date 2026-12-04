@@ -66,6 +66,8 @@ class NetworkService {
       const res = await fetch(url, {
         method: 'GET',
         cache: 'no-store',
+        credentials: 'same-origin',
+        redirect: 'manual',
         headers: {
           'Cache-Control': 'no-cache, no-store, must-revalidate',
           Pragma: 'no-cache',
@@ -73,8 +75,11 @@ class NetworkService {
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
-      // Any reachable HTTP response (< 500, including 200/304/404) proves network transit succeeded
-      return res.status > 0 && res.status < 500 ? 'ok' : 'network_error';
+      // opaqueredirect (status 0) or any HTTP response (< 500) proves network transit succeeded
+      if (res.type === 'opaqueredirect' || (res.status > 0 && res.status < 500)) {
+        return 'ok';
+      }
+      return 'network_error';
     } catch (err: any) {
       clearTimeout(timeoutId);
       if (err?.name === 'AbortError') {
@@ -101,7 +106,16 @@ class NetworkService {
       try {
         const ts = Date.now();
         // Probe static/runtime endpoints available across Vite dev, Node server, and Vercel
-        const primary = await this.probeEndpoint(`/version.json?_net=${ts}`, 4000);
+        const health = await this.probeEndpoint(`/api/health?_net=${ts}`, 3500);
+        if (health === 'ok') {
+          if (this.isOnline !== true) {
+            this.isOnline = true;
+            this.notify();
+          }
+          return true;
+        }
+
+        const primary = await this.probeEndpoint(`/version.json?_net=${ts}`, 3500);
         if (primary === 'ok') {
           if (this.isOnline !== true) {
             this.isOnline = true;
@@ -110,7 +124,7 @@ class NetworkService {
           return true;
         }
 
-        const fallback = await this.probeEndpoint(`/index.html?_net=${ts}`, 4000);
+        const fallback = await this.probeEndpoint(`/index.html?_net=${ts}`, 3500);
         if (fallback === 'ok') {
           if (this.isOnline !== true) {
             this.isOnline = true;
@@ -119,10 +133,9 @@ class NetworkService {
           return true;
         }
 
-        // On slow networks (AbortError) or browser online status, avoid false offline lock
+        // On slow networks or proxy environments when browser reports online, avoid false offline lock
         const browserOnline = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
-        const resolved =
-          primary === 'abort' || fallback === 'abort' ? browserOnline : false;
+        const resolved = browserOnline;
 
         if (this.isOnline !== resolved) {
           this.isOnline = resolved;

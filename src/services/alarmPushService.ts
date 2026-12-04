@@ -32,6 +32,17 @@ class AlarmPushServiceClass {
         this.swRegistration = existing;
         return existing;
       }
+      // In production, VitePWA registers /sw.js which already imports /alarm-sw.js
+      if (import.meta.env.PROD) {
+        const readyReg = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+        ]).catch(() => null);
+        if (readyReg) {
+          this.swRegistration = readyReg;
+          return readyReg;
+        }
+      }
       // Fallback registration (used in dev mode where VitePWA devOptions is disabled)
       const reg = await navigator.serviceWorker.register('/alarm-sw.js', { scope: '/' });
       this.swRegistration = reg;

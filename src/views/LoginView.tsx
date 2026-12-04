@@ -39,6 +39,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess, onOpenInst
   const [errorMsg, setErrorMsg] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isCloudSyncing, setIsCloudSyncing] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Login form state
   const [storeNameOrId, setStoreNameOrId] = useState('');
@@ -82,100 +83,117 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess, onOpenInst
   // Handle standard login
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMsg('');
+    setIsSubmitting(true);
 
-    // Synchronously unlock audio and prime speech synthesis within this direct user gesture
-    SoundFx.unlockAudio();
+    try {
+      // Synchronously unlock audio and prime speech synthesis within this direct user gesture
+      SoundFx.unlockAudio();
 
-    // Attempt 1: Check with local cache
-    let stores = StorageService.getStores();
-    
-    let targetStore: StoreAccount | undefined;
-    if (storeNameOrId.trim()) {
-      targetStore = stores.find(
-        s => s.storeName.toLowerCase().includes(storeNameOrId.toLowerCase()) || s.id === storeNameOrId
-      );
-    } else {
-      targetStore = stores[0];
-    }
+      const cleanUsername = username.trim().toLowerCase();
+      const findStore = (list: StoreAccount[]) =>
+        storeNameOrId.trim()
+          ? list.find(
+              (s) =>
+                (s.storeName || '').toLowerCase().includes(storeNameOrId.trim().toLowerCase()) ||
+                s.id === storeNameOrId.trim()
+            )
+          : list[0];
 
-    let employees = targetStore ? StorageService.getEmployees(targetStore.id) : [];
-    let emp = employees.find(e => e.username.toLowerCase() === username.toLowerCase());
-    let isOwnerMatch = targetStore && (
-      username.toLowerCase() === targetStore.ownerUsername.toLowerCase() && 
-      password === (targetStore.ownerPassword || '123')
-    );
+      // Attempt 1: Check with local cache
+      let stores = StorageService.getStores();
+      let targetStore = findStore(stores);
 
-    // If not found, try sync from cloud immediately
-    if (!targetStore || (!emp && !isOwnerMatch)) {
-      setIsCloudSyncing(true);
-      await StorageService.syncStoresAndEmployeesFromCloud();
-      setIsCloudSyncing(false);
-
-      stores = StorageService.getStores();
-      if (storeNameOrId.trim()) {
-        targetStore = stores.find(
-          s => s.storeName.toLowerCase().includes(storeNameOrId.toLowerCase()) || s.id === storeNameOrId
-        );
-      } else {
-        targetStore = stores[0];
-      }
-
-      if (targetStore) {
-        employees = StorageService.getEmployees(targetStore.id);
-        emp = employees.find(e => e.username.toLowerCase() === username.toLowerCase());
-        isOwnerMatch = (
-          username.toLowerCase() === targetStore.ownerUsername.toLowerCase() && 
+      let employees = targetStore ? StorageService.getEmployees(targetStore.id) : [];
+      let emp = employees.find((item) => (item.username || '').trim().toLowerCase() === cleanUsername);
+      let isOwnerMatch = Boolean(
+        targetStore &&
+          cleanUsername === (targetStore.ownerUsername || '').trim().toLowerCase() &&
           password === (targetStore.ownerPassword || '123')
-        );
+      );
+
+      // If not found, try sync from cloud with timeout so slow Firestore never locks login
+      if (!targetStore || (!emp && !isOwnerMatch)) {
+        setIsCloudSyncing(true);
+        try {
+          await Promise.race([
+            StorageService.syncStoresAndEmployeesFromCloud(),
+            new Promise((resolve) => setTimeout(resolve, 4500)),
+          ]);
+        } catch (err) {
+          console.warn('Login cloud sync notice:', err);
+        } finally {
+          setIsCloudSyncing(false);
+        }
+
+        stores = StorageService.getStores();
+        targetStore = findStore(stores);
+
+        if (targetStore) {
+          employees = StorageService.getEmployees(targetStore.id);
+          emp = employees.find((item) => (item.username || '').trim().toLowerCase() === cleanUsername);
+          isOwnerMatch = Boolean(
+            cleanUsername === (targetStore.ownerUsername || '').trim().toLowerCase() &&
+              password === (targetStore.ownerPassword || '123')
+          );
+        }
       }
-    }
 
-    if (!targetStore) {
-      setErrorMsg(storeNameOrId ? `Toko "${storeNameOrId}" tidak ditemukan.` : 'Belum ada data toko terdaftar di Cloud.');
-      return;
-    }
-
-    // Check if logging in as Owner
-    if (isOwnerMatch || (username.toLowerCase() === targetStore.ownerUsername.toLowerCase() && password === (targetStore.ownerPassword || '123'))) {
-      const user: CurrentUser = {
-        id: 'owner-' + targetStore.id,
-        storeId: targetStore.id,
-        storeName: targetStore.storeName,
-        name: 'Owner ' + targetStore.storeName,
-        username: targetStore.ownerUsername,
-        isOwner: true,
-        roles: ['owner'],
-      };
-      StorageService.setCurrentUser(user);
-      setShowLoginModal(false);
-      onLoginSuccess(user);
-      return;
-    }
-
-    // Check if logging in as Employee
-    if (emp) {
-      if (emp.password && emp.password !== password) {
-        setErrorMsg('Password akun pegawai salah.');
+      if (!targetStore) {
+        setErrorMsg(
+          storeNameOrId
+            ? `Toko "${storeNameOrId}" tidak ditemukan.`
+            : 'Belum ada data toko terdaftar di Cloud.'
+        );
         return;
       }
-      const user: CurrentUser = {
-        id: emp.id,
-        storeId: targetStore.id,
-        storeName: targetStore.storeName,
-        name: emp.name,
-        username: emp.username,
-        isOwner: emp.roles.includes('owner'),
-        roles: emp.roles,
-        employeeProfile: emp,
-      };
-      StorageService.setCurrentUser(user);
-      setShowLoginModal(false);
-      onLoginSuccess(user);
-      return;
-    }
 
-    setErrorMsg('Username atau Password tidak cocok untuk toko tersebut. Pastikan username sudah benar.');
+      // Check if logging in as Owner
+      if (isOwnerMatch) {
+        const user: CurrentUser = {
+          id: 'owner-' + targetStore.id,
+          storeId: targetStore.id,
+          storeName: targetStore.storeName,
+          name: 'Owner ' + targetStore.storeName,
+          username: targetStore.ownerUsername,
+          isOwner: true,
+          roles: ['owner'],
+        };
+        StorageService.setCurrentUser(user);
+        setShowLoginModal(false);
+        onLoginSuccess(user);
+        return;
+      }
+
+      // Check if logging in as Employee
+      if (emp) {
+        if (emp.password && emp.password !== password) {
+          setErrorMsg('Password akun pegawai salah.');
+          return;
+        }
+        const user: CurrentUser = {
+          id: emp.id,
+          storeId: targetStore.id,
+          storeName: targetStore.storeName,
+          name: emp.name,
+          username: emp.username,
+          isOwner: Array.isArray(emp.roles) ? emp.roles.includes('owner') : false,
+          roles: Array.isArray(emp.roles) ? emp.roles : [],
+          employeeProfile: emp,
+        };
+        StorageService.setCurrentUser(user);
+        setShowLoginModal(false);
+        onLoginSuccess(user);
+        return;
+      }
+
+      setErrorMsg(
+        'Username atau Password tidak cocok untuk toko tersebut. Pastikan username sudah benar.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -353,10 +371,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess, onOpenInst
                 <button
                   id="btn-submit-login"
                   type="submit"
-                  disabled={isCloudSyncing}
+                  disabled={isSubmitting}
                   className="spatial-button w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black text-black bg-[#25F4EE] hover:bg-[#25F4EE]/90 border border-[#25F4EE]/50 shadow-lg shadow-[#25F4EE]/20 active:scale-[0.98] transition cursor-pointer disabled:opacity-50"
                 >
-                  <span>{isCloudSyncing ? 'Memeriksa Cloud...' : 'Masuk ke Aplikasi'}</span>
+                  <span>{isSubmitting ? 'Memproses Masuk...' : 'Masuk ke Aplikasi'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
