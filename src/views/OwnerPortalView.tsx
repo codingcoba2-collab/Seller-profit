@@ -4,11 +4,16 @@ import {
   BallInventory,
   CurrentUser,
   SalesRecord,
+  ShiftSwapRequest,
   SteamSortirRecord,
   StoreAnnouncement,
 } from '../types';
 import { StorageService } from '../services/storage';
 import { RoutePath, normalizePath } from '../services/navigation';
+import { SoundFx } from '../services/soundFx';
+import { alarmPushService } from '../services/alarmPushService';
+import { HeaderInboxButton, NotificationInboxModal } from '../components/NotificationInboxModal';
+import { ShiftSwapConfirmationModal } from '../components/ShiftSwapConfirmationModal';
 import {
   InvalidAttendanceItem,
   PendingAssistenVerificationItem,
@@ -40,6 +45,7 @@ import {
   BookUser,
   Calculator,
   CalendarCheck,
+  CalendarClock,
   ChevronRight,
   Coins,
   Database,
@@ -123,11 +129,15 @@ const ContactListView = lazy(() =>
 const DeveloperMonitorView = lazy(() =>
   import('./DeveloperMonitorView').then((m) => ({ default: m.DeveloperMonitorView }))
 );
+const JadwalShiftView = lazy(() =>
+  import('./JadwalShiftView').then((m) => ({ default: m.JadwalShiftView }))
+);
 
 export type OwnerPortalSection = 'home' | 'input' | 'data' | 'gaji' | 'menu';
 
 export type OwnerStoreModule =
   | 'role'
+  | 'jadwal'
   | 'modalstok'
   | 'steamsortir'
   | 'ball'
@@ -165,6 +175,7 @@ interface OwnerPortalViewProps {
   onOpenUpdateModal?: () => void;
   onOpenInvalidAttendanceModal?: () => void;
   onOpenAssistenVerificationModal?: () => void;
+  onTestLiveAlarm?: () => void;
   externalNav?: OwnerExternalNavRequest | null;
 }
 
@@ -184,6 +195,7 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
   onOpenUpdateModal,
   onOpenInvalidAttendanceModal,
   onOpenAssistenVerificationModal,
+  onTestLiveAlarm,
   externalNav,
 }) => {
   const storeId = currentUser.storeId;
@@ -212,6 +224,8 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
   const [hppInfo, setHppInfo] = useState(() => StorageService.calculateHPP(storeId));
   const [stockInfo, setStockInfo] = useState(() => StorageService.calculateStock(storeId));
   const [inventoryCount, setInventoryCount] = useState(() => StorageService.getInventory(storeId).length);
+  const [showInboxModal, setShowInboxModal] = useState(false);
+  const [inboxSwapConfirm, setInboxSwapConfirm] = useState<ShiftSwapRequest | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
@@ -407,6 +421,9 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
       case '/penjualan/kalkulasi-paket':
         openMenuHub('paket');
         return;
+      case '/penjualan/jadwal':
+        openMenuHub('jadwal');
+        return;
       case '/keuangan/gaji':
         openGajiSection();
         return;
@@ -582,6 +599,13 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
           subtitle: 'Akun tim, role, gaji & skema insentif',
           icon: Users,
           accentClass: 'bg-blue-950/60 text-blue-400 border border-blue-800/50',
+        },
+        {
+          key: 'jadwal',
+          title: 'Jadwal Shift & Alarm Live',
+          subtitle: 'Jadwal Minggu 1 & 2, setting alarm live (Owner) & tukar shift',
+          icon: CalendarClock,
+          accentClass: 'bg-amber-950/60 text-amber-400 border border-amber-800/50',
         },
         {
           key: 'modalstok',
@@ -798,6 +822,13 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
 
           {/* Right Zone */}
           <div className="flex items-center gap-2 shrink-0">
+            <HeaderInboxButton
+              storeId={storeId}
+              currentUser={currentUser}
+              theme="dark"
+              onClick={() => setShowInboxModal(true)}
+            />
+
             {onOpenUpdateModal && (
               <button
                 type="button"
@@ -1112,7 +1143,32 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
                 </div>
               </button>
 
-              {/* 4. MENU TOKO & KEUANGAN */}
+              {/* 4. JADWAL SHIFT & ALARM LIVE */}
+              <button
+                type="button"
+                onClick={() => openMenuHub('jadwal')}
+                className="group w-full bg-[#111827] border border-slate-800 hover:border-amber-500/80 rounded-2xl px-4 py-4 text-left transition cursor-pointer flex items-center justify-between gap-4"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-amber-950/60 text-amber-400 border border-amber-800/50 flex items-center justify-center shrink-0">
+                    <CalendarClock className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm sm:text-base font-bold text-slate-100 group-hover:text-amber-400 transition">
+                      Jadwal Shift &amp; Alarm Live
+                    </div>
+                    <div className="text-xs text-slate-400 mt-0.5 truncate">
+                      Atur jadwal Minggu 1 &amp; 2, suara alarm live &amp; tukar shift tim
+                    </div>
+                  </div>
+                </div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-400 whitespace-nowrap shrink-0">
+                  <span className="hidden sm:inline">Buka</span>
+                  <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
+                </div>
+              </button>
+
+              {/* 5. MENU TOKO & KEUANGAN */}
               <button
                 type="button"
                 onClick={() => openMenuHub(null)}
@@ -1551,6 +1607,14 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
                   onNotify={(msg, type) => onNotify(msg, type)}
                 />
               )}
+              {storeModule === 'jadwal' && (
+                <JadwalShiftView
+                  currentUser={currentUser}
+                  onNotify={onNotify}
+                  theme="dark"
+                  onTestAlarm={onTestLiveAlarm}
+                />
+              )}
             </Suspense>
           </div>
         )}
@@ -1597,6 +1661,71 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
           );
         })}
       </nav>
+
+      {/* Top-Right Global Notification Inbox Modal */}
+      <NotificationInboxModal
+        isOpen={showInboxModal}
+        onClose={() => setShowInboxModal(false)}
+        currentUser={currentUser}
+        theme="dark"
+        onNotify={onNotify}
+        onOpenJadwal={() => openMenuHub('jadwal')}
+        onOpenPengumuman={() => openMenuHub('pengumuman')}
+        onOpenSwapConfirm={(swap) => setInboxSwapConfirm(swap)}
+        onOpenAssistenVerify={onOpenAssistenVerificationModal}
+        onOpenInvalidAttendance={onOpenInvalidAttendanceModal}
+      />
+
+      {/* Shift Swap Confirmation from Inbox */}
+      <ShiftSwapConfirmationModal
+        isOpen={Boolean(inboxSwapConfirm)}
+        swapRequest={inboxSwapConfirm}
+        currentUser={currentUser}
+        variant="dark"
+        onApprove={(swapId, responseNote) => {
+          const res = StorageService.respondToShiftSwapRequest({
+            storeId,
+            swapId,
+            status: 'approved',
+            responderUserId: currentUser.id,
+            responderName: currentUser.name || currentUser.username,
+            responseNote,
+          });
+          if (res.request) {
+            const latestSwaps = StorageService.getShiftSwapRequests(storeId).filter(
+              (r) => r.status === 'approved'
+            );
+            SoundFx.playSuccessSound();
+            onNotify(
+              'Tukar jadwal sementara disetujui! Jadwal otomatis kembali ke asli setelah selesai.',
+              'success'
+            );
+            alarmPushService.syncAlarmStateToServiceWorker(
+              storeId,
+              res.schedule || StorageService.getShiftSchedule(storeId),
+              currentUser,
+              latestSwaps
+            );
+          }
+          setInboxSwapConfirm(null);
+        }}
+        onReject={(swapId, responseNote) => {
+          const res = StorageService.respondToShiftSwapRequest({
+            storeId,
+            swapId,
+            status: 'rejected',
+            responderUserId: currentUser.id,
+            responderName: currentUser.name || currentUser.username,
+            responseNote,
+          });
+          if (res.request) {
+            SoundFx.playRobotErrorSound();
+            onNotify('Pengajuan tukar jadwal ditolak.', 'info');
+          }
+          setInboxSwapConfirm(null);
+        }}
+        onClose={() => setInboxSwapConfirm(null)}
+      />
     </div>
   );
 };

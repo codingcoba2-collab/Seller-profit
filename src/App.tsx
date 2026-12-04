@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
-import { CurrentUser } from './types';
+import { CurrentUser, ShiftSwapRequest } from './types';
 import { StorageService } from './services/storage';
 import { InstallGuideModal } from './components/InstallGuideModal';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -9,7 +9,10 @@ import { AppUpdatePrompt } from './components/AppUpdatePrompt';
 import { UpdateAppModal } from './components/UpdateAppModal';
 import { InvalidAttendanceModal } from './components/InvalidAttendanceModal';
 import { AssistenVerificationModal } from './components/AssistenVerificationModal';
+import { LiveShiftAlarmModal } from './components/LiveShiftAlarmModal';
+import { ShiftSwapConfirmationModal } from './components/ShiftSwapConfirmationModal';
 import { SoundFx } from './services/soundFx';
+import { alarmPushService } from './services/alarmPushService';
 import { networkService } from './services/networkService';
 import { getTodayString } from './utils/formatters';
 import {
@@ -20,9 +23,22 @@ import {
   findInvalidAttendanceWithoutSales,
   findPendingAssistenVerifications,
 } from './utils/attendanceAudit';
+import {
+  TriggeredLiveAlarmInfo,
+  WEEK_DAY_LABELS,
+  canUserConfirmSwap,
+  findTriggeredLiveAlarm,
+  getDayKeyFromDate,
+  getLocalDateString,
+  getNextScheduledShiftInfo,
+  getSwapApprover,
+  isSwapRequester,
+  resolveActiveWeek,
+} from './utils/shiftSchedule';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import { normalizePath, isRouteAllowed } from './services/navigation';
 import type { OwnerExternalNavRequest } from './views/OwnerPortalView';
+import type { EmployeeExternalNavRequest } from './views/employee/EmployeePortalView';
 
 // Primary Views (Loaded Immediately)
 import { LoginView } from './views/LoginView';
@@ -57,6 +73,7 @@ interface ToastState {
 export default function App() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [ownerExternalNav, setOwnerExternalNav] = useState<OwnerExternalNavRequest | null>(null);
+  const [employeeExternalNav, setEmployeeExternalNav] = useState<EmployeeExternalNavRequest | null>(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -73,6 +90,19 @@ export default function App() {
   const [pendingAssistenItems, setPendingAssistenItems] = useState<PendingAssistenVerificationItem[]>([]);
   const [showAssistenVerificationModal, setShowAssistenVerificationModal] = useState<boolean>(false);
   const acknowledgedAssistenKeyRef = React.useRef<string>('');
+
+  // Global Live Shift Alarm & Swap Confirmation Popup States
+  const [activeLiveAlarm, setActiveLiveAlarm] = useState<TriggeredLiveAlarmInfo | null>(null);
+  const [showLiveAlarmModal, setShowLiveAlarmModal] = useState<boolean>(false);
+  const [isTestLiveAlarm, setIsTestLiveAlarm] = useState<boolean>(false);
+  const dismissedAlarmKeysRef = React.useRef<Set<string>>(new Set());
+  const audioPlayedAlarmKeysRef = React.useRef<Set<string>>(new Set());
+  const snoozedAlarmUntilRef = React.useRef<Record<string, number>>({});
+
+  const [incomingSwapRequest, setIncomingSwapRequest] = useState<ShiftSwapRequest | null>(null);
+  const dismissedSwapPopupIdsRef = React.useRef<Set<string>>(new Set());
+  const prevSwapStatusesRef = React.useRef<Record<string, string>>({});
+  const pendingOpenJadwalDeepLinkRef = React.useRef<boolean>(false);
 
   // Helper toast notification
   const handleNotify = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -239,6 +269,143 @@ export default function App() {
     return () => unsub();
   }, [currentUser?.storeId]);
 
+  // Register Service Worker, detect ?open_jadwal=1 deep-link & listen for SW notification clicks
+  useEffect(() => {
+    alarmPushService.ensureServiceWorkerRegistered();
+
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('open_jadwal') === '1') {
+        pendingOpenJadwalDeepLinkRef.current = true;
+        url.searchParams.delete('open_jadwal');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {}
+
+    const onSwMessage = (event: MessageEvent) => {
+      if (event?.data?.type === 'OPEN_JADWAL_FROM_NOTIF') {
+        if (currentUser) {
+          if (currentUser.isOwner) {
+            setOwnerExternalNav({ id: Date.now(), section: 'menu', storeModule: 'jadwal' });
+          } else {
+            setEmployeeExternalNav({ id: Date.now(), section: 'jadwal' });
+          }
+        } else {
+          pendingOpenJadwalDeepLinkRef.current = true;
+        }
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+      return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    }
+  }, [currentUser]);
+
+  // Execute pending open_jadwal deep-link once logged in & finished loading
+  useEffect(() => {
+    if (isLoading || !currentUser || !pendingOpenJadwalDeepLinkRef.current) return;
+    pendingOpenJadwalDeepLinkRef.current = false;
+    if (currentUser.isOwner) {
+      setOwnerExternalNav({ id: Date.now(), section: 'menu', storeModule: 'jadwal' });
+    } else {
+      setEmployeeExternalNav({ id: Date.now(), section: 'jadwal' });
+    }
+  }, [isLoading, currentUser]);
+
+  // Keep Service Worker background alarm schedule synced with active store schedule & temporary swaps
+  useEffect(() => {
+    if (isLoading || !currentUser) return;
+    const syncToSw = () => {
+      const schedule = StorageService.getShiftSchedule(currentUser.storeId);
+      const approvedSwaps = StorageService.getShiftSwapRequests(currentUser.storeId).filter(
+        (r) => r.status === 'approved'
+      );
+      alarmPushService.syncAlarmStateToServiceWorker(
+        currentUser.storeId,
+        schedule,
+        currentUser,
+        approvedSwaps
+      );
+    };
+    syncToSw();
+    const unsub = StorageService.subscribe((col) => {
+      if (
+        col === 'shift_schedules' ||
+        col === 'shift_swap_requests' ||
+        col === 'alarm_audio' ||
+        col === 'all'
+      ) {
+        syncToSw();
+      }
+    });
+    return () => unsub();
+  }, [isLoading, currentUser]);
+
+  // Automatically activate lock-screen / OS notifications for all employees without UI toggle
+  useEffect(() => {
+    if (isLoading || !currentUser) return;
+
+    let cancelled = false;
+    const syncSwNow = () => {
+      if (cancelled) return;
+      const schedule = StorageService.getShiftSchedule(currentUser.storeId);
+      const approvedSwaps = StorageService.getShiftSwapRequests(currentUser.storeId).filter(
+        (r) => r.status === 'approved'
+      );
+      alarmPushService.syncAlarmStateToServiceWorker(
+        currentUser.storeId,
+        schedule,
+        currentUser,
+        approvedSwaps
+      );
+    };
+
+    const tryActivateOsNotif = async () => {
+      const state = await alarmPushService.requestNotificationPermissionAndRegister();
+      if (!cancelled && state === 'granted') {
+        syncSwNow();
+      }
+      return state;
+    };
+
+    tryActivateOsNotif();
+
+    const onFirstGesture = async () => {
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission !== 'default'
+      ) {
+        window.removeEventListener('pointerdown', onFirstGesture);
+        window.removeEventListener('keydown', onFirstGesture);
+        return;
+      }
+      const state = await tryActivateOsNotif();
+      if (state !== 'default') {
+        window.removeEventListener('pointerdown', onFirstGesture);
+        window.removeEventListener('keydown', onFirstGesture);
+      }
+    };
+
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      window.Notification.permission === 'default'
+    ) {
+      window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+      window.addEventListener('keydown', onFirstGesture, { passive: true });
+    }
+
+    return () => {
+      cancelled = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerdown', onFirstGesture);
+        window.removeEventListener('keydown', onFirstGesture);
+      }
+    };
+  }, [isLoading, currentUser]);
+
   // Setiap tanggal 29 & Verifikasi Assisten overlap Steam/Pengukuran untuk Owner
   useEffect(() => {
     if (isLoading || !currentUser) {
@@ -341,6 +508,288 @@ export default function App() {
     setShowAssistenVerificationModal(false);
   }, [currentUser, pendingAssistenItems]);
 
+  // Global Live Shift Alarm Scheduler (runs every 10s + on schedule updates)
+  useEffect(() => {
+    if (isLoading || !currentUser) {
+      setShowLiveAlarmModal(false);
+      setActiveLiveAlarm(null);
+      return;
+    }
+
+    const evaluateLiveAlarm = () => {
+      const schedule = StorageService.getShiftSchedule(currentUser.storeId);
+      const swapRequests = StorageService.getShiftSwapRequests(currentUser.storeId);
+      const now = new Date();
+      // Alarm sebelum live hanya muncul di akun/HP Host atau Admin yang akan memulai shift
+      const triggered = findTriggeredLiveAlarm(schedule, now, swapRequests, currentUser);
+      if (!triggered) return;
+
+      const scopedKey = `${currentUser.storeId}:${currentUser.id}:${triggered.alarmKey}`;
+      const storageAckKey = `seller_profit_alarm_dismissed_${scopedKey}`;
+      let wasDismissedPersistently = false;
+      try {
+        wasDismissedPersistently = localStorage.getItem(storageAckKey) === '1';
+      } catch {}
+
+      if (dismissedAlarmKeysRef.current.has(scopedKey) || wasDismissedPersistently) {
+        return;
+      }
+
+      const snoozeUntil = snoozedAlarmUntilRef.current[scopedKey];
+      if (snoozeUntil && Date.now() < snoozeUntil) {
+        return;
+      }
+
+      setActiveLiveAlarm(triggered);
+      setIsTestLiveAlarm(false);
+      setShowLiveAlarmModal(true);
+
+      if (!audioPlayedAlarmKeysRef.current.has(scopedKey)) {
+        audioPlayedAlarmKeysRef.current.add(scopedKey);
+        const shiftCap =
+          triggered.shift === 'pagi' ? 'Pagi' : triggered.shift === 'siang' ? 'Siang' : 'Malam';
+        const staffSummary = triggered.slot.adminStaffName
+          ? `${triggered.slot.primaryStaffName} dan ${triggered.slot.adminStaffName}`
+          : triggered.slot.primaryStaffName;
+
+        StorageService.addScheduleNotification({
+          storeId: currentUser.storeId,
+          type: 'live_alarm',
+          title: `Alarm Live: Shift ${shiftCap} (${triggered.startTime.replace(':', '.')}–${triggered.endTime.replace(':', '.')})`,
+          message: `Pengingat ${schedule.alarmSettings.minutesBeforeLive} menit sebelum Live. Petugas: ${staffSummary}.`,
+          actorName: 'Sistem Alarm Live',
+          week: triggered.week,
+          day: triggered.day,
+          shift: triggered.shift,
+          alarmKey: triggered.alarmKey,
+        });
+
+        if (schedule.alarmSettings.soundEnabled) {
+          const customAudio = StorageService.getAlarmAudio(currentUser.storeId);
+          const soundMode = schedule.alarmSettings.alarmSoundMode || 'default';
+          SoundFx.playLiveAlarmSound({
+            mode: soundMode,
+            customAudioDataUrl: customAudio?.audioDataUrl,
+            loop: soundMode === 'custom',
+          });
+        }
+        if (schedule.alarmSettings.voiceAnnouncementEnabled) {
+          SoundFx.playLiveAlarmVoice(shiftCap, triggered.minutesUntilStart, staffSummary);
+        }
+
+        // Fire OS / heads-up notification so alarm appears outside the app window as well
+        alarmPushService.showOsLiveAlarmNotification(triggered);
+      }
+    };
+
+    evaluateLiveAlarm();
+    const timer = setInterval(evaluateLiveAlarm, 10000);
+    const unsub = StorageService.subscribe((col) => {
+      if (
+        col === 'shift_schedules' ||
+        col === 'shift_swap_requests' ||
+        col === 'alarm_audio' ||
+        col === 'all'
+      ) {
+        evaluateLiveAlarm();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      unsub();
+    };
+  }, [isLoading, currentUser]);
+
+  // Incoming Shift Swap Confirmation Pop-up Watcher (target "yang ditukar" + status notifications)
+  useEffect(() => {
+    if (isLoading || !currentUser) {
+      setIncomingSwapRequest(null);
+      return;
+    }
+
+    const evaluateSwapPopups = () => {
+      const requests = StorageService.getShiftSwapRequests(currentUser.storeId);
+
+      // Notify requester if one of their requests transitioned while online
+      requests.forEach((req) => {
+        const prev = prevSwapStatusesRef.current[req.id];
+        if (
+          prev === 'pending' &&
+          req.status !== 'pending' &&
+          isSwapRequester(currentUser, req)
+        ) {
+          const approver = getSwapApprover(req);
+          if (req.status === 'approved') {
+            handleNotify(
+              `${approver.staffName} menyetujui pengajuan tukar jadwal Anda (${WEEK_DAY_LABELS[req.fromDay]} ${req.fromShift}).`,
+              'success'
+            );
+          } else if (req.status === 'rejected') {
+            handleNotify(
+              `${approver.staffName} menolak pengajuan tukar jadwal (${WEEK_DAY_LABELS[req.fromDay]} ${req.fromShift}).`,
+              'info'
+            );
+          }
+        }
+        prevSwapStatusesRef.current[req.id] = req.status;
+      });
+
+      // Find pending swap targeting currentUser as the approver (never the requester)
+      const pendingForTarget = requests.find(
+        (r) =>
+          !dismissedSwapPopupIdsRef.current.has(r.id) &&
+          canUserConfirmSwap(currentUser, r)
+      );
+
+      if (pendingForTarget) {
+        setIncomingSwapRequest(pendingForTarget);
+        alarmPushService.showOsSwapNotification(pendingForTarget);
+      } else {
+        setIncomingSwapRequest(null);
+      }
+    };
+
+    evaluateSwapPopups();
+    const unsub = StorageService.subscribe((col) => {
+      if (col === 'shift_swap_requests' || col === 'shift_schedules' || col === 'all') {
+        evaluateSwapPopups();
+      }
+    });
+    return () => unsub();
+  }, [isLoading, currentUser, handleNotify]);
+
+  const handleDismissLiveAlarm = useCallback(() => {
+    SoundFx.stopLiveAlarmSound();
+    if (currentUser && activeLiveAlarm && !isTestLiveAlarm) {
+      const scopedKey = `${currentUser.storeId}:${currentUser.id}:${activeLiveAlarm.alarmKey}`;
+      dismissedAlarmKeysRef.current.add(scopedKey);
+      try {
+        localStorage.setItem(`seller_profit_alarm_dismissed_${scopedKey}`, '1');
+      } catch {}
+    }
+    setShowLiveAlarmModal(false);
+    setIsTestLiveAlarm(false);
+  }, [currentUser, activeLiveAlarm, isTestLiveAlarm]);
+
+  const handleSnoozeLiveAlarm = useCallback(() => {
+    SoundFx.stopLiveAlarmSound();
+    if (currentUser && activeLiveAlarm) {
+      const scopedKey = `${currentUser.storeId}:${currentUser.id}:${activeLiveAlarm.alarmKey}`;
+      snoozedAlarmUntilRef.current[scopedKey] = Date.now() + 5 * 60 * 1000;
+      audioPlayedAlarmKeysRef.current.delete(scopedKey);
+      handleNotify('Alarm ditunda 5 menit.', 'info');
+    }
+    setShowLiveAlarmModal(false);
+  }, [currentUser, activeLiveAlarm, handleNotify]);
+
+  const handleTestLiveAlarm = useCallback(() => {
+    if (!currentUser) return;
+    const schedule = StorageService.getShiftSchedule(currentUser.storeId);
+    const swapRequests = StorageService.getShiftSwapRequests(currentUser.storeId);
+    const customAudio = StorageService.getAlarmAudio(currentUser.storeId);
+    const now = new Date();
+    const nextInfo = getNextScheduledShiftInfo(schedule, now, swapRequests);
+    const activeWeek = resolveActiveWeek(schedule, now);
+    const dayKey = nextInfo?.day || getDayKeyFromDate(now);
+    const shift = nextInfo?.shift || 'siang';
+    const fallbackSlot = schedule.slots.find((s) => !s.isLibur) || schedule.slots[0];
+    const slot = nextInfo?.slot || fallbackSlot;
+    const hrs = schedule.operationalHours[shift];
+    const preview: TriggeredLiveAlarmInfo = {
+      alarmKey: `test-${getLocalDateString(now)}-w${activeWeek}-${shift}`,
+      dateStr: getLocalDateString(now),
+      week: nextInfo?.week || activeWeek,
+      day: dayKey,
+      shift,
+      slot,
+      startTime: hrs.start,
+      endTime: hrs.end,
+      minutesUntilStart: schedule.alarmSettings.minutesBeforeLive,
+      secondsUntilStart: schedule.alarmSettings.minutesBeforeLive * 60,
+      isLiveStarted: false,
+    };
+
+    setActiveLiveAlarm(preview);
+    setIsTestLiveAlarm(true);
+    setShowLiveAlarmModal(true);
+
+    const shiftCap = shift === 'pagi' ? 'Pagi' : shift === 'siang' ? 'Siang' : 'Malam';
+    const staffSummary = slot.adminStaffName
+      ? `${slot.primaryStaffName} dan ${slot.adminStaffName}`
+      : slot.primaryStaffName || 'Tim Live';
+    if (schedule.alarmSettings.soundEnabled) {
+      const soundMode = schedule.alarmSettings.alarmSoundMode || 'default';
+      SoundFx.playLiveAlarmSound({
+        mode: soundMode,
+        customAudioDataUrl: customAudio?.audioDataUrl,
+        loop: false,
+      });
+    }
+    if (schedule.alarmSettings.voiceAnnouncementEnabled) {
+      SoundFx.playLiveAlarmVoice(shiftCap, schedule.alarmSettings.minutesBeforeLive, staffSummary);
+    }
+    alarmPushService.showOsLiveAlarmNotification(preview, { isTest: true });
+  }, [currentUser]);
+
+  const handleApproveIncomingSwap = useCallback(
+    (swapId: string, responseNote: string) => {
+      if (!currentUser) return;
+      const res = StorageService.respondToShiftSwapRequest({
+        storeId: currentUser.storeId,
+        swapId,
+        status: 'approved',
+        responderUserId: currentUser.id,
+        responderName: currentUser.name || currentUser.username,
+        responseNote,
+      });
+      if (res.request) {
+        const latestSwaps = StorageService.getShiftSwapRequests(currentUser.storeId).filter(
+          (r) => r.status === 'approved'
+        );
+        alarmPushService.syncAlarmStateToServiceWorker(
+          currentUser.storeId,
+          res.schedule || StorageService.getShiftSchedule(currentUser.storeId),
+          currentUser,
+          latestSwaps
+        );
+        SoundFx.playSuccessSound();
+        handleNotify(
+          'Tukar jadwal sementara disetujui! Jadwal otomatis kembali ke asli setelah shift selesai.',
+          'success'
+        );
+      }
+      setIncomingSwapRequest(null);
+    },
+    [currentUser, handleNotify]
+  );
+
+  const handleRejectIncomingSwap = useCallback(
+    (swapId: string, responseNote: string) => {
+      if (!currentUser) return;
+      const res = StorageService.respondToShiftSwapRequest({
+        storeId: currentUser.storeId,
+        swapId,
+        status: 'rejected',
+        responderUserId: currentUser.id,
+        responderName: currentUser.name || currentUser.username,
+        responseNote,
+      });
+      if (res.request) {
+        SoundFx.playRobotErrorSound();
+        handleNotify('Pengajuan tukar jadwal ditolak.', 'info');
+      }
+      setIncomingSwapRequest(null);
+    },
+    [currentUser, handleNotify]
+  );
+
+  const handleCloseIncomingSwapPopup = useCallback(() => {
+    if (incomingSwapRequest) {
+      dismissedSwapPopupIdsRef.current.add(incomingSwapRequest.id);
+    }
+    setIncomingSwapRequest(null);
+  }, [incomingSwapRequest]);
+
   // Listen to browser Back and Forward button events (popstate)
   useEffect(() => {
     const handlePopState = () => {
@@ -376,6 +825,7 @@ export default function App() {
 
   const handleLogout = () => {
     setIsLoading(true);
+    alarmPushService.syncAlarmStateToServiceWorker('', null, null, []);
     setTimeout(() => {
       StorageService.setCurrentUser(null);
       setCurrentUser(null);
@@ -441,6 +891,7 @@ export default function App() {
             onOpenLogout={() => setShowLogoutModal(true)}
             onOpenInstallGuide={() => setShowInstallGuide(true)}
             onOpenUpdateModal={() => setShowUpdateModal(true)}
+            externalNav={employeeExternalNav}
           />
         </Suspense>
 
@@ -516,6 +967,28 @@ export default function App() {
           variant="light"
           onClose={handleCloseInvalidAttendanceModal}
         />
+        <LiveShiftAlarmModal
+          isOpen={showLiveAlarmModal}
+          alarm={activeLiveAlarm}
+          currentUser={currentUser}
+          variant="light"
+          isTestPreview={isTestLiveAlarm}
+          onDismiss={handleDismissLiveAlarm}
+          onSnooze5Min={handleSnoozeLiveAlarm}
+          onOpenSchedule={() => {
+            handleDismissLiveAlarm();
+            setEmployeeExternalNav({ id: Date.now(), section: 'jadwal' });
+          }}
+        />
+        <ShiftSwapConfirmationModal
+          isOpen={Boolean(incomingSwapRequest)}
+          swapRequest={incomingSwapRequest}
+          currentUser={currentUser}
+          variant="light"
+          onApprove={handleApproveIncomingSwap}
+          onReject={handleRejectIncomingSwap}
+          onClose={handleCloseIncomingSwapPopup}
+        />
         <ProcessingModal />
       </>
     );
@@ -539,6 +1012,7 @@ export default function App() {
           onOpenUpdateModal={() => setShowUpdateModal(true)}
           onOpenInvalidAttendanceModal={() => setShowInvalidAttendanceModal(true)}
           onOpenAssistenVerificationModal={() => setShowAssistenVerificationModal(true)}
+          onTestLiveAlarm={handleTestLiveAlarm}
           externalNav={ownerExternalNav}
         />
       </Suspense>
@@ -646,6 +1120,32 @@ export default function App() {
         }}
         onClose={handleCloseAssistenVerificationModal}
         onNotify={handleNotify}
+      />
+
+      {/* Global Live Shift Alarm Modal */}
+      <LiveShiftAlarmModal
+        isOpen={showLiveAlarmModal}
+        alarm={activeLiveAlarm}
+        currentUser={currentUser}
+        variant="dark"
+        isTestPreview={isTestLiveAlarm}
+        onDismiss={handleDismissLiveAlarm}
+        onSnooze5Min={handleSnoozeLiveAlarm}
+        onOpenSchedule={() => {
+          handleDismissLiveAlarm();
+          setOwnerExternalNav({ id: Date.now(), section: 'menu', storeModule: 'jadwal' });
+        }}
+      />
+
+      {/* Incoming Shift Swap Confirmation Pop-up */}
+      <ShiftSwapConfirmationModal
+        isOpen={Boolean(incomingSwapRequest)}
+        swapRequest={incomingSwapRequest}
+        currentUser={currentUser}
+        variant="dark"
+        onApprove={handleApproveIncomingSwap}
+        onReject={handleRejectIncomingSwap}
+        onClose={handleCloseIncomingSwapPopup}
       />
 
       {/* Global Processing HUD Popup */}

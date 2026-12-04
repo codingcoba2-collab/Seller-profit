@@ -20,7 +20,8 @@ import {
   Megaphone,
   Database,
   Layers,
-  Scissors
+  Scissors,
+  CalendarClock
 } from 'lucide-react';
 
 export type RoutePath =
@@ -45,6 +46,7 @@ export type RoutePath =
   | '/penjualan/laba-rugi'
   | '/penjualan/performa'
   | '/penjualan/kalkulasi-paket'
+  | '/penjualan/jadwal'
   // Kategori Keuangan
   | '/keuangan'
   | '/keuangan/gaji'
@@ -243,6 +245,16 @@ export const CATEGORIES: CategoryDefinition[] = [
         allowedRoles: ['owner', 'manager', 'investor', 'admin_toko', 'host', 'sortir', 'steam', 'bongkar_ball', 'assisten', 'training'],
         allEmployeesCanView: true,
       },
+      {
+        path: '/penjualan/jadwal',
+        title: 'Jadwal Shift & Alarm Live',
+        subtitle: 'Jadwal Minggu 1 & 2, alarm sebelum live & tukar jadwal shift',
+        badgeText: 'Jadwal Shift',
+        icon: CalendarClock,
+        iconColor: 'text-amber-400',
+        allowedRoles: ['owner', 'manager', 'investor', 'admin_toko', 'host', 'sortir', 'steam', 'bongkar_ball', 'assisten', 'training'],
+        allEmployeesCanView: true,
+      },
     ],
   },
   {
@@ -422,6 +434,11 @@ export function normalizePath(path: string): RoutePath {
     case '/kalkulasi-paket':
     case '/kalkulasi':
       return '/penjualan/kalkulasi-paket';
+    case '/penjualan/jadwal':
+    case '/penjualan/jadwal-shift':
+    case '/jadwal':
+    case '/jadwal-shift':
+      return '/penjualan/jadwal';
 
     // Keuangan
     case '/keuangan':
@@ -488,6 +505,7 @@ export function viewStateToPath(view: ViewState): RoutePath {
     case 'laba_rugi': return '/penjualan/laba-rugi';
     case 'index_performa': return '/penjualan/performa';
     case 'kalkulasi_paket': return '/penjualan/kalkulasi-paket';
+    case 'jadwal_shift': return '/penjualan/jadwal';
     case 'gaji': return '/keuangan/gaji';
     case 'cashflow': return '/keuangan/cashflow';
     case 'laba_bersih': return '/keuangan/laba-bersih';
@@ -546,7 +564,7 @@ export function isRouteAllowed(route: RoutePath, user: CurrentUser): boolean {
   }
 
   // Penjualan
-  if (route === '/penjualan/kehadiran' || route === '/penjualan/statistik' || route === '/penjualan/performa' || route === '/penjualan/kalkulasi-paket') {
+  if (route === '/penjualan/kehadiran' || route === '/penjualan/statistik' || route === '/penjualan/performa' || route === '/penjualan/kalkulasi-paket' || route === '/penjualan/jadwal') {
     return true;
   }
 
@@ -600,6 +618,7 @@ export function getPageTitle(route: RoutePath): string {
     case '/penjualan/laba-rugi': return 'Laporan & Laba Rugi Sesi';
     case '/penjualan/performa': return 'Index Performa & Efektivitas AI';
     case '/penjualan/kalkulasi-paket': return 'Kalkulasi Harga & Paket Terjual';
+    case '/penjualan/jadwal': return 'Jadwal Shift & Alarm Live';
     case '/keuangan': return 'Keuangan';
     case '/keuangan/gaji': return 'Slip Gaji & Insentif';
     case '/keuangan/cashflow': return 'Cashflow & Arus Kas Toko';

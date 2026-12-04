@@ -17,8 +17,30 @@ import {
   ChatMessage,
   StoreAnnouncement,
   TagihanRecord,
-  TagihanPaymentHistory
+  TagihanPaymentHistory,
+  StoreShiftSchedule,
+  ShiftSwapRequest,
+  ScheduleNotification,
+  LiveAlarmSettings,
+  ShiftOperationalHours,
+  ShiftWeekNumber,
+  ShiftSwapStatus,
+  ShiftSlotPosition,
+  ShiftPeriodKey,
+  WeekDayKey,
+  StoreAlarmAudio
 } from '../types';
+import {
+  SHIFT_SCHEDULE_SCHEMA_VERSION,
+  createDefaultShiftSchedule,
+  createDefaultShiftSlots,
+  clearAllShiftSlots,
+  DEFAULT_ALARM_SETTINGS,
+  DEFAULT_OPERATIONAL_HOURS,
+  getNextShiftOccurrenceDate,
+  formatShortIndonesianDate,
+  formatSlotShortLabel,
+} from '../utils/shiftSchedule';
 import { 
   db, 
   collection, 
@@ -67,6 +89,10 @@ const STORAGE_KEYS = {
   SYNCED_SALES: 'seller_profit_synced_sale_ids',
   CASHFLOW_DEMO_SEEDED_PREFIX: 'seller_profit_cashflow_demo_seeded_',
   DELETED_CHAT_PREFIX: 'seller_profit_deleted_chat_ids_',
+  SHIFT_SCHEDULES: 'seller_profit_shift_schedules',
+  SHIFT_SWAP_REQUESTS: 'seller_profit_shift_swap_requests',
+  SCHEDULE_NOTIFICATIONS: 'seller_profit_schedule_notifications',
+  ALARM_AUDIO: 'seller_profit_alarm_audio',
 };
 
 export type ManagedCollection =
@@ -82,7 +108,11 @@ export type ManagedCollection =
   | 'ball_data'
   | 'tagihan'
   | 'announcements'
-  | 'personal_expenses';
+  | 'personal_expenses'
+  | 'shift_schedules'
+  | 'shift_swap_requests'
+  | 'schedule_notifications'
+  | 'alarm_audio';
 
 interface ManagedCollectionConfig {
   storageKey: string;
@@ -225,6 +255,46 @@ const MANAGED_COLLECTION_CONFIG: Record<ManagedCollection, ManagedCollectionConf
     pendingDeletesKey: 'seller_profit_pending_deletes_personal_expenses',
     syncedIdsKey: 'seller_profit_synced_ids_personal_expenses',
     cloudSyncedFlagKey: 'seller_profit_cloud_init_personal_expenses',
+  },
+  shift_schedules: {
+    storageKey: STORAGE_KEYS.SHIFT_SCHEDULES,
+    notifyEvent: 'shift_schedules',
+    deletedKey: 'seller_profit_deleted_map_shift_schedules',
+    pendingAddsKey: 'seller_profit_pending_adds_shift_schedules',
+    pendingUpdatesKey: 'seller_profit_pending_updates_shift_schedules',
+    pendingDeletesKey: 'seller_profit_pending_deletes_shift_schedules',
+    syncedIdsKey: 'seller_profit_synced_ids_shift_schedules',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_shift_schedules',
+  },
+  shift_swap_requests: {
+    storageKey: STORAGE_KEYS.SHIFT_SWAP_REQUESTS,
+    notifyEvent: 'shift_swap_requests',
+    deletedKey: 'seller_profit_deleted_map_shift_swap_requests',
+    pendingAddsKey: 'seller_profit_pending_adds_shift_swap_requests',
+    pendingUpdatesKey: 'seller_profit_pending_updates_shift_swap_requests',
+    pendingDeletesKey: 'seller_profit_pending_deletes_shift_swap_requests',
+    syncedIdsKey: 'seller_profit_synced_ids_shift_swap_requests',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_shift_swap_requests',
+  },
+  schedule_notifications: {
+    storageKey: STORAGE_KEYS.SCHEDULE_NOTIFICATIONS,
+    notifyEvent: 'schedule_notifications',
+    deletedKey: 'seller_profit_deleted_map_schedule_notifications',
+    pendingAddsKey: 'seller_profit_pending_adds_schedule_notifications',
+    pendingUpdatesKey: 'seller_profit_pending_updates_schedule_notifications',
+    pendingDeletesKey: 'seller_profit_pending_deletes_schedule_notifications',
+    syncedIdsKey: 'seller_profit_synced_ids_schedule_notifications',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_schedule_notifications',
+  },
+  alarm_audio: {
+    storageKey: STORAGE_KEYS.ALARM_AUDIO,
+    notifyEvent: 'alarm_audio',
+    deletedKey: 'seller_profit_deleted_map_alarm_audio',
+    pendingAddsKey: 'seller_profit_pending_adds_alarm_audio',
+    pendingUpdatesKey: 'seller_profit_pending_updates_alarm_audio',
+    pendingDeletesKey: 'seller_profit_pending_deletes_alarm_audio',
+    syncedIdsKey: 'seller_profit_synced_ids_alarm_audio',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_alarm_audio',
   },
 };
 
@@ -1649,6 +1719,10 @@ export class StorageService {
         await this.syncManagedCollectionFromCloud<TagihanRecord>('tagihan', 'Sinkronisasi catatan tagihan');
         await this.syncManagedCollectionFromCloud<StoreAnnouncement>('announcements', 'Sinkronisasi pengumuman toko');
         await this.syncManagedCollectionFromCloud<PersonalExpenseRecord>('personal_expenses', 'Sinkronisasi keuangan pribadi');
+        await this.syncManagedCollectionFromCloud<StoreShiftSchedule>('shift_schedules', 'Sinkronisasi jadwal shift pegawai');
+        await this.syncManagedCollectionFromCloud<ShiftSwapRequest>('shift_swap_requests', 'Sinkronisasi tukar jadwal shift');
+        await this.syncManagedCollectionFromCloud<ScheduleNotification>('schedule_notifications', 'Sinkronisasi riwayat notifikasi jadwal');
+        await this.syncManagedCollectionFromCloud<StoreAlarmAudio>('alarm_audio', 'Sinkronisasi suara alarm custom');
 
         // Sync personal budget allocation for active store
         try {
@@ -1767,6 +1841,18 @@ export class StorageService {
       this.attachManagedRealtimeListener<PersonalExpenseRecord>('personal_expenses', 'Pembaruan realtime Keuangan Pribadi', {
         extraNotifyEvents: ['all'],
       });
+      this.attachManagedRealtimeListener<StoreShiftSchedule>('shift_schedules', 'Pembaruan realtime Jadwal Shift', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<ShiftSwapRequest>('shift_swap_requests', 'Pembaruan realtime Tukar Jadwal', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<ScheduleNotification>('schedule_notifications', 'Pembaruan realtime Notifikasi Jadwal', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<StoreAlarmAudio>('alarm_audio', 'Pembaruan realtime Suara Alarm Custom', {
+        extraNotifyEvents: ['all'],
+      });
 
       const targetStoreId = storeId || this.getCurrentUser()?.storeId;
       if (targetStoreId) {
@@ -1872,6 +1958,10 @@ export class StorageService {
         'tagihan',
         'announcements',
         'personal_expenses',
+        'shift_schedules',
+        'shift_swap_requests',
+        'schedule_notifications',
+        'alarm_audio',
       ];
       for (const col of storeScopedCols) {
         try {
@@ -1895,6 +1985,10 @@ export class StorageService {
       'tagihan',
       'announcements',
       'personal_expenses',
+      'shift_schedules',
+      'shift_swap_requests',
+      'schedule_notifications',
+      'alarm_audio',
     ];
     storeScopedCols.forEach(col => {
       const cfg = MANAGED_COLLECTION_CONFIG[col];
@@ -5068,5 +5162,548 @@ export class StorageService {
         await Promise.all(snap.docs.map(d => deleteDoc(d.ref).catch(() => {})));
       } catch {}
     }
+  }
+
+  // ==================== JADWAL SHIFT, TUKAR JADWAL & RIWAYAT NOTIFIKASI ====================
+
+  private static migratedEmptySchedulesSet: Set<string> = new Set();
+
+  static getShiftSchedule(storeId: string): StoreShiftSchedule {
+    const fallback = createDefaultShiftSchedule(storeId);
+    try {
+      const raw = this.safeGetItem(STORAGE_KEYS.SHIFT_SCHEDULES);
+      if (!raw) return fallback;
+      const deletedIds = this.getDeletedRecordIds('shift_schedules');
+      const all: StoreShiftSchedule[] = JSON.parse(raw);
+      if (!Array.isArray(all)) return fallback;
+      const found = all.find(
+        (s) => s && (s.storeId === storeId || s.id === storeId) && !deletedIds.has(s.id)
+      );
+      if (!found) return fallback;
+
+      const needsEmptyResetMigration = !found.schemaVersion || found.schemaVersion < SHIFT_SCHEDULE_SCHEMA_VERSION;
+      const resolvedSlots = needsEmptyResetMigration
+        ? createDefaultShiftSlots()
+        : Array.isArray(found.slots) && found.slots.length > 0
+        ? found.slots
+        : fallback.slots;
+
+      const normalized: StoreShiftSchedule = {
+        ...fallback,
+        ...found,
+        id: found.id || storeId,
+        storeId,
+        schemaVersion: SHIFT_SCHEDULE_SCHEMA_VERSION,
+        operationalHours: {
+          pagi: { ...DEFAULT_OPERATIONAL_HOURS.pagi, ...(found.operationalHours?.pagi || {}) },
+          siang: { ...DEFAULT_OPERATIONAL_HOURS.siang, ...(found.operationalHours?.siang || {}) },
+          malam: { ...DEFAULT_OPERATIONAL_HOURS.malam, ...(found.operationalHours?.malam || {}) },
+        },
+        alarmSettings: {
+          ...DEFAULT_ALARM_SETTINGS,
+          ...(found.alarmSettings || {}),
+          enabled: true, // Alarm sebelum live otomatis aktif dan tidak bisa dinonaktifkan
+          alarmShifts:
+            Array.isArray(found.alarmSettings?.alarmShifts) && found.alarmSettings.alarmShifts.length > 0
+              ? found.alarmSettings.alarmShifts
+              : [...DEFAULT_ALARM_SETTINGS.alarmShifts],
+        },
+        slots: resolvedSlots,
+      };
+
+      if (needsEmptyResetMigration && !this.migratedEmptySchedulesSet.has(storeId)) {
+        this.migratedEmptySchedulesSet.add(storeId);
+        setTimeout(() => {
+          try {
+            this.saveShiftSchedule(normalized);
+          } catch {}
+        }, 0);
+      }
+
+      return normalized;
+    } catch {
+      return fallback;
+    }
+  }
+
+  static saveShiftSchedule(schedule: StoreShiftSchedule): StoreShiftSchedule {
+    const nowIso = new Date().toISOString();
+    const record: StoreShiftSchedule = {
+      ...schedule,
+      id: schedule.id || schedule.storeId,
+      schemaVersion: SHIFT_SCHEDULE_SCHEMA_VERSION,
+      alarmSettings: {
+        ...DEFAULT_ALARM_SETTINGS,
+        ...(schedule.alarmSettings || {}),
+        enabled: true,
+      },
+      updatedAt: nowIso,
+      createdAt: schedule.createdAt || nowIso,
+    };
+    return this.upsertLocalRecord<StoreShiftSchedule>('shift_schedules', record);
+  }
+
+  static updateLiveAlarmSettings(
+    storeId: string,
+    updates: {
+      alarmSettings: LiveAlarmSettings;
+      operationalHours?: ShiftOperationalHours;
+      activeWeekMode?: 'auto' | 'manual';
+      selectedWeek?: ShiftWeekNumber;
+      cycleStartDate?: string;
+    },
+    actorName: string
+  ): StoreShiftSchedule {
+    const current = this.getShiftSchedule(storeId);
+    const next: StoreShiftSchedule = {
+      ...current,
+      schemaVersion: SHIFT_SCHEDULE_SCHEMA_VERSION,
+      alarmSettings: { ...updates.alarmSettings, enabled: true },
+      operationalHours: updates.operationalHours ? { ...updates.operationalHours } : current.operationalHours,
+      activeWeekMode: updates.activeWeekMode ?? current.activeWeekMode,
+      selectedWeek: updates.selectedWeek ?? current.selectedWeek,
+      cycleStartDate: updates.cycleStartDate ?? current.cycleStartDate,
+      updatedBy: actorName,
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = this.saveShiftSchedule(next);
+
+    this.addScheduleNotification({
+      storeId,
+      type: 'alarm_setting_updated',
+      title: 'Pengaturan Alarm & Jadwal Diperbarui Owner',
+      message: `${actorName} mengatur alarm live aktif ${saved.alarmSettings.minutesBeforeLive} menit sebelum sesi dimulai.`,
+      actorName,
+    });
+
+    return saved;
+  }
+
+  static clearShiftSchedule(storeId: string, actorName: string): StoreShiftSchedule {
+    const current = this.getShiftSchedule(storeId);
+    const next: StoreShiftSchedule = {
+      ...current,
+      schemaVersion: SHIFT_SCHEDULE_SCHEMA_VERSION,
+      slots: clearAllShiftSlots(current.slots),
+      updatedBy: actorName,
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = this.saveShiftSchedule(next);
+
+    this.addScheduleNotification({
+      storeId,
+      type: 'schedule_updated',
+      title: 'Semua Jadwal Shift Dikosongkan Owner',
+      message: `${actorName} menghapus semua jadwal shift untuk diinput ulang.`,
+      actorName,
+    });
+
+    return saved;
+  }
+
+  static getAlarmAudio(storeId: string): StoreAlarmAudio | null {
+    try {
+      const raw = this.safeGetItem(STORAGE_KEYS.ALARM_AUDIO);
+      if (!raw) return null;
+      const deletedIds = this.getDeletedRecordIds('alarm_audio');
+      const all: StoreAlarmAudio[] = JSON.parse(raw);
+      if (!Array.isArray(all)) return null;
+      const found = all.find(
+        (a) => a && (a.storeId === storeId || a.id === storeId) && !deletedIds.has(a.id)
+      );
+      return found || null;
+    } catch {
+      return null;
+    }
+  }
+
+  static saveAlarmAudio(
+    storeId: string,
+    payload: {
+      audioDataUrl: string;
+      audioName: string;
+      mimeType?: string;
+      durationSec?: number;
+    },
+    actorName: string
+  ): StoreAlarmAudio {
+    const nowIso = new Date().toISOString();
+    const existing = this.getAlarmAudio(storeId);
+    const record: StoreAlarmAudio = {
+      id: storeId,
+      storeId,
+      audioDataUrl: payload.audioDataUrl,
+      audioName: payload.audioName,
+      mimeType: payload.mimeType,
+      durationSec: payload.durationSec,
+      updatedBy: actorName,
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+    const saved = this.upsertLocalRecord<StoreAlarmAudio>('alarm_audio', record, { isNew: !existing });
+
+    // Sync alarmSettings mode & name on shift schedule
+    const curSched = this.getShiftSchedule(storeId);
+    this.saveShiftSchedule({
+      ...curSched,
+      alarmSettings: {
+        ...curSched.alarmSettings,
+        alarmSoundMode: 'custom',
+        customAudioName: payload.audioName,
+        updatedBy: actorName,
+        updatedAt: nowIso,
+      },
+      updatedBy: actorName,
+    });
+
+    this.addScheduleNotification({
+      storeId,
+      type: 'alarm_setting_updated',
+      title: 'Suara Alarm Custom Diperbarui Owner',
+      message: `${actorName} memasang suara alarm khusus "${payload.audioName}".`,
+      actorName,
+    });
+
+    return saved;
+  }
+
+  static deleteAlarmAudio(storeId: string, actorName: string): void {
+    const existing = this.getAlarmAudio(storeId);
+    if (existing) {
+      this.deleteLocalAndCloudRecord<StoreAlarmAudio>('alarm_audio', existing.id);
+    }
+    const curSched = this.getShiftSchedule(storeId);
+    if (curSched.alarmSettings.alarmSoundMode === 'custom' || curSched.alarmSettings.customAudioName) {
+      this.saveShiftSchedule({
+        ...curSched,
+        alarmSettings: {
+          ...curSched.alarmSettings,
+          alarmSoundMode: 'default',
+          customAudioName: '',
+          updatedBy: actorName,
+          updatedAt: new Date().toISOString(),
+        },
+        updatedBy: actorName,
+      });
+    }
+  }
+
+  static getShiftSwapRequests(storeId: string): ShiftSwapRequest[] {
+    try {
+      const raw = this.safeGetItem(STORAGE_KEYS.SHIFT_SWAP_REQUESTS);
+      if (!raw) return [];
+      const deletedIds = this.getDeletedRecordIds('shift_swap_requests');
+      const all: ShiftSwapRequest[] = JSON.parse(raw);
+      if (!Array.isArray(all)) return [];
+      return all
+        .filter((r) => r && r.storeId === storeId && !deletedIds.has(r.id))
+        .sort((a, b) => Date.parse(b.createdAt || b.updatedAt || '') - Date.parse(a.createdAt || a.updatedAt || ''));
+    } catch {
+      return [];
+    }
+  }
+
+  static createShiftSwapRequest(input: {
+    storeId: string;
+    swapType: 'swap_slot' | 'takeover_slot';
+    fromWeek: ShiftWeekNumber;
+    fromDay: WeekDayKey;
+    fromShift: ShiftPeriodKey;
+    fromPosition: ShiftSlotPosition;
+    fromStaffName: string;
+    fromEmployeeId?: string;
+    fromRoleLabel?: string;
+    toWeek?: ShiftWeekNumber;
+    toDay?: WeekDayKey;
+    toShift?: ShiftPeriodKey;
+    toPosition?: ShiftSlotPosition;
+    toStaffName: string;
+    toEmployeeId?: string;
+    toRoleLabel?: string;
+    approverStaffName?: string;
+    approverEmployeeId?: string;
+    effectiveDate?: string;
+    toEffectiveDate?: string;
+    reason?: string;
+    requestedByUserId: string;
+    requestedByName: string;
+    ruleWarnings?: string[];
+  }): ShiftSwapRequest {
+    const nowIso = new Date().toISOString();
+    const id = `swap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const curSched = this.getShiftSchedule(input.storeId);
+    const fallbackEffDate =
+      input.effectiveDate ||
+      getNextShiftOccurrenceDate(curSched, input.fromWeek, input.fromDay, input.fromShift);
+    const fallbackToEffDate =
+      input.swapType === 'swap_slot' && input.toWeek && input.toDay && input.toShift
+        ? input.toEffectiveDate ||
+          getNextShiftOccurrenceDate(curSched, input.toWeek, input.toDay, input.toShift)
+        : undefined;
+    const expiresAfterDate =
+      fallbackToEffDate && fallbackToEffDate > fallbackEffDate ? fallbackToEffDate : fallbackEffDate;
+
+    const approverStaffName = input.approverStaffName || input.toStaffName;
+    const approverEmployeeId = input.approverEmployeeId || input.toEmployeeId;
+
+    const record: ShiftSwapRequest = {
+      id,
+      storeId: input.storeId,
+      status: 'pending',
+      swapType: input.swapType,
+      isTemporary: true,
+      effectiveDate: fallbackEffDate,
+      toEffectiveDate: fallbackToEffDate,
+      expiresAfterDate,
+      fromWeek: input.fromWeek,
+      fromDay: input.fromDay,
+      fromShift: input.fromShift,
+      fromPosition: input.fromPosition,
+      fromStaffName: input.fromStaffName,
+      fromEmployeeId: input.fromEmployeeId,
+      fromRoleLabel: input.fromRoleLabel,
+      toWeek: input.toWeek,
+      toDay: input.toDay,
+      toShift: input.toShift,
+      toPosition: input.toPosition,
+      toStaffName: input.toStaffName,
+      toEmployeeId: input.toEmployeeId,
+      toRoleLabel: input.toRoleLabel,
+      approverStaffName,
+      approverEmployeeId,
+      reason: input.reason?.trim() || '',
+      requestedByUserId: input.requestedByUserId,
+      requestedByName: input.requestedByName,
+      ruleWarnings: input.ruleWarnings || [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const saved = this.upsertLocalRecord<ShiftSwapRequest>('shift_swap_requests', record, { isNew: true });
+
+    const fromLabel = formatSlotShortLabel(input.fromWeek, input.fromDay, input.fromShift, input.fromRoleLabel);
+    const toLabel =
+      input.swapType === 'swap_slot' && input.toWeek && input.toDay && input.toShift
+        ? formatSlotShortLabel(input.toWeek, input.toDay, input.toShift, input.toRoleLabel)
+        : `menggantikan shift ${fromLabel}`;
+    const prettyFromDate = formatShortIndonesianDate(fallbackEffDate, true);
+    const prettyToDate = fallbackToEffDate ? formatShortIndonesianDate(fallbackToEffDate, true) : '';
+    const tempDateNote =
+      prettyToDate && fallbackToEffDate !== fallbackEffDate
+        ? `sesi ${prettyFromDate} ⇄ ${prettyToDate}`
+        : `sesi ${prettyFromDate}`;
+    const isCoverOffer =
+      input.swapType === 'takeover_slot' &&
+      ((approverEmployeeId && approverEmployeeId === input.fromEmployeeId) ||
+        approverStaffName === input.fromStaffName);
+
+    this.addScheduleNotification({
+      storeId: input.storeId,
+      type: 'swap_request',
+      title: `Permintaan Tukar Jadwal dari ${input.requestedByName || input.fromStaffName}`,
+      message:
+        input.swapType === 'swap_slot'
+          ? `${input.fromStaffName} mengajukan tukar jadwal (${tempDateNote}) dengan ${input.toStaffName} (${toLabel}). Menunggu konfirmasi ${approverStaffName}.`
+          : isCoverOffer
+          ? `${input.requestedByName || input.toStaffName} mengajukan untuk menggantikan jadwal ${approverStaffName} (${tempDateNote}). Menunggu konfirmasi ${approverStaffName}.`
+          : `${input.fromStaffName} meminta ${input.toStaffName} menggantikan (${tempDateNote}). Menunggu konfirmasi ${approverStaffName}.`,
+      actorName: input.requestedByName,
+      targetStaffName: approverStaffName,
+      targetEmployeeId: approverEmployeeId,
+      relatedSwapId: saved.id,
+      week: input.fromWeek,
+      day: input.fromDay,
+      shift: input.fromShift,
+    });
+
+    return saved;
+  }
+
+  static respondToShiftSwapRequest(input: {
+    storeId: string;
+    swapId: string;
+    status: Exclude<ShiftSwapStatus, 'pending'>;
+    responderUserId: string;
+    responderName: string;
+    responseNote?: string;
+  }): { request: ShiftSwapRequest | null; schedule?: StoreShiftSchedule } {
+    const existing = this.getShiftSwapRequests(input.storeId).find((r) => r.id === input.swapId);
+    if (!existing) return { request: null };
+
+    const nowIso = new Date().toISOString();
+    const curSched = this.getShiftSchedule(input.storeId);
+    const effDate =
+      existing.effectiveDate ||
+      getNextShiftOccurrenceDate(curSched, existing.fromWeek, existing.fromDay, existing.fromShift);
+    const toEffDate =
+      existing.swapType === 'swap_slot' && existing.toWeek && existing.toDay && existing.toShift
+        ? existing.toEffectiveDate ||
+          getNextShiftOccurrenceDate(curSched, existing.toWeek, existing.toDay, existing.toShift)
+        : existing.toEffectiveDate;
+    const expDate =
+      existing.expiresAfterDate ||
+      (toEffDate && toEffDate > effDate ? toEffDate : effDate);
+
+    const updatedReq: ShiftSwapRequest = {
+      ...existing,
+      isTemporary: true,
+      effectiveDate: effDate,
+      toEffectiveDate: toEffDate,
+      expiresAfterDate: expDate,
+      status: input.status,
+      respondedByUserId: input.responderUserId,
+      respondedByName: input.responderName,
+      respondedAt: nowIso,
+      responseNote: input.responseNote?.trim() || '',
+      updatedAt: nowIso,
+    };
+
+    const savedReq = this.upsertLocalRecord<ShiftSwapRequest>('shift_swap_requests', updatedReq, { isNew: false });
+
+    const fromLabel = formatSlotShortLabel(
+      existing.fromWeek,
+      existing.fromDay,
+      existing.fromShift,
+      existing.fromRoleLabel
+    );
+    const requesterEmpId =
+      existing.requestedByUserId && !existing.requestedByUserId.startsWith('owner-')
+        ? existing.requestedByUserId
+        : existing.fromEmployeeId;
+    const approverName = existing.approverStaffName || existing.toStaffName;
+
+    if (input.status === 'approved') {
+      const prettyFrom = formatShortIndonesianDate(effDate, true);
+      const prettyTo = toEffDate ? formatShortIndonesianDate(toEffDate, true) : '';
+      const dateInfo =
+        prettyTo && toEffDate !== effDate
+          ? `${prettyFrom} ⇄ ${prettyTo}`
+          : prettyFrom;
+
+      this.addScheduleNotification({
+        storeId: input.storeId,
+        type: 'swap_approved',
+        title: `Tukar Jadwal Disetujui (${existing.fromStaffName} ⇄ ${existing.toStaffName})`,
+        message: `${input.responderName} menyetujui tukar jadwal (${dateInfo}). Jadwal berubah sementara dan otomatis kembali ke asli setelah sesi selesai.`,
+        actorName: input.responderName,
+        targetStaffName: existing.requestedByName || existing.fromStaffName,
+        targetEmployeeId: requesterEmpId,
+        relatedSwapId: savedReq.id,
+        week: existing.fromWeek,
+        day: existing.fromDay,
+        shift: existing.fromShift,
+      });
+    } else if (input.status === 'rejected') {
+      this.addScheduleNotification({
+        storeId: input.storeId,
+        type: 'swap_rejected',
+        title: `Tukar Jadwal Ditolak oleh ${input.responderName}`,
+        message: `${input.responderName} menolak pengajuan tukar jadwal ${fromLabel}${
+          input.responseNote?.trim() ? ` (Catatan: ${input.responseNote.trim()})` : ''
+        }.`,
+        actorName: input.responderName,
+        targetStaffName: existing.requestedByName || existing.fromStaffName,
+        targetEmployeeId: requesterEmpId,
+        relatedSwapId: savedReq.id,
+        week: existing.fromWeek,
+        day: existing.fromDay,
+        shift: existing.fromShift,
+      });
+    } else if (input.status === 'cancelled') {
+      this.addScheduleNotification({
+        storeId: input.storeId,
+        type: 'swap_cancelled',
+        title: `Tukar Jadwal Sementara Dibatalkan`,
+        message: `${input.responderName} membatalkan tukar jadwal sementara ${fromLabel} dengan ${approverName}.`,
+        actorName: input.responderName,
+        targetStaffName: approverName,
+        targetEmployeeId: existing.approverEmployeeId || existing.toEmployeeId,
+        relatedSwapId: savedReq.id,
+        week: existing.fromWeek,
+        day: existing.fromDay,
+        shift: existing.fromShift,
+      });
+    }
+
+    return { request: savedReq, schedule: curSched };
+  }
+
+  static getScheduleNotifications(storeId: string): ScheduleNotification[] {
+    try {
+      const raw = this.safeGetItem(STORAGE_KEYS.SCHEDULE_NOTIFICATIONS);
+      if (!raw) return [];
+      const deletedIds = this.getDeletedRecordIds('schedule_notifications');
+      const all: ScheduleNotification[] = JSON.parse(raw);
+      if (!Array.isArray(all)) return [];
+      return all
+        .filter((n) => n && n.storeId === storeId && !deletedIds.has(n.id))
+        .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+    } catch {
+      return [];
+    }
+  }
+
+  static addScheduleNotification(
+    input: Omit<ScheduleNotification, 'id' | 'createdAt' | 'updatedAt' | 'readBy'> & { id?: string }
+  ): ScheduleNotification {
+    const existingList = this.getScheduleNotifications(input.storeId);
+    if (input.alarmKey) {
+      const dup = existingList.find((n) => n.alarmKey === input.alarmKey);
+      if (dup) return dup;
+    }
+
+    const nowIso = new Date().toISOString();
+    const record: ScheduleNotification = {
+      ...input,
+      id: input.id || `sched-notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      readBy: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    return this.upsertLocalRecord<ScheduleNotification>('schedule_notifications', record, { isNew: true });
+  }
+
+  static markScheduleNotificationRead(storeId: string, notifId: string, userKey: string): void {
+    const list = this.getScheduleNotifications(storeId);
+    const target = list.find((n) => n.id === notifId);
+    if (!target) return;
+    const readSet = new Set(target.readBy || []);
+    if (readSet.has(userKey)) return;
+    readSet.add(userKey);
+    this.upsertLocalRecord<ScheduleNotification>(
+      'schedule_notifications',
+      {
+        ...target,
+        readBy: Array.from(readSet),
+        updatedAt: new Date().toISOString(),
+      },
+      { isNew: false }
+    );
+  }
+
+  static markAllScheduleNotificationsRead(storeId: string, userKey: string): void {
+    const list = this.getScheduleNotifications(storeId);
+    const nowIso = new Date().toISOString();
+    list.forEach((n) => {
+      const readSet = new Set(n.readBy || []);
+      if (!readSet.has(userKey)) {
+        readSet.add(userKey);
+        this.upsertLocalRecord<ScheduleNotification>(
+          'schedule_notifications',
+          {
+            ...n,
+            readBy: Array.from(readSet),
+            updatedAt: nowIso,
+          },
+          { isNew: false }
+        );
+      }
+    });
+  }
+
+  static deleteScheduleNotification(storeId: string, notifId: string): void {
+    const target = this.getScheduleNotifications(storeId).find((n) => n.id === notifId);
+    if (!target) return;
+    this.deleteLocalAndCloudRecord<ScheduleNotification>('schedule_notifications', notifId);
   }
 }

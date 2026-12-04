@@ -63,7 +63,7 @@ export default defineConfig(() => {
       versionManifestPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'alarm-sw.js'],
         manifest: {
           id: '/',
           name: 'Seller Profit',
@@ -103,6 +103,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['/alarm-sw.js'],
           globPatterns: ['**/*.{js,css,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/version.json', '**/index.html'],
           cleanupOutdatedCaches: true,

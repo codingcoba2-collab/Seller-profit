@@ -3,10 +3,15 @@ import {
   AttendanceRecord,
   CurrentUser,
   SalesRecord,
+  ShiftSwapRequest,
   SteamSortirRecord,
   StoreAnnouncement,
 } from '../../types';
 import { StorageService } from '../../services/storage';
+import { SoundFx } from '../../services/soundFx';
+import { alarmPushService } from '../../services/alarmPushService';
+import { HeaderInboxButton, NotificationInboxModal } from '../../components/NotificationInboxModal';
+import { ShiftSwapConfirmationModal } from '../../components/ShiftSwapConfirmationModal';
 import { resolveCurrentEmployeeProfile } from '../../utils/employeeSalary';
 import {
   PendingAssistenVerificationItem,
@@ -31,10 +36,17 @@ import {
   EmployeeDataViews,
 } from './EmployeeDataViews';
 import { EmployeeGajiView } from './EmployeeGajiView';
+import { JadwalShiftView } from '../JadwalShiftView';
+import {
+  doesUserMatchStaffName,
+  getEffectiveSlotsForDate,
+  resolveActiveWeek,
+} from '../../utils/shiftSchedule';
 import {
   ArrowLeft,
   BarChart3,
   CalendarCheck,
+  CalendarClock,
   ChevronRight,
   Database,
   Download,
@@ -53,7 +65,12 @@ import {
   Wallet,
 } from 'lucide-react';
 
-type PortalSection = 'home' | 'input' | 'data' | 'gaji';
+export type PortalSection = 'home' | 'input' | 'data' | 'gaji' | 'jadwal';
+
+export interface EmployeeExternalNavRequest {
+  id: number;
+  section: PortalSection;
+}
 
 interface EmployeePortalViewProps {
   currentUser: CurrentUser;
@@ -62,6 +79,7 @@ interface EmployeePortalViewProps {
   onOpenLogout: () => void;
   onOpenInstallGuide?: () => void;
   onOpenUpdateModal?: () => void;
+  externalNav?: EmployeeExternalNavRequest | null;
 }
 
 export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
@@ -71,6 +89,7 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
   onOpenLogout,
   onOpenInstallGuide,
   onOpenUpdateModal,
+  externalNav,
 }) => {
   const storeId = currentUser.storeId;
   const todayStr = getTodayString();
@@ -88,6 +107,8 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
   const [announcements, setAnnouncements] = useState<StoreAnnouncement[]>(() =>
     StorageService.getActiveAnnouncements(storeId)
   );
+  const [showInboxModal, setShowInboxModal] = useState(false);
+  const [inboxSwapConfirm, setInboxSwapConfirm] = useState<ShiftSwapRequest | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
@@ -99,6 +120,13 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
     const unsub = StorageService.subscribe(refresh);
     return () => unsub();
   }, [storeId]);
+
+  useEffect(() => {
+    if (!externalNav) return;
+    clearEditing();
+    setSection(externalNav.section);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [externalNav]);
 
   const employeeProfile = useMemo(
     () => resolveCurrentEmployeeProfile(currentUser),
@@ -173,6 +201,32 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
     setSection('gaji');
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
+
+  const openJadwalSection = () => {
+    clearEditing();
+    setSection('jadwal');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const scheduleSummary = useMemo(() => {
+    const sched = StorageService.getShiftSchedule(storeId);
+    const swaps = StorageService.getShiftSwapRequests(storeId);
+    const activeWeek = resolveActiveWeek(sched);
+    const effectiveToday = getEffectiveSlotsForDate(sched, swaps, new Date());
+    const todayMySlots = effectiveToday.filter(
+      (s) =>
+        !s.isLibur &&
+        (doesUserMatchStaffName(currentUser, s.primaryStaffName, s.primaryEmployeeId) ||
+          Boolean(
+            s.adminStaffName &&
+              doesUserMatchStaffName(currentUser, s.adminStaffName, s.adminEmployeeId)
+          ))
+    );
+    return {
+      activeWeek,
+      todayMySlots,
+    };
+  }, [storeId, currentUser, refreshTick]);
 
   const latestAnnouncement = announcements[0];
 
@@ -312,6 +366,7 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                 { key: 'home', label: 'Beranda' },
                 { key: 'input', label: 'Input' },
                 { key: 'data', label: 'Data' },
+                { key: 'jadwal', label: 'Jadwal' },
                 { key: 'gaji', label: 'Gaji' },
               ] as { key: PortalSection; label: string }[]
             ).map((nav) => {
@@ -335,15 +390,19 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                       openDataMenu();
                       return;
                     }
+                    if (nav.key === 'jadwal') {
+                      openJadwalSection();
+                      return;
+                    }
                     openGajiSection();
                   }}
-                  className={`px-3.5 py-2 text-sm font-semibold transition whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+                  className={`px-3.5 py-2 text-sm font-semibold transition whitespace-nowrap shrink-0 cursor-pointer border-b-2 inline-flex items-center gap-1.5 ${
                     isActive
                       ? 'border-blue-600 text-blue-600'
                       : 'border-transparent text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {nav.label}
+                  <span>{nav.label}</span>
                 </button>
               );
             })}
@@ -351,6 +410,13 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
 
           {/* Right Zone */}
           <div className="flex items-center gap-2 shrink-0">
+            <HeaderInboxButton
+              storeId={storeId}
+              currentUser={currentUser}
+              theme="light"
+              onClick={() => setShowInboxModal(true)}
+            />
+
             {onOpenUpdateModal && (
               <button
                 type="button"
@@ -561,6 +627,35 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                       </div>
                     </div>
                     <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 whitespace-nowrap shrink-0">
+                      <span className="hidden sm:inline">Buka</span>
+                      <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
+                    </div>
+                  </button>
+
+                  {/* 4. JADWAL SHIFT & TUKAR JADWAL */}
+                  <button
+                    type="button"
+                    onClick={openJadwalSection}
+                    className="group w-full bg-white border border-slate-200 hover:border-amber-500 hover:shadow-sm rounded-2xl px-4 py-4 text-left transition cursor-pointer flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center shrink-0">
+                        <CalendarClock className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-amber-600 transition">
+                          Jadwal Shift
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5 truncate">
+                          {scheduleSummary.todayMySlots.length > 0
+                            ? `Minggu ${scheduleSummary.activeWeek} • Hari ini Anda shift ${scheduleSummary.todayMySlots
+                                .map((s) => s.shift.toUpperCase())
+                                .join(', ')}`
+                            : `Minggu ${scheduleSummary.activeWeek} • Cek jadwal shift, alarm live & ajukan tukar jadwal`}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 whitespace-nowrap shrink-0">
                       <span className="hidden sm:inline">Buka</span>
                       <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
                     </div>
@@ -808,18 +903,27 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
         )}
 
         {section === 'gaji' && <EmployeeGajiView currentUser={currentUser} />}
+
+        {section === 'jadwal' && (
+          <JadwalShiftView
+            currentUser={currentUser}
+            onNotify={onNotify}
+            theme="light"
+          />
+        )}
       </main>
 
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Navigasi Utama Pegawai"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white border-t border-slate-200 grid grid-cols-4"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white border-t border-slate-200 grid grid-cols-5"
       >
         {(
           [
             { key: 'home', label: 'Beranda', icon: Home },
             { key: 'input', label: 'Input', icon: PlusCircle },
             { key: 'data', label: 'Data', icon: Database },
+            { key: 'jadwal', label: 'Jadwal', icon: CalendarClock },
             { key: 'gaji', label: 'Gaji', icon: Wallet },
           ] as {
             key: PortalSection;
@@ -848,9 +952,13 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                   openDataMenu();
                   return;
                 }
+                if (item.key === 'jadwal') {
+                  openJadwalSection();
+                  return;
+                }
                 openGajiSection();
               }}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition cursor-pointer ${
                 isActive ? 'text-blue-600' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
@@ -860,6 +968,91 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
           );
         })}
       </nav>
+
+      {/* Top-Right Global Notification Inbox Modal */}
+      <NotificationInboxModal
+        isOpen={showInboxModal}
+        onClose={() => setShowInboxModal(false)}
+        currentUser={currentUser}
+        theme="light"
+        onNotify={onNotify}
+        onOpenJadwal={openJadwalSection}
+        onOpenSwapConfirm={(swap) => setInboxSwapConfirm(swap)}
+      />
+
+      {/* Shift Swap Confirmation from Inbox */}
+      <ShiftSwapConfirmationModal
+        isOpen={Boolean(inboxSwapConfirm)}
+        swapRequest={inboxSwapConfirm}
+        currentUser={currentUser}
+        variant="light"
+        onApprove={(swapId, responseNote) => {
+          const res = StorageService.respondToShiftSwapRequest({
+            storeId,
+            swapId,
+            status: 'approved',
+            responderUserId: currentUser.id,
+            responderName: currentUser.name || currentUser.username,
+            responseNote,
+          });
+          if (res.request) {
+            const latestSwaps = StorageService.getShiftSwapRequests(storeId).filter(
+              (r) => r.status === 'approved'
+            );
+            SoundFx.playSuccessSound();
+            onNotify(
+              'Tukar jadwal sementara disetujui! Jadwal otomatis kembali ke asli setelah selesai.',
+              'success'
+            );
+            alarmPushService.syncAlarmStateToServiceWorker(
+              storeId,
+              res.schedule || StorageService.getShiftSchedule(storeId),
+              currentUser,
+              latestSwaps
+            );
+          }
+          setInboxSwapConfirm(null);
+        }}
+        onReject={(swapId, responseNote) => {
+          const res = StorageService.respondToShiftSwapRequest({
+            storeId,
+            swapId,
+            status: 'rejected',
+            responderUserId: currentUser.id,
+            responderName: currentUser.name || currentUser.username,
+            responseNote,
+          });
+          if (res.request) {
+            SoundFx.playRobotErrorSound();
+            onNotify('Pengajuan tukar jadwal ditolak.', 'info');
+          }
+          setInboxSwapConfirm(null);
+        }}
+        onCancelRequest={(swapId) => {
+          const res = StorageService.respondToShiftSwapRequest({
+            storeId,
+            swapId,
+            status: 'cancelled',
+            responderUserId: currentUser.id,
+            responderName: currentUser.name || currentUser.username,
+            responseNote: 'Dibatalkan oleh pengaju.',
+          });
+          if (res.request) {
+            const latestSwaps = StorageService.getShiftSwapRequests(storeId).filter(
+              (r) => r.status === 'approved'
+            );
+            alarmPushService.syncAlarmStateToServiceWorker(
+              storeId,
+              res.schedule || StorageService.getShiftSchedule(storeId),
+              currentUser,
+              latestSwaps
+            );
+            onNotify('Pengajuan tukar jadwal dibatalkan.', 'info');
+          }
+          setInboxSwapConfirm(null);
+        }}
+        onClose={() => setInboxSwapConfirm(null)}
+      />
     </div>
   );
 };

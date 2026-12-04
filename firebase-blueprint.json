@@ -195,6 +195,93 @@
         "date": { "type": "string" }
       },
       "required": ["id", "storeId", "amount", "date"]
+    },
+    "ShiftSchedule": {
+      "title": "ShiftSchedule",
+      "description": "Store two-week shift schedule, operational hours, and owner-configured live alarm settings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "storeId": { "type": "string" },
+        "schemaVersion": { "type": "number" },
+        "activeWeekMode": { "type": "string" },
+        "selectedWeek": { "type": "number" },
+        "cycleStartDate": { "type": "string" },
+        "operationalHours": { "type": "object" },
+        "alarmSettings": { "type": "object" },
+        "slots": { "type": "array" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "storeId", "slots"]
+    },
+    "AlarmAudio": {
+      "title": "AlarmAudio",
+      "description": "Owner-uploaded or recorded custom alarm audio per store",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "storeId": { "type": "string" },
+        "audioDataUrl": { "type": "string" },
+        "audioName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "durationSec": { "type": "number" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "storeId", "audioDataUrl", "audioName"]
+    },
+    "ShiftSwapRequest": {
+      "title": "ShiftSwapRequest",
+      "description": "Shift swap requests between staff with target confirmation status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "storeId": { "type": "string" },
+        "swapType": { "type": "string" },
+        "fromWeek": { "type": "number" },
+        "fromDay": { "type": "string" },
+        "fromShift": { "type": "string" },
+        "fromPosition": { "type": "string" },
+        "fromStaffName": { "type": "string" },
+        "toStaffName": { "type": "string" },
+        "status": { "type": "string" },
+        "isTemporary": { "type": "boolean" },
+        "effectiveDate": { "type": "string" },
+        "toEffectiveDate": { "type": "string" },
+        "expiresAfterDate": { "type": "string" },
+        "reason": { "type": "string" },
+        "requestedByUserId": { "type": "string" },
+        "requestedByName": { "type": "string" },
+        "approverStaffName": { "type": "string" },
+        "approverEmployeeId": { "type": "string" },
+        "respondedByName": { "type": "string" },
+        "respondedAt": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "storeId", "fromStaffName", "toStaffName", "status"]
+    },
+    "ScheduleNotification": {
+      "title": "ScheduleNotification",
+      "description": "Notification history for live alarms, shift swaps, and schedule updates",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "storeId": { "type": "string" },
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "targetStaffName": { "type": "string" },
+        "actorName": { "type": "string" },
+        "relatedSwapId": { "type": "string" },
+        "isReadByIds": { "type": "array" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "storeId", "type", "title", "message"]
     }
   },
   "firestore": {
@@ -241,6 +328,22 @@
     "/personal_expenses/{expenseId}": {
       "schema": "PersonalExpense",
       "description": "Owner personal expense records"
+    },
+    "/shift_schedules/{scheduleId}": {
+      "schema": "ShiftSchedule",
+      "description": "Store two-week shift roster, operational hours, and live alarm settings"
+    },
+    "/shift_swap_requests/{swapId}": {
+      "schema": "ShiftSwapRequest",
+      "description": "Shift swap requests and confirmation statuses"
+    },
+    "/schedule_notifications/{notificationId}": {
+      "schema": "ScheduleNotification",
+      "description": "History of live shift alarms and schedule swap notifications"
+    },
+    "/alarm_audio/{audioId}": {
+      "schema": "AlarmAudio",
+      "description": "Owner custom alarm audio data per store"
     }
   }
 }

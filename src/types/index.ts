@@ -505,8 +505,154 @@ export type ViewState =
   | 'laba_bersih'       // Keuangan: Laporan Laba Bersih Toko
   | 'keuangan_pribadi' // Keuangan: Cashflow & Keuangan Pribadi
   | 'kalkulasi_paket'  // Penjualan / AI: Kalkulasi Harga & Paket Terjual
+  | 'jadwal_shift'     // Penjualan / Operasional: Jadwal Shift Minggu 1 & 2, Alarm Live & Tukar Jadwal
   | 'live_chat'        // Informasi: Live Chat Tim Real-Time
   | 'pengumuman';      // Informasi: Pengumuman Penting Owner (Live Info)
+
+export type ShiftPeriodKey = 'pagi' | 'siang' | 'malam';
+
+export type WeekDayKey = 'senin' | 'selasa' | 'rabu' | 'kamis' | 'jumat' | 'sabtu' | 'minggu';
+
+export type ShiftWeekNumber = 1 | 2;
+
+export type ShiftSlotPosition = 'primary' | 'admin';
+
+export interface ShiftTimeRange {
+  start: string; // HH:mm e.g. '06:00'
+  end: string;   // HH:mm e.g. '12:00'
+  label: string; // 'Pagi' | 'Siang' | 'Malam'
+}
+
+export interface ShiftOperationalHours {
+  pagi: ShiftTimeRange;
+  siang: ShiftTimeRange;
+  malam: ShiftTimeRange;
+}
+
+export type AlarmSoundMode = 'default' | 'bell' | 'custom';
+
+export interface LiveAlarmSettings {
+  enabled: boolean;
+  minutesBeforeLive: number; // Menit sebelum jam mulai shift/live
+  soundEnabled: boolean;
+  voiceAnnouncementEnabled: boolean;
+  alarmSoundMode?: AlarmSoundMode;
+  customAudioName?: string;
+  alarmShifts: ShiftPeriodKey[];
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface StoreAlarmAudio {
+  id: string; // storeId
+  storeId: string;
+  audioDataUrl: string;
+  audioName: string;
+  mimeType?: string;
+  durationSec?: number;
+  updatedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ShiftAssignmentSlot {
+  id: string; // e.g. 'w1-senin-pagi'
+  week: ShiftWeekNumber;
+  day: WeekDayKey;
+  shift: ShiftPeriodKey;
+  isLibur?: boolean;
+  primaryStaffName: string; // Nama petugas yang diinput Owner
+  primaryEmployeeId?: string;
+  primaryRoleLabel: string; // 'Shift Pagi' | 'Host' | 'Libur' | dll
+  adminStaffName?: string; // Opsional admin shift
+  adminEmployeeId?: string;
+  noAdminNote?: string;
+}
+
+export interface StoreShiftSchedule {
+  id: string; // storeId
+  storeId: string;
+  schemaVersion?: number;
+  activeWeekMode: 'auto' | 'manual';
+  selectedWeek: ShiftWeekNumber;
+  cycleStartDate: string; // YYYY-MM-DD (Senin awal siklus)
+  operationalHours: ShiftOperationalHours;
+  alarmSettings: LiveAlarmSettings;
+  slots: ShiftAssignmentSlot[];
+  updatedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type ShiftSwapStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export interface ShiftSwapRequest {
+  id: string;
+  storeId: string;
+  swapType: 'swap_slot' | 'takeover_slot';
+  fromWeek: ShiftWeekNumber;
+  fromDay: WeekDayKey;
+  fromShift: ShiftPeriodKey;
+  fromPosition: ShiftSlotPosition;
+  fromStaffName: string;
+  fromEmployeeId?: string;
+  fromRoleLabel?: string;
+  toWeek?: ShiftWeekNumber;
+  toDay?: WeekDayKey;
+  toShift?: ShiftPeriodKey;
+  toPosition?: ShiftSlotPosition;
+  toStaffName: string;
+  toEmployeeId?: string;
+  toRoleLabel?: string;
+  reason?: string;
+  isTemporary?: boolean;
+  effectiveDate?: string; // YYYY-MM-DD (tanggal berlaku tukar shift asal)
+  toEffectiveDate?: string; // YYYY-MM-DD (tanggal berlaku tukar shift tujuan)
+  expiresAfterDate?: string; // YYYY-MM-DD (otomatis kembali ke jadwal asli setelah tanggal ini lewat)
+  status: ShiftSwapStatus;
+  ruleWarnings?: string[];
+  requestedByUserId: string;
+  requestedByName: string;
+  approverStaffName?: string;
+  approverEmployeeId?: string;
+  respondedByUserId?: string;
+  respondedByName?: string;
+  responseNote?: string;
+  respondedAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type ScheduleNotificationType =
+  | 'live_alarm'
+  | 'swap_request'
+  | 'swap_approved'
+  | 'swap_rejected'
+  | 'swap_cancelled'
+  | 'alarm_setting_updated'
+  | 'schedule_updated';
+
+export interface ScheduleNotification {
+  id: string;
+  storeId: string;
+  type: ScheduleNotificationType;
+  title: string;
+  message: string;
+  targetStaffName?: string; // 'all', 'owner', or specific staff name
+  targetEmployeeId?: string;
+  actorName?: string;
+  relatedSwapId?: string;
+  shiftDate?: string;
+  shiftPeriod?: ShiftPeriodKey;
+  week?: ShiftWeekNumber;
+  day?: WeekDayKey;
+  shift?: ShiftPeriodKey;
+  alarmKey?: string;
+  readBy?: string[];
+  isReadByIds?: string[];
+  createdAt: string;
+  updatedAt?: string;
+}
 
 export interface ChatMessage {
   id: string;
@@ -555,4 +701,5 @@ export interface SteamSortirRecord {
 export type ActiveTab = ViewState;
 
 export type PeriodFilter = 'daily' | 'weekly' | 'monthly' | 'all';
+
 

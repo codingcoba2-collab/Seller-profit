@@ -11,6 +11,8 @@ class SoundFxService {
   public isLoadingAudioActive: boolean = false;
   private isWarpPlaying: boolean = false;
   private cachedWarpUrl: string | null = null;
+  private activeAlarmAudio: HTMLAudioElement | null = null;
+  private activeAlarmStopTimer: any = null;
 
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -1271,6 +1273,179 @@ class SoundFxService {
         osc.start(now + i * 0.07);
         osc.stop(now + i * 0.07 + 0.38);
       });
+    } catch {}
+  }
+
+  /**
+   * Stop any currently ringing custom alarm audio or speech synthesis
+   */
+  public stopLiveAlarmSound() {
+    if (this.activeAlarmStopTimer) {
+      clearTimeout(this.activeAlarmStopTimer);
+      this.activeAlarmStopTimer = null;
+    }
+    if (this.activeAlarmAudio) {
+      try {
+        this.activeAlarmAudio.pause();
+        this.activeAlarmAudio.currentTime = 0;
+        this.activeAlarmAudio.src = '';
+      } catch {}
+      this.activeAlarmAudio = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+  }
+
+  /**
+   * Play custom audio data URL directly (for Owner test/preview)
+   */
+  public previewCustomAudio(dataUrl: string) {
+    if (!dataUrl || typeof window === 'undefined') return;
+    this.stopLiveAlarmSound();
+    try {
+      const audio = new Audio(dataUrl);
+      audio.volume = 1.0;
+      this.activeAlarmAudio = audio;
+      audio.onended = () => {
+        if (this.activeAlarmAudio === audio) this.activeAlarmAudio = null;
+      };
+      audio.play().catch(() => {});
+    } catch {}
+  }
+
+  /**
+   * Urgent multi-tone alarm chime or Owner custom alarm sound before live session starts
+   */
+  public playLiveAlarmSound(options?: {
+    mode?: 'default' | 'bell' | 'custom';
+    customAudioDataUrl?: string;
+    loop?: boolean;
+  }) {
+    if (this.isMuted) return;
+    this.stopLiveAlarmSound();
+
+    const mode = options?.mode || 'default';
+    if (mode === 'custom' && options?.customAudioDataUrl && typeof window !== 'undefined') {
+      try {
+        const audio = new Audio(options.customAudioDataUrl);
+        audio.volume = 1.0;
+        audio.loop = Boolean(options.loop);
+        this.activeAlarmAudio = audio;
+        audio.onended = () => {
+          if (this.activeAlarmAudio === audio) this.activeAlarmAudio = null;
+        };
+        if (audio.loop) {
+          // Safety auto-stop after 45s if never dismissed
+          this.activeAlarmStopTimer = setTimeout(() => {
+            this.stopLiveAlarmSound();
+          }, 45000);
+        }
+        audio.play().catch(() => {
+          // Fallback to synth chime if browser autoplay blocks HTML5 audio
+          this.playSynthAlarmPattern('default');
+        });
+        return;
+      } catch {}
+    }
+
+    this.playSynthAlarmPattern(mode === 'bell' ? 'bell' : 'default');
+  }
+
+  private playSynthAlarmPattern(kind: 'default' | 'bell') {
+    try {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const now = ctx.currentTime;
+
+      if (kind === 'bell') {
+        // Warm classic store bell dual harmonic
+        const strikes = [0, 0.45, 0.9, 1.35];
+        strikes.forEach((offset) => {
+          [1046.5, 1567.98].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + offset);
+            gain.gain.setValueAtTime(0.001, now + offset);
+            gain.gain.linearRampToValueAtTime(idx === 0 ? 0.18 : 0.1, now + offset + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.4);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.42);
+          });
+        });
+        return;
+      }
+
+      const pattern = [880, 1174.66, 1396.91, 880, 1174.66, 1567.98];
+      pattern.forEach((freq, i) => {
+        const start = now + i * 0.16;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.16, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(start);
+        osc.stop(start + 0.26);
+      });
+    } catch {}
+  }
+
+  /**
+   * Optional voice announcement reminding team before live session begins
+   */
+  public playLiveAlarmVoice(shiftLabel: string, minutesUntilStart: number, staffSummary: string) {
+    if (this.isMuted) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      if (window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+      }
+      window.speechSynthesis.resume();
+      const voices = window.speechSynthesis.getVoices() || [];
+      const indonesianVoice = voices.find(
+        (v) =>
+          v.lang.toLowerCase().startsWith('id') ||
+          v.name.toLowerCase().includes('indonesia') ||
+          v.name.toLowerCase().includes('bahasa')
+      );
+
+      const timingPhrase =
+        minutesUntilStart <= 0
+          ? 'sudah memasuki waktu mulai'
+          : `akan dimulai ${minutesUntilStart} menit lagi`;
+      const text = `Perhatian tim Seller Profit! Sesi ${shiftLabel} ${timingPhrase}. Petugas bertugas: ${staffSummary}. Bersiap untuk Live.`;
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      if (indonesianVoice) {
+        utterance.voice = indonesianVoice;
+        utterance.lang = indonesianVoice.lang || 'id-ID';
+      } else {
+        utterance.lang = 'id-ID';
+      }
+      utterance.rate = 0.98;
+      utterance.pitch = 1.0;
+      utterance.volume = 1.0;
+      (window as any).__sellerLiveAlarmUtterance = utterance;
+      utterance.onend = () => {
+        (window as any).__sellerLiveAlarmUtterance = null;
+      };
+      utterance.onerror = () => {
+        (window as any).__sellerLiveAlarmUtterance = null;
+      };
+      window.speechSynthesis.speak(utterance);
     } catch {}
   }
 
