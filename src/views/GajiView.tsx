@@ -45,6 +45,13 @@ const formatShortMonth = (ym: string): string => {
   return `${months[parseInt(m, 10) - 1] || m} ${y}`;
 };
 
+const formatWorkedSummary = (hours: number, days: number): string => {
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours} jam`);
+  if (days > 0) parts.push(`${days} hari`);
+  return parts.length > 0 ? parts.join(' + ') : '0 jam';
+};
+
 export const GajiView: React.FC<GajiViewProps> = ({
   currentUser,
   onBackToDashboard,
@@ -758,8 +765,7 @@ export const GajiView: React.FC<GajiViewProps> = ({
                             <div className="min-w-0">
                               <div className="text-xs font-bold text-white truncate">{t.traineeName}</div>
                               <div className="text-[10px] text-zinc-400">
-                                {t.attendanceCount} shift ·{' '}
-                                {selectedItem.emp.salaryType === 'hourly' ? `${t.totalHours} jam` : `${t.totalDays} hari`}
+                                {t.attendanceCount} shift · {formatWorkedSummary(t.totalHours, t.totalDays)}
                                 {t.trainerNames.length > 0 ? ` · a.n. ${t.trainerNames.join(', ')}` : ''}
                               </div>
                             </div>
@@ -782,12 +788,47 @@ export const GajiView: React.FC<GajiViewProps> = ({
                     <div className="p-3 rounded-2xl bg-[#0b0c10] border border-white/5 space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-zinc-400">
-                          Gaji Pokok ({selectedItem.emp.salaryType === 'hourly' ? `${viewData.totalHours} jam` : `${viewData.totalDays} hari`}):
+                          Gaji Pokok ({formatWorkedSummary(viewData.totalHours, viewData.totalDays)}):
                         </span>
                         <strong className="text-white font-bold">
                           {formatRupiah(viewData.totalBaseSalary)}
                         </strong>
                       </div>
+                      {(() => {
+                        const invalidSet = new Set(viewData.invalidAttendanceIds || []);
+                        const pendingSet = new Set(viewData.pendingVerificationAttendanceIds || []);
+                        const rejectedSet = new Set(viewData.rejectedAttendanceIds || []);
+                        const validAtts = viewData.attendanceRecords.filter(
+                          (att) => !invalidSet.has(att.id) && !pendingSet.has(att.id) && !rejectedSet.has(att.id)
+                        );
+                        if (validAtts.length === 0) return null;
+                        const grouped = new Map<string, { label: string; salaryType: 'hourly' | 'daily'; salaryRate: number; qty: number; total: number }>();
+                        validAtts.forEach((att) => {
+                          const comp = StorageService.resolveAttendanceCompensation(currentUser.storeId, att, selectedItem.emp);
+                          const roleText = comp.appliedRole ? (roleLabels[comp.appliedRole] || comp.appliedRole) : formatAttendanceRole(att.role);
+                          const key = `${roleText}__${comp.salaryType}__${comp.salaryRate}`;
+                          const prev = grouped.get(key) || { label: roleText, salaryType: comp.salaryType, salaryRate: comp.salaryRate, qty: 0, total: 0 };
+                          prev.qty += comp.salaryType === 'hourly' ? (att.hoursWorked || 0) : 1;
+                          prev.total += comp.shiftCost;
+                          grouped.set(key, prev);
+                        });
+                        const items = Array.from(grouped.values());
+                        if (items.length <= 1 && items[0]?.salaryRate === selectedItem.emp.salaryRate && items[0]?.salaryType === selectedItem.emp.salaryType) {
+                          return null;
+                        }
+                        return (
+                          <div className="pt-1 border-t border-white/5 space-y-0.5 text-[10.5px] text-zinc-400">
+                            {items.map((it, idx) => (
+                              <div key={idx} className="flex items-center justify-between gap-2">
+                                <span>
+                                  • {it.label}: {it.qty} {it.salaryType === 'hourly' ? 'jam' : 'hari'} × {formatRupiah(it.salaryRate)}
+                                </span>
+                                <span className="text-zinc-200 font-semibold">{formatRupiah(it.total)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
                       {viewData.pendingVerificationAttendanceIds && viewData.pendingVerificationAttendanceIds.length > 0 && (
                         <div className="text-[10.5px] text-amber-200 bg-amber-950/60 border border-amber-400/50 rounded-xl px-2.5 py-1.5">
                           ⏳ {viewData.pendingVerificationAttendanceIds.length} kehadiran Assisten berstatus <strong>Menunggu Verifikasi Owner (Rp 0)</strong> karena bersamaan dengan Steam/Pengukuran.
@@ -1076,13 +1117,22 @@ export const GajiView: React.FC<GajiViewProps> = ({
                   <div>
                     <span className="text-[10px] text-zinc-400 block">Tarif Gaji Pokok:</span>
                     <strong className="text-white text-xs">
-                      {formatRupiah(selectedEmpForDetail.salaryRate)} / {selectedEmpForDetail.salaryType === 'hourly' ? 'jam' : 'hari'}
+                      {(() => {
+                        const rateSet = new Set<string>();
+                        detailData.attendanceRecords.forEach((att) => {
+                          const comp = StorageService.resolveAttendanceCompensation(currentUser.storeId, att, selectedEmpForDetail);
+                          rateSet.add(`${formatRupiah(comp.salaryRate)} / ${comp.salaryType === 'hourly' ? 'jam' : 'hari'}`);
+                        });
+                        if (rateSet.size === 1) return Array.from(rateSet)[0];
+                        if (rateSet.size > 1) return 'Fleksibel sesuai role kehadiran';
+                        return `${formatRupiah(selectedEmpForDetail.salaryRate)} / ${selectedEmpForDetail.salaryType === 'hourly' ? 'jam' : 'hari'}`;
+                      })()}
                     </strong>
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 block">Total Kehadiran:</span>
                     <strong className="text-white text-xs">
-                      {detailData.attendanceCount} Shift ({detailData.totalHours} Jam)
+                      {detailData.attendanceCount} Shift ({formatWorkedSummary(detailData.totalHours, detailData.totalDays)})
                     </strong>
                   </div>
                 </div>
@@ -1163,9 +1213,14 @@ export const GajiView: React.FC<GajiViewProps> = ({
                                     : 'text-[#25F4EE]'
                                 }`}
                               >
-                                {isExcludedAtt
-                                  ? `${att.salaryType === 'hourly' ? `${att.hoursWorked} Jam` : '1 Hari'} (Rp 0)`
-                                  : `${att.salaryType === 'hourly' ? `${att.hoursWorked} Jam` : '1 Hari'} (${formatRupiah(att.salaryType === 'hourly' ? att.hoursWorked * selectedEmpForDetail.salaryRate : selectedEmpForDetail.salaryRate)})`}
+                                {(() => {
+                                  const comp = StorageService.resolveAttendanceCompensation(currentUser.storeId, att, selectedEmpForDetail);
+                                  const qtyLabel = comp.salaryType === 'hourly' ? `${att.hoursWorked} Jam` : '1 Hari';
+                                  if (isExcludedAtt) return `${qtyLabel} (Rp 0)`;
+                                  return comp.salaryType === 'hourly'
+                                    ? `${att.hoursWorked} Jam × ${formatRupiah(comp.salaryRate)} (${formatRupiah(comp.shiftCost)})`
+                                    : `1 Hari (${formatRupiah(comp.shiftCost)})`;
+                                })()}
                               </span>
                             </div>
                             {isPendingAtt && (

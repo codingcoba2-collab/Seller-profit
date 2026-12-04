@@ -71,6 +71,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [steamSortirLogs, setSteamSortirLogs] = useState<SteamSortirRecord[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [, setRoleConfigTick] = useState(0);
 
   // Confirmation Modal State
   const [confirmModal, setConfirmModal] = useState<{
@@ -140,13 +141,15 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
 
     const steamList = StorageService.getSteamSortir(currentUser.storeId);
     setSteamSortirLogs(steamList);
+    setRoleConfigTick(t => t + 1);
 
     if (empList.length > 0 && !selectedEmpId) {
       const matched = empList.find(e => e.id === currentUser.id) || empList[0];
       setSelectedEmpId(matched.id);
       setSelectedRole(matched.roles.join(','));
       setSelectedRolesList(matched.roles);
-      const baseHrs = matched.salaryType === 'hourly' ? 4 : 1;
+      const initComp = StorageService.resolveCompensationForRoles(currentUser.storeId, matched.roles, matched);
+      const baseHrs = initComp.salaryType === 'hourly' ? 4 : 1;
       setHoursWorked(baseHrs);
       if (matched.roles.includes('training')) {
         const firstDefault =
@@ -182,6 +185,8 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
         collectionName === 'attendance' ||
         collectionName === 'employees' ||
         collectionName === 'steam_sortir' ||
+        collectionName === 'stores' ||
+        collectionName === 'stores_and_employees' ||
         collectionName === 'all'
       ) {
         loadData();
@@ -191,6 +196,9 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
   }, [currentUser.storeId]);
 
   const currentEmp = employees.find(e => e.id === selectedEmpId);
+  const resolvedAttComp = currentEmp
+    ? StorageService.resolveCompensationForRoles(currentUser.storeId, selectedRolesList, currentEmp)
+    : null;
 
   const handleEmpChange = (empId: string) => {
     setSelectedEmpId(empId);
@@ -198,7 +206,8 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     if (emp) {
       setSelectedRole(emp.roles.join(','));
       setSelectedRolesList(emp.roles);
-      const baseHrs = emp.salaryType === 'hourly' ? 4 : 1;
+      const initComp = StorageService.resolveCompensationForRoles(currentUser.storeId, emp.roles, emp);
+      const baseHrs = initComp.salaryType === 'hourly' ? 4 : 1;
       setHoursWorked(baseHrs);
       if (emp.roles.includes('training')) {
         const firstDefault =
@@ -247,6 +256,12 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     }
     setSelectedRolesList(nextRoles);
     setSelectedRole(nextRoles.join(','));
+    if (!editingId && currentEmp) {
+      const nextComp = StorageService.resolveCompensationForRoles(currentUser.storeId, nextRoles, currentEmp);
+      if (nextComp.salaryType === 'hourly' && hoursWorked <= 1) {
+        setHoursWorked(4);
+      }
+    }
   };
 
   const handleAddTraineeRow = () => {
@@ -375,6 +390,12 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
           }
         : { extraJobEnabled: false };
 
+    const resolvedComp = StorageService.resolveCompensationForRoles(
+      currentUser.storeId,
+      selectedRolesList,
+      currentEmp
+    );
+
     const rawRecordsToSave: AttendanceRecord[] = isTraining
       ? cleanTrainees.map((trainee, idx) => ({
           id:
@@ -387,9 +408,11 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
           employeeName: currentEmp.name,
           role: finalRoleStr,
           rolesExecuted: selectedRolesList,
-          salaryType: currentEmp.salaryType,
+          salaryType: resolvedComp.salaryType,
+          salaryRate: resolvedComp.salaryRate,
+          ...(resolvedComp.appliedRole ? { appliedSalaryRole: resolvedComp.appliedRole } : {}),
           hoursWorked:
-            currentEmp.salaryType === 'hourly'
+            resolvedComp.salaryType === 'hourly'
               ? cleanTrainees.length > 1
                 ? trainee.hours
                 : Math.max(0.5, hoursWorked || 1)
@@ -415,8 +438,10 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
             employeeName: currentEmp.name,
             role: finalRoleStr,
             rolesExecuted: selectedRolesList,
-            salaryType: currentEmp.salaryType,
-            hoursWorked: currentEmp.salaryType === 'hourly' ? (hoursWorked || 0) : 1,
+            salaryType: resolvedComp.salaryType,
+            salaryRate: resolvedComp.salaryRate,
+            ...(resolvedComp.appliedRole ? { appliedSalaryRole: resolvedComp.appliedRole } : {}),
+            hoursWorked: resolvedComp.salaryType === 'hourly' ? (hoursWorked || 0) : 1,
             notes,
             recordedById: editingOrig?.recordedById || currentUser.id,
             recordedBy: editingOrig?.recordedBy || currentUser.name,
@@ -756,13 +781,17 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                 </div>
 
                 {currentEmp && (
-                  <div className="p-3 rounded-xl bg-[#0b0c10] border border-white/5 flex items-center justify-between text-xs">
+                  <div className="p-3 rounded-xl bg-[#0b0c10] border border-white/5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
-                      <span className="text-zinc-400">Tipe Gaji: </span>
-                      <strong className="text-white uppercase">{currentEmp.salaryType === 'hourly' ? 'Per Jam (Shift)' : 'Bulanan'}</strong>
+                      <span className="text-zinc-400">Skema Gaji: </span>
+                      <strong className="text-[#25F4EE]">
+                        {currentEmp.useCustomSalaryOverride
+                          ? `Khusus (${formatRupiah(currentEmp.salaryRate)}/${currentEmp.salaryType === 'hourly' ? 'Jam' : 'Hari'})`
+                          : 'Fleksibel sesuai Role Kehadiran'}
+                      </strong>
                     </div>
                     <div className="text-zinc-400">
-                      Peran Terdaftar: <strong className="text-[#25F4EE]">{currentEmp.roles.map(r => roleLabels[r] || r).join(', ')}</strong>
+                      Peran Terdaftar: <strong className="text-white">{currentEmp.roles.map(r => roleLabels[r] || r).join(', ')}</strong>
                     </div>
                   </div>
                 )}
@@ -812,13 +841,29 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {(['host', 'admin_toko', 'sortir', 'steam', 'bongkar_ball', 'assisten', 'training'] as UserRole[]).map(roleKey => {
+                      {Array.from(
+                        new Set<UserRole>([
+                          'host',
+                          'admin_toko',
+                          'sortir',
+                          'steam',
+                          'bongkar_ball',
+                          'assisten',
+                          'training',
+                          ...(currentEmp.roles || []),
+                        ])
+                      ).map(roleKey => {
                         const isRegistered = currentEmp.roles.includes(roleKey);
                         const isChecked = selectedRolesList.includes(roleKey);
+                        const roleComp = StorageService.resolveCompensationForRoles(
+                          currentUser.storeId,
+                          [roleKey],
+                          currentEmp
+                        );
                         return (
                           <label
                             key={roleKey}
-                            className={`flex items-center gap-2 p-2 rounded-xl border text-xs cursor-pointer transition ${
+                            className={`flex items-start gap-2 p-2.5 rounded-xl border text-xs cursor-pointer transition ${
                               isChecked
                                 ? 'bg-[#25F4EE]/10 border-[#25F4EE] text-white font-bold'
                                 : 'bg-[#161823] border-white/5 text-zinc-400 hover:text-white'
@@ -828,14 +873,48 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => handleToggleRoleCheckbox(roleKey)}
-                              className="rounded accent-[#25F4EE] cursor-pointer"
+                              className="rounded accent-[#25F4EE] cursor-pointer mt-0.5"
                             />
-                            <span className="truncate">{roleLabels[roleKey] || roleKey}</span>
-                            {isRegistered && <span className="text-[9px] text-[#25F4EE] ml-auto">★</span>}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="truncate">{roleLabels[roleKey] || roleKey}</span>
+                                {isRegistered && <span className="text-[9px] text-[#25F4EE] shrink-0">★</span>}
+                              </div>
+                              <div className={`text-[10px] font-semibold mt-0.5 ${isChecked ? 'text-emerald-300' : 'text-zinc-500'}`}>
+                                {formatRupiah(roleComp.salaryRate)} / {roleComp.salaryType === 'hourly' ? 'Jam' : 'Hari'}
+                              </div>
+                            </div>
                           </label>
                         );
                       })}
                     </div>
+
+                    {resolvedAttComp && (
+                      <div className="p-2.5 rounded-xl bg-[#161823] border border-emerald-500/30 flex flex-col gap-1 text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-zinc-300">
+                            Tarif Gaji Kehadiran Ini
+                            {resolvedAttComp.appliedRole ? ` (${roleLabels[resolvedAttComp.appliedRole] || resolvedAttComp.appliedRole})` : ''}:{' '}
+                            <strong className="text-emerald-400">
+                              {formatRupiah(resolvedAttComp.salaryRate)} / {resolvedAttComp.salaryType === 'hourly' ? 'Jam' : 'Hari'}
+                            </strong>
+                          </span>
+                          <span className="text-[#25F4EE] font-black">
+                            Estimasi Pokok:{' '}
+                            {formatRupiah(
+                              resolvedAttComp.salaryType === 'hourly'
+                                ? Math.round((hoursWorked || 0) * resolvedAttComp.salaryRate)
+                                : resolvedAttComp.salaryRate
+                            )}
+                          </span>
+                        </div>
+                        {selectedRolesList.length > 1 && (
+                          <div className="text-[10px] text-amber-300/90">
+                            &gt;1 role dicentang dalam 1 shift memakai tarif tertinggi. Jika ganti role di jam berbeda (misal Host lalu Admin), input sebagai 2 shift terpisah.
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {selectedRolesList.includes('training') && (
                       <div className="mt-3 p-3.5 rounded-2xl bg-orange-500/10 border border-orange-500/30 space-y-3">
@@ -882,7 +961,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                                     placeholder={`Calon pegawai ke-${idx + 1} (misal: Rina)`}
                                     className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/15 text-white focus:border-orange-400"
                                   />
-                                  {trainingTrainees.length > 1 && currentEmp.salaryType === 'hourly' && (
+                                  {trainingTrainees.length > 1 && resolvedAttComp?.salaryType === 'hourly' && (
                                     <div className="flex items-center gap-1 shrink-0">
                                       <input
                                         type="number"
@@ -1141,28 +1220,36 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      {selectedRolesList.includes('training') && trainingTrainees.length > 1
-                        ? 'Durasi Default (Jam / Calon)'
-                        : 'Durasi Kerja (Jam)'}
+                      {resolvedAttComp?.salaryType === 'daily'
+                        ? 'Hitungan Shift (Harian)'
+                        : selectedRolesList.includes('training') && trainingTrainees.length > 1
+                          ? 'Durasi Default (Jam / Calon)'
+                          : 'Durasi Kerja (Jam)'}
                     </label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        step="0.5"
-                        min="0.5"
-                        max="24"
-                        value={hoursWorked}
-                        onChange={e => {
-                          const nextHrs = parseFloat(e.target.value) || 0;
-                          setHoursWorked(nextHrs);
-                          if (trainingTrainees.length === 1) {
-                            setTrainingTrainees([{ ...trainingTrainees[0], hours: nextHrs }]);
-                          }
-                        }}
-                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
-                      />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500">jam</span>
-                    </div>
+                    {resolvedAttComp?.salaryType === 'daily' ? (
+                      <div className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-[#25F4EE] font-bold">
+                        1 Shift Harian ({formatRupiah(resolvedAttComp.salaryRate)})
+                      </div>
+                    ) : (
+                      <div className="relative">
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0.5"
+                          max="24"
+                          value={hoursWorked}
+                          onChange={e => {
+                            const nextHrs = parseFloat(e.target.value) || 0;
+                            setHoursWorked(nextHrs);
+                            if (trainingTrainees.length === 1) {
+                              setTrainingTrainees([{ ...trainingTrainees[0], hours: nextHrs }]);
+                            }
+                          }}
+                          className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500">jam</span>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1514,16 +1601,33 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
 
                             {/* Jam Shift */}
                             <td className="py-1 xs:py-1.5 sm:py-2 px-0.5 xs:px-1 sm:px-2 text-left">
-                              <span className="text-[#00f2fe] font-bold text-[6.5px] xs:text-[7px] sm:text-[8.5px] md:text-xs whitespace-nowrap tabular-nums block">
-                                {att.hoursWorked} Jam
-                              </span>
+                              {(() => {
+                                const rowEmp = employees.find(em => em.id === att.employeeId);
+                                const comp = StorageService.resolveAttendanceCompensation(currentUser.storeId, att, rowEmp);
+                                return (
+                                  <span className="text-[#00f2fe] font-bold text-[6.5px] xs:text-[7px] sm:text-[8.5px] md:text-xs whitespace-nowrap tabular-nums block">
+                                    {comp.salaryType === 'hourly' ? `${att.hoursWorked} Jam` : '1 Shift'}
+                                  </span>
+                                );
+                              })()}
                             </td>
 
                             {/* Tipe Gaji */}
                             <td className="py-1 xs:py-1.5 sm:py-2 px-0.5 xs:px-1 sm:px-2 text-left">
-                              <span className="text-slate-300 text-[6.5px] xs:text-[7px] sm:text-[8.5px] md:text-xs block truncate">
-                                {att.salaryType === 'hourly' ? 'Per Jam' : 'Bulanan'}
-                              </span>
+                              {(() => {
+                                const rowEmp = employees.find(em => em.id === att.employeeId);
+                                const comp = StorageService.resolveAttendanceCompensation(currentUser.storeId, att, rowEmp);
+                                return (
+                                  <div className="min-w-0">
+                                    <span className="text-slate-300 text-[6.5px] xs:text-[7px] sm:text-[8.5px] md:text-xs block truncate">
+                                      {comp.salaryType === 'hourly' ? 'Per Jam' : 'Harian'}
+                                    </span>
+                                    <span className="text-emerald-400 text-[5.5px] xs:text-[6px] sm:text-[7.5px] font-bold block truncate">
+                                      {formatRupiah(comp.salaryRate)}/{comp.salaryType === 'hourly' ? 'jm' : 'hr'}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
                             </td>
 
                             {/* Status */}
@@ -1610,12 +1714,21 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                     </div>
 
                     {/* Jam Kerja Card */}
-                    <div className="p-3 rounded-2xl bg-[#060b14] border border-[#142239] text-center space-y-1">
-                      <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Total Durasi Shift</span>
-                      <div className="text-xl sm:text-2xl font-black text-[#00f2fe] tabular-nums">
-                        {selectedDetailAtt.hoursWorked} Jam Kerja
-                      </div>
-                    </div>
+                    {(() => {
+                      const detailEmp = employees.find(em => em.id === selectedDetailAtt.employeeId);
+                      const detailComp = StorageService.resolveAttendanceCompensation(currentUser.storeId, selectedDetailAtt, detailEmp);
+                      return (
+                        <div className="p-3 rounded-2xl bg-[#060b14] border border-[#142239] text-center space-y-1">
+                          <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Total Durasi &amp; Gaji Pokok Shift</span>
+                          <div className="text-xl sm:text-2xl font-black text-[#00f2fe] tabular-nums">
+                            {detailComp.salaryType === 'hourly' ? `${selectedDetailAtt.hoursWorked} Jam Kerja` : '1 Shift Harian'}
+                          </div>
+                          <div className="text-xs font-bold text-emerald-400">
+                            {formatRupiah(detailComp.salaryRate)} / {detailComp.salaryType === 'hourly' ? 'Jam' : 'Hari'} · Total Pokok {formatRupiah(detailComp.shiftCost)}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Status Verifikasi Owner Banner */}
                     {detailVerification.status === 'pending' && (
@@ -1724,7 +1837,11 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                       <div className="flex justify-between items-center pt-2">
                         <span className="text-slate-400">Skema Penggajian:</span>
                         <span className="font-semibold text-white">
-                          {selectedDetailAtt.salaryType === 'hourly' ? 'Hitungan Per Jam' : 'Gaji Pokok Bulanan/Harian'}
+                          {(() => {
+                            const detailEmp = employees.find(em => em.id === selectedDetailAtt.employeeId);
+                            const detailComp = StorageService.resolveAttendanceCompensation(currentUser.storeId, selectedDetailAtt, detailEmp);
+                            return `${detailComp.salaryType === 'hourly' ? 'Per Jam' : 'Harian / Shift'} (${formatRupiah(detailComp.salaryRate)})`;
+                          })()}
                         </span>
                       </div>
 

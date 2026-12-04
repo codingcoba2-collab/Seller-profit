@@ -63,6 +63,14 @@ export interface MonthlyOmzetBonusRule {
   description?: string;
 }
 
+export interface RoleSalaryIncentiveConfig {
+  role: UserRole;
+  salaryType: SalaryType;
+  salaryRate: number;
+  incentiveConfig: IncentiveConfig;
+  updatedAt?: string;
+}
+
 export interface Employee {
   id: string;
   storeId: string;
@@ -72,6 +80,8 @@ export interface Employee {
   roles: UserRole[]; // Can have multiple roles (rangkap role)
   salaryType: SalaryType; // per jam or per hari
   salaryRate: number; // nominal gaji per jam atau per hari
+  baseSalaryRole?: UserRole; // Role acuan untuk gaji pokok jika rangkap role
+  useCustomSalaryOverride?: boolean; // Jika true, menggunakan penyesuaian gaji/insentif khusus pegawai
   // Profile enhancements
   avatarUrl?: string;
   whatsapp?: string;
@@ -120,6 +130,7 @@ export interface StoreAccount {
     averagePackingCost?: number; // e.g. 1500
     initialCapitalInvested?: number; // Target total modal investasi awal toko
     channelFees?: ChannelFeeConfig[];
+    roleConfigs?: Partial<Record<UserRole, RoleSalaryIncentiveConfig>>;
   };
 }
 
@@ -235,6 +246,8 @@ export interface AttendanceRecord {
   role: UserRole | string; // Can be single role or combined roles like 'host,admin_toko' or 'steam,sortir'
   rolesExecuted?: UserRole[];
   salaryType: SalaryType;
+  salaryRate?: number; // Tarif gaji pokok yang berlaku sesuai role pada kehadiran ini
+  appliedSalaryRole?: UserRole; // Role acuan tarif gaji pokok pada kehadiran ini
   hoursWorked: number; // if hourly, e.g. 4.5 hours; if daily: 1 shift
   trainingTraineeName?: string; // Nama calon pegawai yang ditraining
   trainingTraineeNames?: string[]; // Daftar nama calon pegawai jika lebih dari 1

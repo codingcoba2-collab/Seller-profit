@@ -46,6 +46,13 @@ const formatMonthLabel = (ym: string) => {
   return `${months[parseInt(m, 10) - 1] || m} ${y}`;
 };
 
+const formatWorkedSummary = (hours: number, days: number) => {
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours} jam`);
+  if (days > 0) parts.push(`${days} hari`);
+  return parts.length > 0 ? parts.join(' + ') : '0 jam';
+};
+
 export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser }) => {
   const storeId = currentUser.storeId;
   const todayStr = getTodayString();
@@ -310,8 +317,7 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
                     <span>
-                      {t.attendanceCount} shift ·{' '}
-                      {employee.salaryType === 'hourly' ? `${t.totalHours} jam` : `${t.totalDays} hari`}
+                      {t.attendanceCount} shift · {formatWorkedSummary(t.totalHours, t.totalDays)}
                       {t.trainerNames.length > 0 ? ` · a.n. ${t.trainerNames.join(', ')}` : ''}
                     </span>
                     <span
@@ -425,9 +431,35 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
               {formatRupiah(displaySummary.totalBaseSalary)}
             </div>
             <div className="text-[11px] text-slate-400 mt-0.5">
-              {employee.salaryType === 'hourly'
-                ? `${displaySummary.totalHours} jam x ${formatRupiah(employee.salaryRate)}`
-                : `${displaySummary.totalDays} hari x ${formatRupiah(employee.salaryRate)}`}
+              {(() => {
+                const validAtts = displaySummary.attendanceRecords.filter(
+                  (att) => !invalidAttSet.has(att.id) && !pendingAttSet.has(att.id) && !rejectedAttSet.has(att.id)
+                );
+                if (validAtts.length === 0) {
+                  return employee.salaryType === 'hourly'
+                    ? `${displaySummary.totalHours} jam x ${formatRupiah(employee.salaryRate)}`
+                    : `${displaySummary.totalDays} hari x ${formatRupiah(employee.salaryRate)}`;
+                }
+                const grouped = new Map<string, { roleName: string; salaryType: 'hourly' | 'daily'; salaryRate: number; qty: number }>();
+                validAtts.forEach((att) => {
+                  const comp = StorageService.resolveAttendanceCompensation(storeId, att, employee);
+                  const roleName = comp.appliedRole ? (roleLabels[comp.appliedRole] || comp.appliedRole) : formatAttendanceRole(att.role);
+                  const key = `${roleName}__${comp.salaryType}__${comp.salaryRate}`;
+                  const prev = grouped.get(key) || { roleName, salaryType: comp.salaryType, salaryRate: comp.salaryRate, qty: 0 };
+                  prev.qty += comp.salaryType === 'hourly' ? (att.hoursWorked || 0) : 1;
+                  grouped.set(key, prev);
+                });
+                const entries = Array.from(grouped.values());
+                if (entries.length === 1) {
+                  const only = entries[0];
+                  return only.salaryType === 'hourly'
+                    ? `${only.qty} jam x ${formatRupiah(only.salaryRate)}`
+                    : `${only.qty} hari x ${formatRupiah(only.salaryRate)}`;
+                }
+                return entries
+                  .map((e) => `${e.roleName}: ${e.qty} ${e.salaryType === 'hourly' ? 'jm' : 'hr'} × ${formatRupiah(e.salaryRate)}`)
+                  .join(' · ');
+              })()}
             </div>
           </div>
 
@@ -620,30 +652,40 @@ export const EmployeeGajiView: React.FC<EmployeeGajiViewProps> = ({ currentUser 
                         </div>
                         <div className="text-[10px] text-slate-400">Terjual</div>
                       </div>
-                      <div className="text-right font-mono-num min-w-[54px] pr-1 sm:pr-2">
-                        <div
-                          className={`font-semibold whitespace-nowrap ${
-                            isInvalidAtt || isRejectedAtt
-                              ? 'text-red-600 line-through'
-                              : isPendingAtt
-                              ? 'text-amber-700'
-                              : 'text-slate-700'
-                          }`}
-                        >
-                          {att.salaryType === 'hourly' ? `${att.hoursWorked} jam` : '1 shift'}
-                        </div>
-                        <div
-                          className={`text-[10px] ${
-                            isInvalidAtt || isRejectedAtt
-                              ? 'text-red-500 font-semibold'
-                              : isPendingAtt
-                              ? 'text-amber-700 font-semibold'
-                              : 'text-slate-400'
-                          }`}
-                        >
-                          {isPendingAtt ? 'Ditahan' : isExcluded ? 'Tidak Dihitung' : 'Durasi'}
-                        </div>
-                      </div>
+                      {(() => {
+                        const attComp = StorageService.resolveAttendanceCompensation(storeId, att, employee);
+                        return (
+                          <div className="text-right font-mono-num min-w-[72px] pr-1 sm:pr-2">
+                            <div
+                              className={`font-semibold whitespace-nowrap ${
+                                isInvalidAtt || isRejectedAtt
+                                  ? 'text-red-600 line-through'
+                                  : isPendingAtt
+                                  ? 'text-amber-700'
+                                  : 'text-slate-700'
+                              }`}
+                            >
+                              {attComp.salaryType === 'hourly' ? `${att.hoursWorked} jam` : '1 shift'}
+                              {!isExcluded && ` · ${formatRupiah(attComp.shiftCost)}`}
+                            </div>
+                            <div
+                              className={`text-[10px] ${
+                                isInvalidAtt || isRejectedAtt
+                                  ? 'text-red-500 font-semibold'
+                                  : isPendingAtt
+                                  ? 'text-amber-700 font-semibold'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {isPendingAtt
+                                ? 'Ditahan'
+                                : isExcluded
+                                  ? 'Tidak Dihitung'
+                                  : `${formatRupiah(attComp.salaryRate)}/${attComp.salaryType === 'hourly' ? 'jam' : 'hari'}`}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 );

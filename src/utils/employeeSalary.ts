@@ -165,14 +165,13 @@ function evaluatePeriodEarnings(
   let totalDays = 0;
 
   validEmpAttendance.forEach((att) => {
-    if (att.salaryType === 'hourly') {
-      const hrs = att.hoursWorked || 0;
-      totalHours += hrs;
-      totalBaseSalary += hrs * (emp.salaryRate || 0);
+    const comp = StorageService.resolveAttendanceCompensation(storeId, att, emp);
+    if (comp.salaryType === 'hourly') {
+      totalHours += att.hoursWorked || 0;
     } else {
       totalDays += 1;
-      totalBaseSalary += emp.salaryRate || 0;
     }
+    totalBaseSalary += comp.shiftCost;
   });
 
   const periodSales = allSales.filter((s) => filterByPeriod(s.date));
@@ -681,14 +680,13 @@ function buildTraineeBreakdowns(
         if (isRejected) rejectedIds.push(att.id);
         if (isExcluded) return;
         validCount += 1;
-        if (att.salaryType === 'hourly') {
-          const hrs = att.hoursWorked || 0;
-          totalHours += hrs;
-          baseSalary += hrs * (emp.salaryRate || 0);
+        const comp = StorageService.resolveAttendanceCompensation(storeId, att, emp);
+        if (comp.salaryType === 'hourly') {
+          totalHours += att.hoursWorked || 0;
         } else {
           totalDays += 1;
-          baseSalary += emp.salaryRate || 0;
         }
+        baseSalary += comp.shiftCost;
         return;
       }
 
@@ -704,13 +702,14 @@ function buildTraineeBreakdowns(
       if (isRejected) rejectedIds.push(att.id);
       if (isExcluded) return;
       validCount += 1;
-      if (att.salaryType === 'hourly') {
+      const comp = StorageService.resolveAttendanceCompensation(storeId, att, emp);
+      if (comp.salaryType === 'hourly') {
         const hrs = (att.hoursWorked || 0) * share;
         totalHours += hrs;
-        baseSalary += Math.round(hrs * (emp.salaryRate || 0));
+        baseSalary += Math.round(hrs * comp.salaryRate);
       } else {
         totalDays += share;
-        baseSalary += Math.round((emp.salaryRate || 0) * share);
+        baseSalary += Math.round(comp.salaryRate * share);
       }
     });
 

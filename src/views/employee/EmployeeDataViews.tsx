@@ -197,8 +197,15 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [attendanceList, permissions.canViewAllData, currentUser, myEmployee, searchQuery, periodFilter, selectedMonth, todayStr]);
 
-  const attTotalHours = filteredAttendance.reduce((sum, a) => sum + (a.salaryType === 'hourly' ? a.hoursWorked || 0 : 0), 0);
-  const attDailyShifts = filteredAttendance.filter((a) => a.salaryType !== 'hourly').length;
+  const attTotalHours = filteredAttendance.reduce((sum, a) => {
+    const emp = employees.find((e) => e.id === a.employeeId) || myEmployee;
+    const comp = StorageService.resolveAttendanceCompensation(storeId, a, emp);
+    return sum + (comp.salaryType === 'hourly' ? a.hoursWorked || 0 : 0);
+  }, 0);
+  const attDailyShifts = filteredAttendance.filter((a) => {
+    const emp = employees.find((e) => e.id === a.employeeId) || myEmployee;
+    return StorageService.resolveAttendanceCompensation(storeId, a, emp).salaryType !== 'hourly';
+  }).length;
 
   const filteredSales = useMemo(() => {
     if (!permissions.canViewSalesData) return [];
@@ -528,7 +535,13 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                           )}
                         </td>
                         <td className={`py-2.5 px-2.5 font-semibold font-mono-num whitespace-nowrap ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
-                          {att.salaryType === 'hourly' ? `${att.hoursWorked} jam` : '1 shift'}
+                          {StorageService.resolveAttendanceCompensation(
+                            storeId,
+                            att,
+                            employees.find((e) => e.id === att.employeeId) || myEmployee
+                          ).salaryType === 'hourly'
+                            ? `${att.hoursWorked} jam`
+                            : '1 shift'}
                         </td>
                         <td className="py-2.5 px-2 text-center">
                           {canModifyAtt ? (
@@ -1119,7 +1132,13 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                   <div>
                     <div className={`text-[10px] font-semibold uppercase ${isDark ? 'text-blue-300' : 'text-blue-700'}`}>Durasi Kerja</div>
                     <div className={`text-lg font-bold font-mono-num ${isDark ? 'text-blue-300' : 'text-blue-700'}`}>
-                      {detailAttendance.salaryType === 'hourly' ? `${detailAttendance.hoursWorked} jam` : '1 shift harian'}
+                      {StorageService.resolveAttendanceCompensation(
+                        storeId,
+                        detailAttendance,
+                        employees.find((e) => e.id === detailAttendance.employeeId) || myEmployee
+                      ).salaryType === 'hourly'
+                        ? `${detailAttendance.hoursWorked} jam`
+                        : '1 shift harian'}
                     </div>
                   </div>
                   <div className="text-right">

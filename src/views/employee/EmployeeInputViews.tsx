@@ -137,7 +137,10 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
   const [attDate, setAttDate] = useState(getTodayString());
   const [attEmpId, setAttEmpId] = useState(defaultEmp?.id || currentUser.id);
   const [attRoles, setAttRoles] = useState<UserRole[]>(allowedWorkRolesForSelf);
-  const [attHours, setAttHours] = useState<number>(defaultEmp?.salaryType === 'hourly' ? 4 : 1);
+  const [attHours, setAttHours] = useState<number>(() => {
+    const initComp = StorageService.resolveCompensationForRoles(storeId, allowedWorkRolesForSelf, defaultEmp);
+    return initComp.salaryType === 'hourly' ? 4 : 1;
+  });
   const [attNotes, setAttNotes] = useState('');
   const [attTrainingTrainees, setAttTrainingTrainees] = useState<{ name: string; hours: number }[]>(() => {
     const initialList = defaultEmp?.roles?.includes('training')
@@ -147,7 +150,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           ? [defaultEmp.trainingTraineeName]
           : ['']
       : [''];
-    const baseHrs = defaultEmp?.salaryType === 'hourly' ? 4 : 1;
+    const initComp = StorageService.resolveCompensationForRoles(storeId, allowedWorkRolesForSelf, defaultEmp);
+    const baseHrs = initComp.salaryType === 'hourly' ? 4 : 1;
     return initialList.slice(0, 1).map((n) => ({ name: n, hours: baseHrs }));
   });
   const [attTrainingTrainerId, setAttTrainingTrainerId] = useState(
@@ -252,6 +256,12 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     ? myEmployee
     : employees.find((e) => e.id === attEmpId) || defaultEmp;
 
+  const resolvedAttComp = StorageService.resolveCompensationForRoles(
+    storeId,
+    attRoles,
+    selectedAttEmp
+  );
+
   const handleToggleAttRole = (role: UserRole) => {
     const selfSelectableRoles = Array.from(
       new Set([...allowedWorkRolesForSelf, 'bongkar_ball' as UserRole, 'training' as UserRole])
@@ -259,14 +269,15 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     if (permissions.canOnlySelfAttendance && !selfSelectableRoles.includes(role)) {
       return;
     }
+    let nextRoles: UserRole[];
     if (attRoles.includes(role)) {
       if (attRoles.length <= 1) {
         onNotify('Minimal satu role pekerjaan harus dipilih.', 'info');
         return;
       }
-      setAttRoles(attRoles.filter((r) => r !== role));
+      nextRoles = attRoles.filter((r) => r !== role);
     } else {
-      setAttRoles([...attRoles, role]);
+      nextRoles = [...attRoles, role];
       if (role === 'training') {
         const hasAnyName = attTrainingTrainees.some((t) => t.name.trim() !== '');
         if (!hasAnyName) {
@@ -282,6 +293,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             setAttTrainingTrainerId(selectedAttEmp.trainingTrainerId);
           }
         }
+      }
+    }
+    setAttRoles(nextRoles);
+    if (!editingAttendance) {
+      const nextComp = StorageService.resolveCompensationForRoles(storeId, nextRoles, selectedAttEmp);
+      if (nextComp.salaryType === 'hourly' && attHours <= 1) {
+        setAttHours(4);
       }
     }
   };
@@ -345,7 +363,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
 
     const targetEmp = permissions.canOnlySelfAttendance ? myEmployee : selectedAttEmp;
     const empName = targetEmp?.name || currentUser.name;
-    const empSalaryType = targetEmp?.salaryType || 'hourly';
+    const resolvedComp = StorageService.resolveCompensationForRoles(storeId, attRoles, targetEmp);
+    const empSalaryType = resolvedComp.salaryType;
     const baseTimestamp = Date.now();
 
     const isAssistenExtraJob = permissions.isOwner && attRoles.includes('assisten') && attExtraJobEnabled;
@@ -390,6 +409,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           role: attRoles.join(','),
           rolesExecuted: attRoles,
           salaryType: empSalaryType,
+          salaryRate: resolvedComp.salaryRate,
+          ...(resolvedComp.appliedRole ? { appliedSalaryRole: resolvedComp.appliedRole } : {}),
           hoursWorked:
             empSalaryType === 'hourly'
               ? cleanTrainees.length > 1
@@ -418,6 +439,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             role: attRoles.join(','),
             rolesExecuted: attRoles,
             salaryType: empSalaryType,
+            salaryRate: resolvedComp.salaryRate,
+            ...(resolvedComp.appliedRole ? { appliedSalaryRole: resolvedComp.appliedRole } : {}),
             hoursWorked: empSalaryType === 'hourly' ? Math.max(0.5, attHours || 1) : 1,
             notes: attNotes.trim(),
             recordedById: editingAttendance?.recordedById || currentUser.id,
@@ -1436,12 +1459,15 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     const found = employees.find((x) => x.id === nextId);
                     if (found) {
                       const workRoles = found.roles.filter((r) => ALL_WORK_ROLES.includes(r));
+                      const nextRoles = workRoles.length > 0 ? workRoles : attRoles;
                       if (workRoles.length > 0) setAttRoles(workRoles);
-                      setAttHours(found.salaryType === 'hourly' ? 4 : 1);
+                      const nextComp = StorageService.resolveCompensationForRoles(storeId, nextRoles, found);
+                      const nextBaseHrs = nextComp.salaryType === 'hourly' ? 4 : 1;
+                      setAttHours(nextBaseHrs);
                       if (found.roles.includes('training')) {
                         const firstDefault =
                           found.trainingTraineeNames?.[0] || found.trainingTraineeName || '';
-                        setAttTrainingTrainees([{ name: firstDefault, hours: found.salaryType === 'hourly' ? 4 : 1 }]);
+                        setAttTrainingTrainees([{ name: firstDefault, hours: nextBaseHrs }]);
                         setAttTrainingTrainerName(found.trainingTrainerName || '');
                         setAttTrainingTrainerId(found.trainingTrainerId || '');
                       } else {
@@ -1478,12 +1504,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             <div className={`grid ${availableAttRoles.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'} gap-2`}>
               {availableAttRoles.map((r) => {
                 const checked = attRoles.includes(r);
+                const roleComp = StorageService.resolveCompensationForRoles(storeId, [r], selectedAttEmp);
                 return (
                   <button
                     key={r}
                     type="button"
                     onClick={() => handleToggleAttRole(r)}
-                    className={`px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer text-center ${
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer text-center flex flex-col items-center justify-center gap-0.5 ${
                       checked
                         ? isDark
                           ? 'bg-blue-950/60 border-blue-500 text-blue-300'
@@ -1493,10 +1520,38 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    {roleLabels[r] || r}
+                    <span>{roleLabels[r] || r}</span>
+                    <span className={`text-[10px] font-medium ${checked ? (isDark ? 'text-emerald-300' : 'text-emerald-700') : (isDark ? 'text-slate-400' : 'text-slate-400')}`}>
+                      {formatRupiah(roleComp.salaryRate)}/{roleComp.salaryType === 'hourly' ? 'jam' : 'hari'}
+                    </span>
                   </button>
                 );
               })}
+            </div>
+
+            <div className={`mt-2.5 p-2.5 rounded-xl border text-[11px] flex flex-col gap-1 ${isDark ? 'bg-emerald-950/25 border-emerald-800/60 text-emerald-200' : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Tarif Gaji Pokok Kehadiran Ini
+                  {resolvedAttComp.appliedRole ? ` (${roleLabels[resolvedAttComp.appliedRole] || resolvedAttComp.appliedRole})` : ''}:{' '}
+                  <strong>
+                    {formatRupiah(resolvedAttComp.salaryRate)} / {resolvedAttComp.salaryType === 'hourly' ? 'jam' : 'hari'}
+                  </strong>
+                </span>
+                <strong className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
+                  Estimasi Pokok:{' '}
+                  {formatRupiah(
+                    resolvedAttComp.salaryType === 'hourly'
+                      ? Math.round((attHours || 0) * resolvedAttComp.salaryRate)
+                      : resolvedAttComp.salaryRate
+                  )}
+                </strong>
+              </div>
+              {attRoles.length > 1 && (
+                <div className={`text-[10px] ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                  Lebih dari 1 role dipilih dalam 1 shift memakai tarif tertinggi. Jika pindah role di jam berbeda (misal Host lalu Admin), buat 2 input kehadiran terpisah.
+                </div>
+              )}
             </div>
 
             {attRoles.includes('training') && (
@@ -1544,7 +1599,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                             placeholder={`Nama calon pegawai ke-${idx + 1} (misal: Rina)`}
                             className={`flex-1 min-w-0 px-3 py-2 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white'}`}
                           />
-                          {attTrainingTrainees.length > 1 && selectedAttEmp?.salaryType !== 'daily' && (
+                          {attTrainingTrainees.length > 1 && resolvedAttComp.salaryType !== 'daily' && (
                             <div className="flex items-center gap-1 shrink-0">
                               <input
                                 type="number"
@@ -1823,15 +1878,15 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                {selectedAttEmp?.salaryType === 'daily'
+                {resolvedAttComp.salaryType === 'daily'
                   ? 'Jumlah Shift (Harian)'
                   : attRoles.includes('training') && attTrainingTrainees.length > 1
                     ? 'Durasi Default (Jam / Calon)'
                     : 'Durasi Kerja (Jam)'}
               </label>
-              {selectedAttEmp?.salaryType === 'daily' ? (
+              {resolvedAttComp.salaryType === 'daily' ? (
                 <div className={`px-3.5 py-2.5 rounded-xl border text-sm font-semibold ${isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
-                  1 Shift Harian
+                  1 Shift Harian ({formatRupiah(resolvedAttComp.salaryRate)})
                 </div>
               ) : (
                 <input

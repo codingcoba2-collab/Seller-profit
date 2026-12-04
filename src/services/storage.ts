@@ -28,7 +28,10 @@ import {
   ShiftSlotPosition,
   ShiftPeriodKey,
   WeekDayKey,
-  StoreAlarmAudio
+  StoreAlarmAudio,
+  UserRole,
+  RoleSalaryIncentiveConfig,
+  IncentiveConfig
 } from '../types';
 import {
   SHIFT_SCHEDULE_SCHEMA_VERSION,
@@ -306,6 +309,105 @@ export const DEFAULT_CHANNEL_FEES: ChannelFeeConfig[] = [
   { id: 'ch-whatsapp', channel: 'whatsapp', name: 'WhatsApp', adminPercentage: 0, serviceFeePerOrder: 0, isActive: true },
   { id: 'ch-lainnya', channel: 'lainnya', name: 'Lainnya', adminPercentage: 6.0, serviceFeePerOrder: 1000, isActive: true },
 ];
+
+export const DEFAULT_ROLE_CONFIGS: Record<UserRole, RoleSalaryIncentiveConfig> = {
+  owner: {
+    role: 'owner',
+    salaryType: 'daily',
+    salaryRate: 250000,
+    incentiveConfig: { type: 'none', rate: 0, description: 'Tanpa insentif tambahan' },
+  },
+  manager: {
+    role: 'manager',
+    salaryType: 'daily',
+    salaryRate: 150000,
+    incentiveConfig: { type: 'none', rate: 0, description: 'Tanpa insentif tambahan' },
+  },
+  investor: {
+    role: 'investor',
+    salaryType: 'daily',
+    salaryRate: 0,
+    incentiveConfig: { type: 'none', rate: 0, description: 'Akses pantau & bagi hasil investor' },
+  },
+  host: {
+    role: 'host',
+    salaryType: 'hourly',
+    salaryRate: 35000,
+    incentiveConfig: {
+      type: 'per_pcs_sold',
+      rate: 1000,
+      description: 'Insentif per pcs terjual',
+      hasTierRule: false,
+      tierThresholdPackages: 15,
+      tierRate: 3000,
+      tierRateBundling: 3000,
+      tierRateSatuan: 1500,
+      tierCalculationMode: 'excess_only',
+      hasSeparateBundlingSatuan: false,
+      satuanRate: 1000,
+      satuanIncentiveType: 'per_pcs_sold',
+      bundlingRate: 2500,
+      bundlingIncentiveType: 'per_package_sold',
+    },
+  },
+  admin_toko: {
+    role: 'admin_toko',
+    salaryType: 'daily',
+    salaryRate: 80000,
+    incentiveConfig: {
+      type: 'per_package_sold',
+      rate: 500,
+      description: 'Insentif per paket',
+      hasTierRule: false,
+      tierThresholdPackages: 15,
+      tierRate: 1500,
+      tierRateBundling: 1500,
+      tierRateSatuan: 1000,
+      tierCalculationMode: 'excess_only',
+    },
+  },
+  sortir: {
+    role: 'sortir',
+    salaryType: 'daily',
+    salaryRate: 120000,
+    incentiveConfig: { type: 'per_ball_pcs', rate: 150, description: 'Insentif per pcs sortir' },
+  },
+  steam: {
+    role: 'steam',
+    salaryType: 'daily',
+    salaryRate: 110000,
+    incentiveConfig: { type: 'per_ball_pcs', rate: 200, description: 'Insentif per pcs steam' },
+  },
+  bongkar_ball: {
+    role: 'bongkar_ball',
+    salaryType: 'daily',
+    salaryRate: 100000,
+    incentiveConfig: { type: 'per_bongkar_ball_input', rate: 10000, description: 'Insentif per input bongkar ball' },
+  },
+  assisten: {
+    role: 'assisten',
+    salaryType: 'daily',
+    salaryRate: 90000,
+    incentiveConfig: {
+      type: 'none',
+      rate: 0,
+      description: 'Pendukung operasional / assisten + opsi Extra Job',
+      hasExtraJob: false,
+      extraJobMode: 'fixed_amount',
+      extraJobFixedRate: 50000,
+      extraJobPerItemRate: 150,
+      extraJobManualItemCount: 0,
+      extraJobOwnerAmount: 0,
+      extraJobDescription: '',
+    },
+  },
+  training: {
+    role: 'training',
+    salaryType: 'daily',
+    salaryRate: 50000,
+    incentiveConfig: { type: 'none', rate: 0, description: 'Insentif / honor pendampingan training' },
+  },
+};
 
 // Default initial dummy data for realistic store demonstration
 const DEFAULT_STORE: StoreAccount = {
@@ -2055,6 +2157,322 @@ export class StorageService {
 
   static saveChannelFees(storeId: string, channelFees: ChannelFeeConfig[]) {
     this.updateStoreSettings(storeId, { channelFees });
+  }
+
+  static getRoleConfigs(storeId: string): Record<UserRole, RoleSalaryIncentiveConfig> {
+    const store = this.getStoreById(storeId);
+    const saved = store?.settings?.roleConfigs || {};
+    const result = {} as Record<UserRole, RoleSalaryIncentiveConfig>;
+    (Object.keys(DEFAULT_ROLE_CONFIGS) as UserRole[]).forEach((role) => {
+      const def = DEFAULT_ROLE_CONFIGS[role];
+      const custom = saved[role];
+      const mergedInc: IncentiveConfig = {
+        ...def.incentiveConfig,
+        ...(custom?.incentiveConfig || {}),
+      };
+      if (role === 'bongkar_ball' && mergedInc.type === 'per_ball_pcs') {
+        mergedInc.type = 'per_bongkar_ball_input';
+      }
+      result[role] = {
+        role,
+        salaryType: custom?.salaryType === 'hourly' || custom?.salaryType === 'daily' ? custom.salaryType : def.salaryType,
+        salaryRate: custom?.salaryRate !== undefined ? Number(custom.salaryRate) || 0 : def.salaryRate,
+        incentiveConfig: mergedInc,
+        updatedAt: custom?.updatedAt,
+      };
+    });
+    return result;
+  }
+
+  static hasCustomRoleConfig(storeId: string, role: UserRole): boolean {
+    const store = this.getStoreById(storeId);
+    return Boolean(store?.settings?.roleConfigs?.[role]);
+  }
+
+  static resolveCompensationForRoles(
+    storeId: string,
+    roles: UserRole[],
+    emp?: Employee
+  ): {
+    salaryType: 'hourly' | 'daily';
+    salaryRate: number;
+    appliedRole: UserRole | null;
+    source: 'custom_override' | 'role_setting' | 'employee_fallback';
+  } {
+    if (emp?.useCustomSalaryOverride) {
+      return {
+        salaryType: emp.salaryType || 'hourly',
+        salaryRate: emp.salaryRate || 0,
+        appliedRole: emp.baseSalaryRole || roles[0] || emp.roles?.[0] || null,
+        source: 'custom_override',
+      };
+    }
+
+    const roleConfigs = this.getRoleConfigs(storeId);
+    const validRoles = roles.filter((r): r is UserRole => Boolean(DEFAULT_ROLE_CONFIGS[r]));
+
+    if (validRoles.length === 0) {
+      if (emp) {
+        return {
+          salaryType: emp.salaryType || 'hourly',
+          salaryRate: emp.salaryRate || 0,
+          appliedRole: emp.baseSalaryRole || emp.roles?.[0] || null,
+          source: 'employee_fallback',
+        };
+      }
+      return {
+        salaryType: 'hourly',
+        salaryRate: 0,
+        appliedRole: null,
+        source: 'role_setting',
+      };
+    }
+
+    const candidates = validRoles.map((r) => {
+      const hasCustom = this.hasCustomRoleConfig(storeId, r);
+      const rc = roleConfigs[r] || DEFAULT_ROLE_CONFIGS[r];
+      if (hasCustom) {
+        return {
+          role: r,
+          salaryType: rc.salaryType,
+          salaryRate: rc.salaryRate,
+          source: 'role_setting' as const,
+        };
+      }
+      if (emp && emp.salaryRate !== undefined && emp.roles?.includes(r)) {
+        return {
+          role: r,
+          salaryType: emp.salaryType || rc.salaryType,
+          salaryRate: emp.salaryRate || 0,
+          source: 'employee_fallback' as const,
+        };
+      }
+      return {
+        role: r,
+        salaryType: rc.salaryType,
+        salaryRate: rc.salaryRate,
+        source: 'role_setting' as const,
+      };
+    });
+
+    if (candidates.length === 1) {
+      const only = candidates[0];
+      return {
+        salaryType: only.salaryType,
+        salaryRate: only.salaryRate,
+        appliedRole: only.role,
+        source: only.source,
+      };
+    }
+
+    // Multi-role in a single attendance record: pick highest rate, breaking ties by baseSalaryRole or order
+    let best = candidates[0];
+    for (let i = 1; i < candidates.length; i++) {
+      const cur = candidates[i];
+      if (cur.salaryRate > best.salaryRate) {
+        best = cur;
+      } else if (cur.salaryRate === best.salaryRate && emp?.baseSalaryRole === cur.role) {
+        best = cur;
+      }
+    }
+
+    return {
+      salaryType: best.salaryType,
+      salaryRate: best.salaryRate,
+      appliedRole: best.role,
+      source: best.source,
+    };
+  }
+
+  static resolveAttendanceCompensation(
+    storeId: string,
+    att: Partial<AttendanceRecord>,
+    emp?: Employee
+  ): {
+    salaryType: 'hourly' | 'daily';
+    salaryRate: number;
+    appliedRole: UserRole | null;
+    shiftCost: number;
+  } {
+    const rawRoles: string[] =
+      att.rolesExecuted && att.rolesExecuted.length > 0
+        ? att.rolesExecuted
+        : (att.role || '')
+            .split(',')
+            .map((r) => r.trim())
+            .filter(Boolean);
+    const validRoles = rawRoles.filter((r): r is UserRole => Boolean(DEFAULT_ROLE_CONFIGS[r as UserRole]));
+
+    let resolvedType: 'hourly' | 'daily' = att.salaryType === 'daily' ? 'daily' : 'hourly';
+    let resolvedRate = 0;
+    let appliedRole: UserRole | null =
+      att.appliedSalaryRole && DEFAULT_ROLE_CONFIGS[att.appliedSalaryRole]
+        ? att.appliedSalaryRole
+        : validRoles[0] || emp?.baseSalaryRole || emp?.roles?.[0] || null;
+
+    if (emp?.useCustomSalaryOverride) {
+      resolvedType = emp.salaryType || 'hourly';
+      resolvedRate = emp.salaryRate || 0;
+      appliedRole = emp.baseSalaryRole || validRoles[0] || emp.roles?.[0] || null;
+    } else if (validRoles.length > 0) {
+      const roleConfigs = this.getRoleConfigs(storeId);
+      const candidates = validRoles.map((r) => {
+        const hasCustom = this.hasCustomRoleConfig(storeId, r);
+        const rc = roleConfigs[r] || DEFAULT_ROLE_CONFIGS[r];
+        if (hasCustom) {
+          return {
+            role: r,
+            salaryType: rc.salaryType,
+            salaryRate: rc.salaryRate,
+          };
+        }
+        if (
+          att.salaryRate !== undefined &&
+          att.salaryRate !== null &&
+          (!att.appliedSalaryRole || att.appliedSalaryRole === r || validRoles.length === 1)
+        ) {
+          return {
+            role: r,
+            salaryType: att.salaryType === 'daily' || att.salaryType === 'hourly' ? att.salaryType : rc.salaryType,
+            salaryRate: Number(att.salaryRate) || 0,
+          };
+        }
+        if (emp && emp.salaryRate !== undefined && emp.roles?.includes(r)) {
+          return {
+            role: r,
+            salaryType: emp.salaryType || rc.salaryType,
+            salaryRate: emp.salaryRate || 0,
+          };
+        }
+        return {
+          role: r,
+          salaryType: rc.salaryType,
+          salaryRate: rc.salaryRate,
+        };
+      });
+
+      let best = candidates[0];
+      for (let i = 1; i < candidates.length; i++) {
+        const cur = candidates[i];
+        if (cur.salaryRate > best.salaryRate) {
+          best = cur;
+        } else if (
+          cur.salaryRate === best.salaryRate &&
+          (att.appliedSalaryRole === cur.role || emp?.baseSalaryRole === cur.role)
+        ) {
+          best = cur;
+        }
+      }
+      resolvedType = best.salaryType;
+      resolvedRate = best.salaryRate;
+      appliedRole = best.role;
+    } else if (att.salaryRate !== undefined && att.salaryRate !== null) {
+      resolvedType = att.salaryType === 'daily' ? 'daily' : 'hourly';
+      resolvedRate = Number(att.salaryRate) || 0;
+    } else if (emp) {
+      resolvedType = emp.salaryType || att.salaryType || 'hourly';
+      resolvedRate = emp.salaryRate || 0;
+    }
+
+    const hrs = att.hoursWorked || 0;
+    const shiftCost = resolvedType === 'hourly' ? Math.round(hrs * resolvedRate) : resolvedRate;
+
+    return {
+      salaryType: resolvedType,
+      salaryRate: resolvedRate,
+      appliedRole,
+      shiftCost,
+    };
+  }
+
+  static resolveEmployeeCompensationFromRoles(
+    storeId: string,
+    roles: UserRole[],
+    preferredBaseRole?: UserRole
+  ): {
+    baseSalaryRole: UserRole;
+    salaryType: 'hourly' | 'daily';
+    salaryRate: number;
+    incentiveConfigs: { [key in UserRole]?: IncentiveConfig };
+  } {
+    const roleConfigs = this.getRoleConfigs(storeId);
+    const safeRoles: UserRole[] = roles.length > 0 ? roles : ['host'];
+    const baseRole = preferredBaseRole && safeRoles.includes(preferredBaseRole)
+      ? preferredBaseRole
+      : safeRoles[0];
+    const baseCfg = roleConfigs[baseRole] || DEFAULT_ROLE_CONFIGS.host;
+
+    const incentiveConfigs: { [key in UserRole]?: IncentiveConfig } = {};
+    safeRoles.forEach((r) => {
+      const rc = roleConfigs[r] || DEFAULT_ROLE_CONFIGS[r];
+      if (rc) {
+        incentiveConfigs[r] = JSON.parse(JSON.stringify(rc.incentiveConfig));
+      }
+    });
+
+    return {
+      baseSalaryRole: baseRole,
+      salaryType: baseCfg.salaryType,
+      salaryRate: baseCfg.salaryRate,
+      incentiveConfigs,
+    };
+  }
+
+  static saveRoleConfig(
+    storeId: string,
+    role: UserRole,
+    config: RoleSalaryIncentiveConfig,
+    options?: { syncExistingEmployees?: boolean }
+  ): number {
+    const currentMap = this.getRoleConfigs(storeId);
+    const store = this.getStoreById(storeId);
+    const existingSaved = store?.settings?.roleConfigs || {};
+    const stampedConfig: RoleSalaryIncentiveConfig = {
+      ...config,
+      role,
+      salaryRate: Number(config.salaryRate) || 0,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextRoleConfigs: Partial<Record<UserRole, RoleSalaryIncentiveConfig>> = {
+      ...currentMap,
+      ...existingSaved,
+      [role]: stampedConfig,
+    };
+
+    this.updateStoreSettings(storeId, { roleConfigs: nextRoleConfigs });
+
+    let syncedCount = 0;
+    if (options?.syncExistingEmployees) {
+      const storeEmployees = this.getEmployees(storeId);
+      storeEmployees.forEach((emp) => {
+        if (!emp.roles?.includes(role) || emp.useCustomSalaryOverride) return;
+
+        const isPrimarySalaryRole =
+          emp.baseSalaryRole === role ||
+          (!emp.baseSalaryRole && emp.roles[0] === role) ||
+          emp.roles.length === 1;
+
+        const updatedEmp: Employee = {
+          ...emp,
+          ...(isPrimarySalaryRole
+            ? {
+                baseSalaryRole: role,
+                salaryType: stampedConfig.salaryType,
+                salaryRate: stampedConfig.salaryRate,
+              }
+            : {}),
+          incentiveConfigs: {
+            ...(emp.incentiveConfigs || {}),
+            [role]: JSON.parse(JSON.stringify(stampedConfig.incentiveConfig)),
+          },
+        };
+        this.addOrUpdateEmployee(updatedEmp);
+        syncedCount += 1;
+      });
+    }
+
+    return syncedCount;
   }
 
   static normalizeChannelKey(channelStr?: string): string {
@@ -4261,11 +4679,8 @@ export class StorageService {
       const emp = employees.find(e => e.id === att.employeeId || e.name?.toLowerCase() === att.employeeName?.toLowerCase());
       if (!emp) return;
 
-      const salaryRate = emp.salaryRate || 0;
-      const hoursWorked = att.hoursWorked || 0;
-      const shiftCost = att.salaryType === 'hourly' || emp.salaryType === 'hourly'
-        ? hoursWorked * salaryRate
-        : salaryRate;
+      const comp = this.resolveAttendanceCompensation(storeId, att, emp);
+      const shiftCost = comp.shiftCost;
 
       const attRoleStr = (att.role || '').toLowerCase();
       const rolesExec = (att.rolesExecuted || []).map(r => r.toLowerCase());
@@ -4443,8 +4858,9 @@ export class StorageService {
       let daysPresent = 0;
 
       empAttendance.forEach(att => {
-        const isHourly = att.salaryType === 'hourly' || emp.salaryType === 'hourly';
-        const shiftCost = isHourly ? (att.hoursWorked || 0) * (emp.salaryRate || 0) : (emp.salaryRate || 0);
+        const comp = this.resolveAttendanceCompensation(storeId, att, emp);
+        const isHourly = comp.salaryType === 'hourly';
+        const shiftCost = comp.shiftCost;
 
         if (isHourly) {
           hoursWorked += (att.hoursWorked || 0);
