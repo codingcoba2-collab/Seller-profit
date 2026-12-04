@@ -744,8 +744,8 @@ export function doesUserMatchStaffName(
   employeeId?: string
 ): boolean {
   if (!user) return false;
-  if (employeeId) {
-    return employeeId === user.id || employeeId === user.employeeProfile?.id;
+  if (employeeId && (employeeId === user.id || employeeId === user.employeeProfile?.id)) {
+    return true;
   }
   const target = normalizeStaffToken(staffName);
   if (!target) return false;
@@ -755,6 +755,9 @@ export function doesUserMatchStaffName(
     user.username,
     user.employeeProfile?.name,
     user.employeeProfile?.username,
+    ...(user.isOwner
+      ? ['owner', user.storeName ? `owner ${user.storeName}` : '']
+      : []),
   ]
     .map(normalizeStaffToken)
     .filter(Boolean);
@@ -1057,7 +1060,17 @@ export function isSwapRequester(
 ): boolean {
   if (!user || !swap) return false;
   if (swap.requestedByUserId && swap.requestedByUserId === user.id) return true;
-  if (swap.requestedByUserId && user.employeeProfile?.id && swap.requestedByUserId === user.employeeProfile.id) {
+  if (
+    swap.requestedByUserId &&
+    user.employeeProfile?.id &&
+    swap.requestedByUserId === user.employeeProfile.id
+  ) {
+    return true;
+  }
+  if (
+    swap.requestedByName &&
+    doesUserMatchStaffName(user, swap.requestedByName, swap.requestedByUserId)
+  ) {
     return true;
   }
   return false;
@@ -1065,12 +1078,28 @@ export function isSwapRequester(
 
 export function canUserConfirmSwap(
   user: CurrentUser | null | undefined,
-  swap: ShiftSwapRequest | null | undefined
+  swap: ShiftSwapRequest | null | undefined,
+  employees?: Employee[]
 ): boolean {
   if (!user || !swap || swap.status !== 'pending') return false;
   // Pengaju tidak pernah boleh menyetujui/ACC pengajuannya sendiri
   if (isSwapRequester(user, swap)) return false;
   const approver = getSwapApprover(swap);
-  return doesUserMatchStaffName(user, approver.staffName, approver.employeeId);
+  if (doesUserMatchStaffName(user, approver.staffName, approver.employeeId)) {
+    return true;
+  }
+  if (user.isOwner && employees && employees.length > 0) {
+    const appNameToken = normalizeStaffToken(approver.staffName);
+    const matchedOwnerEmp = employees.find(
+      (emp) =>
+        emp.roles?.includes('owner') &&
+        ((approver.employeeId && emp.id === approver.employeeId) ||
+          (appNameToken &&
+            (normalizeStaffToken(emp.name) === appNameToken ||
+              normalizeStaffToken(emp.username) === appNameToken)))
+    );
+    if (matchedOwnerEmp) return true;
+  }
+  return false;
 }
 

@@ -101,8 +101,10 @@ export default function App() {
 
   const [incomingSwapRequest, setIncomingSwapRequest] = useState<ShiftSwapRequest | null>(null);
   const dismissedSwapPopupIdsRef = React.useRef<Set<string>>(new Set());
+  const alertedSwapPopupIdsRef = React.useRef<Set<string>>(new Set());
   const prevSwapStatusesRef = React.useRef<Record<string, string>>({});
   const pendingOpenJadwalDeepLinkRef = React.useRef<boolean>(false);
+  const lastSwapCloudSyncRef = React.useRef<number>(0);
 
   // Helper toast notification
   const handleNotify = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -277,6 +279,11 @@ export default function App() {
       const url = new URL(window.location.href);
       if (url.searchParams.get('open_jadwal') === '1') {
         pendingOpenJadwalDeepLinkRef.current = true;
+        const swapIdParam = url.searchParams.get('swap_id');
+        if (swapIdParam) {
+          dismissedSwapPopupIdsRef.current.delete(swapIdParam);
+          url.searchParams.delete('swap_id');
+        }
         url.searchParams.delete('open_jadwal');
         window.history.replaceState({}, '', url.pathname + url.search + url.hash);
       }
@@ -284,7 +291,14 @@ export default function App() {
 
     const onSwMessage = (event: MessageEvent) => {
       if (event?.data?.type === 'OPEN_JADWAL_FROM_NOTIF') {
+        const swapIdFromNotif = event?.data?.swapId;
+        if (swapIdFromNotif) {
+          dismissedSwapPopupIdsRef.current.delete(String(swapIdFromNotif));
+        } else {
+          dismissedSwapPopupIdsRef.current.clear();
+        }
         if (currentUser) {
+          StorageService.syncShiftSwapsFromCloud().catch(() => {});
           if (currentUser.isOwner) {
             setOwnerExternalNav({ id: Date.now(), section: 'menu', storeModule: 'jadwal' });
           } else {
@@ -306,6 +320,7 @@ export default function App() {
   useEffect(() => {
     if (isLoading || !currentUser || !pendingOpenJadwalDeepLinkRef.current) return;
     pendingOpenJadwalDeepLinkRef.current = false;
+    StorageService.syncShiftSwapsFromCloud().catch(() => {});
     if (currentUser.isOwner) {
       setOwnerExternalNav({ id: Date.now(), section: 'menu', storeModule: 'jadwal' });
     } else {
@@ -600,7 +615,7 @@ export default function App() {
     };
   }, [isLoading, currentUser]);
 
-  // Incoming Shift Swap Confirmation Pop-up Watcher (target "yang ditukar" + status notifications)
+  // Incoming Shift Swap Confirmation Pop-up Watcher (target "yang ditukar/ganti" + status notifications)
   useEffect(() => {
     if (isLoading || !currentUser) {
       setIncomingSwapRequest(null);
@@ -609,6 +624,7 @@ export default function App() {
 
     const evaluateSwapPopups = () => {
       const requests = StorageService.getShiftSwapRequests(currentUser.storeId);
+      const employees = StorageService.getEmployees(currentUser.storeId);
 
       // Notify requester if one of their requests transitioned while online
       requests.forEach((req) => {
@@ -638,24 +654,77 @@ export default function App() {
       const pendingForTarget = requests.find(
         (r) =>
           !dismissedSwapPopupIdsRef.current.has(r.id) &&
-          canUserConfirmSwap(currentUser, r)
+          canUserConfirmSwap(currentUser, r, employees)
       );
 
       if (pendingForTarget) {
         setIncomingSwapRequest(pendingForTarget);
+        if (!alertedSwapPopupIdsRef.current.has(pendingForTarget.id)) {
+          alertedSwapPopupIdsRef.current.add(pendingForTarget.id);
+          SoundFx.playChatNotificationSound(false);
+          try {
+            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+              navigator.vibrate([250, 100, 250]);
+            }
+          } catch {}
+        }
         alarmPushService.showOsSwapNotification(pendingForTarget);
       } else {
         setIncomingSwapRequest(null);
       }
     };
 
+    const triggerResumeSwapSync = () => {
+      evaluateSwapPopups();
+      const nowMs = Date.now();
+      if (nowMs - lastSwapCloudSyncRef.current > 8000) {
+        lastSwapCloudSyncRef.current = nowMs;
+        StorageService.syncShiftSwapsFromCloud().catch(() => {});
+      }
+    };
+
     evaluateSwapPopups();
+    const timer = setInterval(evaluateSwapPopups, 5000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerResumeSwapSync();
+      }
+    };
+    const onFocusOrOnline = () => {
+      triggerResumeSwapSync();
+    };
+    const onStorageSync = (e: StorageEvent) => {
+      if (!e.key || e.key.includes('shift_swap') || e.key.includes('shift_schedule')) {
+        evaluateSwapPopups();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocusOrOnline);
+    window.addEventListener('online', onFocusOrOnline);
+    window.addEventListener('storage', onStorageSync);
+
     const unsub = StorageService.subscribe((col) => {
-      if (col === 'shift_swap_requests' || col === 'shift_schedules' || col === 'all') {
+      if (
+        col === 'shift_swap_requests' ||
+        col === 'shift_schedules' ||
+        col === 'employees' ||
+        col === 'stores_and_employees' ||
+        col === 'all'
+      ) {
         evaluateSwapPopups();
       }
     });
-    return () => unsub();
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocusOrOnline);
+      window.removeEventListener('online', onFocusOrOnline);
+      window.removeEventListener('storage', onStorageSync);
+      unsub();
+    };
   }, [isLoading, currentUser, handleNotify]);
 
   const handleDismissLiveAlarm = useCallback(() => {

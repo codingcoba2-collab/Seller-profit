@@ -182,8 +182,14 @@ class AlarmPushServiceClass {
     } catch {}
 
     const requesterLabel = swap.requestedByName || swap.fromStaffName;
-    const title = `Permintaan Tukar Jadwal dari ${requesterLabel}`;
-    const body = `${requesterLabel} mengajukan tukar/ganti shift (${WEEK_DAY_LABELS[swap.fromDay]} ${swap.fromShift}). Ketuk untuk konfirmasi.`;
+    const isTakeover = swap.swapType === 'takeover_slot';
+    const title = isTakeover
+      ? `Permintaan Ganti Jadwal dari ${requesterLabel}`
+      : `Permintaan Tukar Jadwal dari ${requesterLabel}`;
+    const body = `${requesterLabel} ${
+      isTakeover ? 'mengajukan ganti shift' : 'mengajukan tukar shift'
+    } (${WEEK_DAY_LABELS[swap.fromDay]} ${swap.fromShift}). Ketuk untuk konfirmasi.`;
+    const deepUrl = `/?open_jadwal=1&swap_id=${encodeURIComponent(swap.id)}`;
 
     try {
       const reg = await this.ensureServiceWorkerRegistered();
@@ -192,9 +198,11 @@ class AlarmPushServiceClass {
           body,
           icon: '/pwa-192x192.png',
           badge: '/pwa-192x192.png',
+          vibrate: [350, 150, 350, 150, 500],
           requireInteraction: true,
+          renotify: true,
           tag: `swap-${swap.id}`,
-          data: { url: '/?open_jadwal=1' },
+          data: { url: deepUrl, swapId: swap.id },
         } as NotificationOptions);
         return true;
       }

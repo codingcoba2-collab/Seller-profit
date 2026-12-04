@@ -75,6 +75,7 @@ export function buildUnifiedInboxItems(
   const userKey = currentUser.id || currentUser.username || currentUser.name;
   const schedNotifs = StorageService.getScheduleNotifications(storeId);
   const swaps = StorageService.getShiftSwapRequests(storeId);
+  const employees = StorageService.getEmployees(storeId);
   const announcements = StorageService.getActiveAnnouncements(storeId);
   const readAnnIds = getReadAnnouncementIds(storeId, userKey);
 
@@ -103,7 +104,7 @@ export function buildUnifiedInboxItems(
       isUnread,
       rawNotif: n,
       pendingSwap:
-        relatedSwap && canUserConfirmSwap(currentUser, relatedSwap)
+        relatedSwap && canUserConfirmSwap(currentUser, relatedSwap, employees)
           ? relatedSwap
           : undefined,
     });

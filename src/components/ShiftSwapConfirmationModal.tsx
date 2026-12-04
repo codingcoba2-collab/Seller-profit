@@ -19,6 +19,7 @@ import {
   getSwapApprover,
   isSwapRequester,
 } from '../utils/shiftSchedule';
+import { StorageService } from '../services/storage';
 import { SoundFx } from '../services/soundFx';
 
 interface ShiftSwapConfirmationModalProps {
@@ -65,7 +66,8 @@ export const ShiftSwapConfirmationModal: React.FC<ShiftSwapConfirmationModalProp
   const isDark = variant === 'dark';
   const approver = getSwapApprover(swapRequest);
   const isRequester = isSwapRequester(currentUser, swapRequest);
-  const canConfirm = canUserConfirmSwap(currentUser, swapRequest);
+  const storeEmployees = StorageService.getEmployees(swapRequest.storeId);
+  const canConfirm = canUserConfirmSwap(currentUser, swapRequest, storeEmployees);
   const canCancel =
     swapRequest.status === 'pending' &&
     (isRequester || currentUser.isOwner) &&
@@ -88,22 +90,46 @@ export const ShiftSwapConfirmationModal: React.FC<ShiftSwapConfirmationModalProp
         )
       : `Menggantikan shift ${WEEK_DAY_LABELS[swapRequest.fromDay]}`;
 
+  const isTakeover = swapRequest.swapType === 'takeover_slot';
+  const requesterLabel = swapRequest.requestedByName || swapRequest.fromStaffName;
+  const isCoverOffer =
+    isTakeover &&
+    approver.staffName.trim().toLowerCase() === swapRequest.fromStaffName.trim().toLowerCase();
+
+  const headerBadge = isTakeover
+    ? isCoverOffer
+      ? 'Penawaran Pengganti Shift'
+      : 'Permintaan Pengganti Shift'
+    : 'Konfirmasi Tukar Jadwal Sementara';
+
+  const headerTitle = isTakeover
+    ? isCoverOffer
+      ? `${requesterLabel} Menawarkan Penggantian Jadwal`
+      : `${requesterLabel} Meminta Anda Menggantikan Jadwal`
+    : `${requesterLabel} Mengajukan Tukar Jadwal`;
+
+  const headerSubtitle = isTakeover
+    ? isCoverOffer
+      ? `Ditujukan kepada ${approver.staffName} untuk menyetujui penggantian shift.`
+      : `Meminta konfirmasi ${approver.staffName} untuk menggantikan shift ini.`
+    : `Ditujukan kepada ${approver.staffName} untuk konfirmasi persetujuan.`;
+
   return (
     <div
-      className="fixed inset-0 z-[99998] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[99998] flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-md animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="swap-confirm-modal-title"
     >
       <div
-        className={`relative w-full max-w-lg rounded-3xl overflow-hidden border shadow-2xl ${
+        className={`relative w-full max-w-lg max-h-[92vh] flex flex-col rounded-3xl overflow-hidden border shadow-2xl ${
           isDark
             ? 'bg-[#0F172A] border-cyan-500/50 text-white'
             : 'bg-white border-blue-200 text-slate-900'
         }`}
       >
         {/* Header */}
-        <div className="relative bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 px-5 py-4 text-white">
+        <div className="relative shrink-0 bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 px-5 py-4 text-white">
           <button
             type="button"
             onClick={onClose}
@@ -120,20 +146,20 @@ export const ShiftSwapConfirmationModal: React.FC<ShiftSwapConfirmationModalProp
             <div>
               <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-black/20 text-[10px] font-bold uppercase tracking-wider mb-1">
                 <CalendarClock className="w-3 h-3" />
-                Konfirmasi Tukar Jadwal Sementara
+                {headerBadge}
               </div>
-              <h2 id="swap-confirm-modal-title" className="text-lg font-extrabold leading-tight">
-                {swapRequest.requestedByName || swapRequest.fromStaffName} Mengajukan Tukar Jadwal
+              <h2 id="swap-confirm-modal-title" className="text-base sm:text-lg font-extrabold leading-tight">
+                {headerTitle}
               </h2>
               <p className="text-xs text-blue-100 mt-0.5">
-                Ditujukan kepada <strong>{approver.staffName}</strong> untuk konfirmasi persetujuan.
+                {headerSubtitle}
               </p>
             </div>
           </div>
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-4">
+        <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
           <div
             className={`rounded-2xl px-3.5 py-2.5 border text-xs flex items-start gap-2 ${
               isDark

@@ -251,8 +251,8 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
   );
 
   const pendingSwapsForMeCount = useMemo(
-    () => pendingSwaps.filter((r) => canUserConfirmSwap(currentUser, r)).length,
-    [pendingSwaps, currentUser]
+    () => pendingSwaps.filter((r) => canUserConfirmSwap(currentUser, r, employees)).length,
+    [pendingSwaps, currentUser, employees]
   );
 
   const myOwnSlotOptions = useMemo(() => {
@@ -1844,7 +1844,7 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
           ) : (
             <div className="space-y-2.5">
               {swapRequests.map((req) => {
-                const canConfirmThis = canUserConfirmSwap(currentUser, req);
+                const canConfirmThis = canUserConfirmSwap(currentUser, req, employees);
                 const isFromMe =
                   isSwapRequester(currentUser, req) ||
                   (!req.requestedByUserId &&

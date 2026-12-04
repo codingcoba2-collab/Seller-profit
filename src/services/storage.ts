@@ -1736,6 +1736,29 @@ export class StorageService {
   }
 
   /**
+   * Fast targeted cloud pull for shift swaps & schedules when mobile app resumes/focuses
+   */
+  public static async syncShiftSwapsFromCloud(): Promise<boolean> {
+    if (!db || !this.isNetworkOnline()) return false;
+    try {
+      await this.flushPendingCloudOps();
+      await this.syncManagedCollectionFromCloud<ShiftSwapRequest>(
+        'shift_swap_requests',
+        'Sinkronisasi cepat tukar jadwal'
+      );
+      await this.syncManagedCollectionFromCloud<StoreShiftSchedule>(
+        'shift_schedules',
+        'Sinkronisasi cepat jadwal shift'
+      );
+      this.notifyListeners('shift_swap_requests');
+      this.notifyListeners('shift_schedules');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Fetch all stores and employees from Firestore with reconciliation
    * and permanent deletion enforcement.
    */

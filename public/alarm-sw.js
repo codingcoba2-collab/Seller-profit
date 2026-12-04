@@ -134,12 +134,17 @@ function normalizeSwToken(value) {
 
 function doesSwUserMatchStaff(user, staffName, employeeId) {
   if (!user) return false;
-  if (employeeId) {
-    return employeeId === user.id || (user.employeeProfileId && employeeId === user.employeeProfileId);
+  if (
+    employeeId &&
+    (employeeId === user.id || (user.employeeProfileId && employeeId === user.employeeProfileId))
+  ) {
+    return true;
   }
   const target = normalizeSwToken(staffName);
   if (!target) return false;
-  const candidates = [user.name, user.username].map(normalizeSwToken).filter(Boolean);
+  const candidates = [user.name, user.username, user.isOwner ? 'owner' : '']
+    .map(normalizeSwToken)
+    .filter(Boolean);
   return candidates.some((c) => c === target);
 }
 
@@ -492,13 +497,15 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/?open_jadwal=1';
+  const notifData = event.notification.data || {};
+  const targetUrl = notifData.url || '/?open_jadwal=1';
+  const swapId = notifData.swapId || undefined;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
           client.focus();
-          client.postMessage({ type: 'OPEN_JADWAL_FROM_NOTIF', url: targetUrl });
+          client.postMessage({ type: 'OPEN_JADWAL_FROM_NOTIF', url: targetUrl, swapId });
           return;
         }
       }
