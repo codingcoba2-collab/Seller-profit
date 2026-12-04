@@ -51,8 +51,10 @@ import {
   Database,
   Download,
   Flame,
+  Gift,
   GraduationCap,
   Home,
+  Lock,
   LogOut,
   Megaphone,
   PackageOpen,
@@ -658,6 +660,46 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({
                     <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 whitespace-nowrap shrink-0">
                       <span className="hidden sm:inline">Buka</span>
                       <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
+                    </div>
+                  </button>
+
+                  {/* 5. HADIAH > 50 PCS TERJUAL (TERKUNCI UNTUK NON-OWNER) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      SoundFx.playRobotErrorSound();
+                      onNotify(
+                        'Fitur Hadiah > 50 Pcs terjual masih terkunci dan hanya bisa dibuka oleh Owner.',
+                        'info'
+                      );
+                    }}
+                    className="w-full bg-slate-100/80 border border-slate-200 rounded-2xl px-4 py-4 text-left transition cursor-not-allowed flex items-center justify-between gap-4 opacity-80"
+                    aria-disabled="true"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-slate-200 text-slate-500 border border-slate-300 flex items-center justify-center shrink-0 relative">
+                        <Gift className="w-5 h-5" />
+                        <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-white flex items-center justify-center shadow">
+                          <Lock className="w-2.5 h-2.5" />
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm sm:text-base font-bold text-slate-600">
+                            Hadiah &gt; 50 Pcs Terjual
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold uppercase">
+                            <Lock className="w-2.5 h-2.5" />
+                            Terkunci
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5 truncate">
+                          Fitur masih terkunci di role lain selain Owner
+                        </div>
+                      </div>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 whitespace-nowrap shrink-0">
+                      <Lock className="w-4 h-4" />
                     </div>
                   </button>
                 </section>

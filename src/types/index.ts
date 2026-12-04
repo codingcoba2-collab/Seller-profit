@@ -142,6 +142,7 @@ export interface StoreAccount {
     initialCapitalInvested?: number; // Target total modal investasi awal toko
     channelFees?: ChannelFeeConfig[];
     roleConfigs?: Partial<Record<UserRole, RoleSalaryIncentiveConfig>>;
+    salesRewardConfig?: SalesRewardConfig;
   };
 }
 
@@ -734,5 +735,61 @@ export interface SteamSortirRecord {
 export type ActiveTab = ViewState;
 
 export type PeriodFilter = 'daily' | 'weekly' | 'monthly' | 'all';
+
+export type SalesRewardType =
+  | 'salary_percent'
+  | 'session_omzet_percent'
+  | 'daily_omzet_percent'
+  | 'fixed_cash'
+  | 'item_reward';
+
+export interface SalesRewardPrizeOption {
+  id: string;
+  label: string;
+  rewardType: SalesRewardType;
+  value: number;
+  chancePercent: number;
+  isActive: boolean;
+  color?: string;
+  order: number;
+}
+
+export interface SalesRewardConfig {
+  enabled: boolean;
+  minPcsExclusive: number;
+  lockedForNonOwner: boolean;
+  prizes: SalesRewardPrizeOption[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface SalesRewardClaim {
+  id: string;
+  storeId: string;
+  date: string;
+  saleId?: string;
+  saleChannelName?: string;
+  employeeId?: string;
+  employeeName: string;
+  pcsSold: number;
+  sessionOmzet: number;
+  dailyOmzet: number;
+  dailySalaryBase: number;
+  prizeId: string;
+  prizeLabel: string;
+  rewardType: SalesRewardType;
+  rewardValue: number;
+  chancePercent: number;
+  calculatedAmount: number;
+  status: 'pending' | 'delivered';
+  notes?: string;
+  spunById?: string;
+  spunByName: string;
+  createdAt: string;
+  updatedAt?: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
+}
+
 
 

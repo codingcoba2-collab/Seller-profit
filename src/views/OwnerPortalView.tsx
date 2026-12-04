@@ -51,6 +51,7 @@ import {
   Database,
   Download,
   Flame,
+  Gift,
   Home,
   Layers,
   LayoutGrid,
@@ -132,12 +133,16 @@ const DeveloperMonitorView = lazy(() =>
 const JadwalShiftView = lazy(() =>
   import('./JadwalShiftView').then((m) => ({ default: m.JadwalShiftView }))
 );
+const SalesRewardView = lazy(() =>
+  import('./SalesRewardView').then((m) => ({ default: m.SalesRewardView }))
+);
 
 export type OwnerPortalSection = 'home' | 'input' | 'data' | 'gaji' | 'menu';
 
 export type OwnerStoreModule =
   | 'role'
   | 'jadwal'
+  | 'hadiah'
   | 'modalstok'
   | 'steamsortir'
   | 'ball'
@@ -312,6 +317,20 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
     [todaySales]
   );
 
+  const rewardStats = useMemo(() => {
+    const cfg = StorageService.getSalesRewardConfig(storeId);
+    const claims = StorageService.getSalesRewards(storeId);
+    const claimedSaleIds = new Set(claims.map((c) => c.saleId).filter((id): id is string => Boolean(id)));
+    const unclaimedCount = salesList.filter(
+      (s) => !s.isDeleted && (s.pcsSold || 0) > (cfg.minPcsExclusive ?? 50) && !claimedSaleIds.has(s.id)
+    ).length;
+    return {
+      minPcsExclusive: cfg.minPcsExclusive ?? 50,
+      unclaimedCount,
+      totalClaims: claims.length,
+    };
+  }, [storeId, salesList, refreshTick]);
+
   const openHome = () => {
     clearEditing();
     setStoreModule(null);
@@ -423,6 +442,10 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
         return;
       case '/penjualan/jadwal':
         openMenuHub('jadwal');
+        return;
+      case '/penjualan/hadiah':
+      case '/hadiah':
+        openMenuHub('hadiah');
         return;
       case '/keuangan/gaji':
         openGajiSection();
@@ -667,6 +690,13 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
           subtitle: 'Simulasi harga jual, bundling & target margin',
           icon: Calculator,
           accentClass: 'bg-teal-950/60 text-teal-400 border border-teal-800/50',
+        },
+        {
+          key: 'hadiah',
+          title: 'Hadiah > 50 Pcs Terjual',
+          subtitle: 'Undian hadiah & setting chance khusus Owner (terkunci di role lain)',
+          icon: Gift,
+          accentClass: 'bg-amber-950/60 text-amber-400 border border-amber-800/50',
         },
       ],
     },
@@ -1154,6 +1184,38 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
                 </div>
               </button>
 
+              {/* HADIAH > 50 PCS TERJUAL (KHUSUS OWNER) */}
+              <button
+                type="button"
+                onClick={() => openMenuHub('hadiah')}
+                className="group w-full bg-[#111827] border border-slate-800 hover:border-amber-500/80 rounded-2xl px-4 py-4 text-left transition cursor-pointer flex items-center justify-between gap-4"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-amber-950/60 text-amber-400 border border-amber-800/50 flex items-center justify-center shrink-0">
+                    <Gift className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm sm:text-base font-bold text-slate-100 group-hover:text-amber-400 transition">
+                        Hadiah &gt; {rewardStats.minPcsExclusive} Pcs Terjual
+                      </span>
+                      {rewardStats.unclaimedCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold">
+                          {rewardStats.unclaimedCount} Siap Diundi
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-400 mt-0.5 truncate">
+                      Mode Trial, undi &amp; setting hadiah • Terkunci di role lain selain Owner
+                    </div>
+                  </div>
+                </div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-400 whitespace-nowrap shrink-0">
+                  <span className="hidden sm:inline">Buka</span>
+                  <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
+                </div>
+              </button>
+
               {/* 5. MENU TOKO & KEUANGAN */}
               <button
                 type="button"
@@ -1597,6 +1659,13 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
                   onNotify={onNotify}
                   theme="dark"
                   onTestAlarm={onTestLiveAlarm}
+                />
+              )}
+              {storeModule === 'hadiah' && (
+                <SalesRewardView
+                  currentUser={currentUser}
+                  onBackToDashboard={() => openMenuHub(null)}
+                  onNotify={onNotify}
                 />
               )}
             </Suspense>

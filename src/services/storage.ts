@@ -31,8 +31,11 @@ import {
   StoreAlarmAudio,
   UserRole,
   RoleSalaryIncentiveConfig,
-  IncentiveConfig
+  IncentiveConfig,
+  SalesRewardConfig,
+  SalesRewardClaim
 } from '../types';
+import { getDefaultSalesRewardConfig, normalizeSalesRewardConfig } from '../utils/salesReward';
 import {
   SHIFT_SCHEDULE_SCHEMA_VERSION,
   createDefaultShiftSchedule,
@@ -96,6 +99,7 @@ const STORAGE_KEYS = {
   SHIFT_SWAP_REQUESTS: 'seller_profit_shift_swap_requests',
   SCHEDULE_NOTIFICATIONS: 'seller_profit_schedule_notifications',
   ALARM_AUDIO: 'seller_profit_alarm_audio',
+  SALES_REWARDS: 'seller_profit_sales_rewards',
 };
 
 export type ManagedCollection =
@@ -115,7 +119,8 @@ export type ManagedCollection =
   | 'shift_schedules'
   | 'shift_swap_requests'
   | 'schedule_notifications'
-  | 'alarm_audio';
+  | 'alarm_audio'
+  | 'sales_rewards';
 
 interface ManagedCollectionConfig {
   storageKey: string;
@@ -298,6 +303,16 @@ const MANAGED_COLLECTION_CONFIG: Record<ManagedCollection, ManagedCollectionConf
     pendingDeletesKey: 'seller_profit_pending_deletes_alarm_audio',
     syncedIdsKey: 'seller_profit_synced_ids_alarm_audio',
     cloudSyncedFlagKey: 'seller_profit_cloud_init_alarm_audio',
+  },
+  sales_rewards: {
+    storageKey: STORAGE_KEYS.SALES_REWARDS,
+    notifyEvent: 'sales_rewards',
+    deletedKey: 'seller_profit_deleted_map_sales_rewards',
+    pendingAddsKey: 'seller_profit_pending_adds_sales_rewards',
+    pendingUpdatesKey: 'seller_profit_pending_updates_sales_rewards',
+    pendingDeletesKey: 'seller_profit_pending_deletes_sales_rewards',
+    syncedIdsKey: 'seller_profit_synced_ids_sales_rewards',
+    cloudSyncedFlagKey: 'seller_profit_cloud_init_sales_rewards',
   },
 };
 
@@ -1868,6 +1883,7 @@ export class StorageService {
         await this.syncManagedCollectionFromCloud<ShiftSwapRequest>('shift_swap_requests', 'Sinkronisasi tukar jadwal shift');
         await this.syncManagedCollectionFromCloud<ScheduleNotification>('schedule_notifications', 'Sinkronisasi riwayat notifikasi jadwal');
         await this.syncManagedCollectionFromCloud<StoreAlarmAudio>('alarm_audio', 'Sinkronisasi suara alarm custom');
+        await this.syncManagedCollectionFromCloud<SalesRewardClaim>('sales_rewards', 'Sinkronisasi hadiah penjualan > 50 pcs');
 
         // Sync personal budget allocation for active store
         try {
@@ -1996,6 +2012,9 @@ export class StorageService {
         extraNotifyEvents: ['all'],
       });
       this.attachManagedRealtimeListener<StoreAlarmAudio>('alarm_audio', 'Pembaruan realtime Suara Alarm Custom', {
+        extraNotifyEvents: ['all'],
+      });
+      this.attachManagedRealtimeListener<SalesRewardClaim>('sales_rewards', 'Pembaruan realtime Hadiah Penjualan', {
         extraNotifyEvents: ['all'],
       });
 
@@ -2134,6 +2153,7 @@ export class StorageService {
       'shift_swap_requests',
       'schedule_notifications',
       'alarm_audio',
+      'sales_rewards',
     ];
     storeScopedCols.forEach(col => {
       const cfg = MANAGED_COLLECTION_CONFIG[col];
@@ -6166,5 +6186,67 @@ export class StorageService {
     const target = this.getScheduleNotifications(storeId).find((n) => n.id === notifId);
     if (!target) return;
     this.deleteLocalAndCloudRecord<ScheduleNotification>('schedule_notifications', notifId);
+  }
+
+  // =========================================================================
+  // HADIAH MILESTONE PENJUALAN (> 50 PCS) - KHUSUS OWNER
+  // =========================================================================
+
+  static getSalesRewardConfig(storeId: string): SalesRewardConfig {
+    const store = this.getStoreById(storeId);
+    if (!store?.settings?.salesRewardConfig) {
+      return getDefaultSalesRewardConfig();
+    }
+    return normalizeSalesRewardConfig(store.settings.salesRewardConfig);
+  }
+
+  static saveSalesRewardConfig(storeId: string, config: SalesRewardConfig, actorName?: string): SalesRewardConfig {
+    const normalized = normalizeSalesRewardConfig({
+      ...config,
+      updatedAt: new Date().toISOString(),
+      updatedBy: actorName || config.updatedBy || 'Owner',
+    });
+    this.updateStoreSettings(storeId, { salesRewardConfig: normalized });
+    return normalized;
+  }
+
+  static getSalesRewards(storeId: string): SalesRewardClaim[] {
+    try {
+      const raw = this.safeGetItem(STORAGE_KEYS.SALES_REWARDS);
+      if (!raw) return [];
+      const deletedIds = this.getDeletedRecordIds('sales_rewards');
+      const all: SalesRewardClaim[] = JSON.parse(raw);
+      if (!Array.isArray(all)) return [];
+      return all
+        .filter((r) => r && r.storeId === storeId && !r.isDeleted && !deletedIds.has(r.id))
+        .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+    } catch {
+      return [];
+    }
+  }
+
+  static addSalesReward(claim: SalesRewardClaim): SalesRewardClaim {
+    const nowIso = new Date().toISOString();
+    const record: SalesRewardClaim = {
+      ...claim,
+      isDeleted: false,
+      createdAt: claim.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+    return this.upsertLocalRecord<SalesRewardClaim>('sales_rewards', record, { isNew: true });
+  }
+
+  static updateSalesReward(claim: SalesRewardClaim): SalesRewardClaim {
+    const record: SalesRewardClaim = {
+      ...claim,
+      isDeleted: false,
+      updatedAt: new Date().toISOString(),
+    };
+    return this.upsertLocalRecord<SalesRewardClaim>('sales_rewards', record, { isNew: false });
+  }
+
+  static deleteSalesReward(id: string): boolean {
+    this.deleteLocalAndCloudRecord<SalesRewardClaim>('sales_rewards', id);
+    return true;
   }
 }

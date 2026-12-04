@@ -283,6 +283,39 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "storeId", "type", "title", "message"]
+    },
+    "SalesRewardClaim": {
+      "title": "SalesRewardClaim",
+      "description": "Milestone reward spin claims triggered when pcs sold exceeds threshold (default > 50 pcs)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "storeId": { "type": "string" },
+        "date": { "type": "string" },
+        "saleId": { "type": "string" },
+        "saleChannelName": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "pcsSold": { "type": "number" },
+        "sessionOmzet": { "type": "number" },
+        "dailyOmzet": { "type": "number" },
+        "dailySalaryBase": { "type": "number" },
+        "prizeId": { "type": "string" },
+        "prizeLabel": { "type": "string" },
+        "rewardType": { "type": "string" },
+        "rewardValue": { "type": "number" },
+        "chancePercent": { "type": "number" },
+        "calculatedAmount": { "type": "number" },
+        "status": { "type": "string" },
+        "notes": { "type": "string" },
+        "spunById": { "type": "string" },
+        "spunByName": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "isDeleted": { "type": "boolean" },
+        "deletedAt": { "type": "string" }
+      },
+      "required": ["id", "storeId", "date", "employeeName", "pcsSold", "prizeLabel", "status"]
     }
   },
   "firestore": {
@@ -345,6 +378,10 @@
     "/alarm_audio/{audioId}": {
       "schema": "AlarmAudio",
       "description": "Owner custom alarm audio data per store"
+    },
+    "/sales_rewards/{rewardId}": {
+      "schema": "SalesRewardClaim",
+      "description": "Milestone > 50 pcs sales reward spin claims and delivery statuses"
     }
   }
 }

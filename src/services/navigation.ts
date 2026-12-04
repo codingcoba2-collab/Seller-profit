@@ -21,7 +21,8 @@ import {
   Database,
   Layers,
   Scissors,
-  CalendarClock
+  CalendarClock,
+  Gift
 } from 'lucide-react';
 
 export type RoutePath =
@@ -47,6 +48,7 @@ export type RoutePath =
   | '/penjualan/performa'
   | '/penjualan/kalkulasi-paket'
   | '/penjualan/jadwal'
+  | '/penjualan/hadiah'
   // Kategori Keuangan
   | '/keuangan'
   | '/keuangan/gaji'
@@ -255,6 +257,16 @@ export const CATEGORIES: CategoryDefinition[] = [
         allowedRoles: ['owner', 'manager', 'investor', 'admin_toko', 'host', 'sortir', 'steam', 'bongkar_ball', 'assisten', 'training'],
         allEmployeesCanView: true,
       },
+      {
+        path: '/penjualan/hadiah',
+        title: 'Hadiah > 50 Pcs Terjual',
+        subtitle: 'Undian hadiah pencapaian > 50 pcs & setting chance (Terkunci di role lain)',
+        badgeText: 'Khusus Owner',
+        icon: Gift,
+        iconColor: 'text-amber-400',
+        allowedRoles: ['owner'],
+        allEmployeesCanView: false,
+      },
     ],
   },
   {
@@ -439,6 +451,9 @@ export function normalizePath(path: string): RoutePath {
     case '/jadwal':
     case '/jadwal-shift':
       return '/penjualan/jadwal';
+    case '/penjualan/hadiah':
+    case '/hadiah':
+      return '/penjualan/hadiah';
 
     // Keuangan
     case '/keuangan':
@@ -564,6 +579,10 @@ export function isRouteAllowed(route: RoutePath, user: CurrentUser): boolean {
   }
 
   // Penjualan
+  if (route === '/penjualan/hadiah') {
+    return user.isOwner || user.roles?.includes('owner');
+  }
+
   if (route === '/penjualan/kehadiran' || route === '/penjualan/statistik' || route === '/penjualan/performa' || route === '/penjualan/kalkulasi-paket' || route === '/penjualan/jadwal') {
     return true;
   }
@@ -619,6 +638,7 @@ export function getPageTitle(route: RoutePath): string {
     case '/penjualan/performa': return 'Index Performa & Efektivitas AI';
     case '/penjualan/kalkulasi-paket': return 'Kalkulasi Harga & Paket Terjual';
     case '/penjualan/jadwal': return 'Jadwal Shift & Alarm Live';
+    case '/penjualan/hadiah': return 'Hadiah > 50 Pcs Terjual';
     case '/keuangan': return 'Keuangan';
     case '/keuangan/gaji': return 'Slip Gaji & Insentif';
     case '/keuangan/cashflow': return 'Cashflow & Arus Kas Toko';
