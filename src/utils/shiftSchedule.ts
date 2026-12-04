@@ -57,7 +57,7 @@ export const DEFAULT_ROSTER_STAFF_NAMES: string[] = [];
 export const SCHEDULE_RULES_LIST: string[] = [
   'Jadwal Host dan Admin diinput oleh Owner dari daftar pegawai/host yang sudah terdaftar di toko.',
   'Alarm sebelum live otomatis aktif (tidak dapat dinonaktifkan) dan hanya muncul di HP petugas yang akan memulai jadwal.',
-  'Setiap pegawai maksimal bertugas 1 shift per hari agar tidak bentrok.',
+  'Setiap pegawai maksimal bertugas 1 shift per hari agar tidak bentrok (pengecualian berlaku untuk Owner dan pegawai bernama shellyafany).',
   'Tukar jadwal hanya berlaku satu kali pada sesi yang diajukan dan otomatis kembali ke jadwal asli setelah sesi selesai.',
 ];
 
@@ -762,6 +762,54 @@ export function doesUserMatchStaffName(
   return candidates.some((cand) => cand === target);
 }
 
+export function isShellyafanyName(value?: string): boolean {
+  const compact = normalizeStaffToken(value).replace(/\s+/g, '');
+  return compact === 'shellyafany';
+}
+
+export function isScheduleConflictExemptStaff(params: {
+  staffName?: string;
+  employeeId?: string;
+  employees?: Employee[];
+  ownerUser?: CurrentUser | null;
+}): boolean {
+  const { staffName, employeeId, employees = [], ownerUser } = params;
+  const nameToken = normalizeStaffToken(staffName);
+
+  if (isShellyafanyName(staffName)) {
+    return true;
+  }
+
+  const matchedEmp =
+    (employeeId ? employees.find((e) => e.id === employeeId) : undefined) ||
+    (nameToken
+      ? employees.find(
+          (e) =>
+            normalizeStaffToken(e.name) === nameToken ||
+            normalizeStaffToken(e.username) === nameToken
+        )
+      : undefined);
+
+  if (matchedEmp) {
+    if (matchedEmp.roles?.includes('owner')) return true;
+    if (isShellyafanyName(matchedEmp.name) || isShellyafanyName(matchedEmp.username)) {
+      return true;
+    }
+  }
+
+  if (ownerUser && (ownerUser.isOwner || ownerUser.roles?.includes('owner'))) {
+    if (doesUserMatchStaffName(ownerUser, staffName, employeeId)) {
+      return true;
+    }
+  }
+
+  if (nameToken === 'owner' || nameToken.startsWith('owner ')) {
+    return true;
+  }
+
+  return false;
+}
+
 export interface RegisteredStaffChoice {
   name: string;
   employeeId: string;
@@ -769,6 +817,7 @@ export interface RegisteredStaffChoice {
   roles: string[];
   isHost: boolean;
   isAdmin: boolean;
+  isOwner: boolean;
 }
 
 export function getRegisteredStaffChoices(employees: Employee[]): RegisteredStaffChoice[] {
@@ -776,9 +825,9 @@ export function getRegisteredStaffChoices(employees: Employee[]): RegisteredStaf
   (employees || []).forEach((emp) => {
     if (!emp?.id || !emp?.name || emp.isActive === false) return;
     const roles = Array.isArray(emp.roles) ? emp.roles : [];
-    if (roles.includes('owner') && roles.length === 1) return;
     const isHost = roles.includes('host');
     const isAdmin = roles.includes('admin_toko');
+    const isOwner = roles.includes('owner');
     map.set(emp.id, {
       name: emp.name.trim(),
       employeeId: emp.id,
@@ -786,6 +835,7 @@ export function getRegisteredStaffChoices(employees: Employee[]): RegisteredStaf
       roles,
       isHost,
       isAdmin,
+      isOwner,
     });
   });
   return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'id'));
@@ -803,37 +853,77 @@ export function resolveStaffChoices(employees: Employee[], _slots: ShiftAssignme
   }));
 }
 
-export function validateScheduleRulesForSlots(slots: ShiftAssignmentSlot[]): string[] {
+export function validateScheduleRulesForSlots(
+  slots: ShiftAssignmentSlot[],
+  options?: {
+    employees?: Employee[];
+    ownerUser?: CurrentUser | null;
+  }
+): string[] {
   const warnings: string[] = [];
+  const employees = options?.employees || [];
+  const ownerUser = options?.ownerUser || null;
 
   for (const week of [1, 2] as ShiftWeekNumber[]) {
     for (const day of WEEK_DAYS_ORDER) {
       const daySlots = slots.filter((s) => s.week === week && s.day === day);
-      const assignedToday = new Map<string, number>();
+      const assignedToday = new Map<string, { displayName: string; count: number }>();
 
       for (const slot of daySlots) {
         if (slot.isLibur) continue;
         const pName = normalizeStaffToken(slot.primaryStaffName);
         const aName = normalizeStaffToken(slot.adminStaffName);
+        const pExempt = pName
+          ? isScheduleConflictExemptStaff({
+              staffName: slot.primaryStaffName,
+              employeeId: slot.primaryEmployeeId,
+              employees,
+              ownerUser,
+            })
+          : false;
+        const aExempt = aName
+          ? isScheduleConflictExemptStaff({
+              staffName: slot.adminStaffName,
+              employeeId: slot.adminEmployeeId,
+              employees,
+              ownerUser,
+            })
+          : false;
 
-        if (pName && aName && pName === aName) {
+        const samePersonInSlot =
+          Boolean(pName && aName && pName === aName) ||
+          Boolean(
+            slot.primaryEmployeeId &&
+              slot.adminEmployeeId &&
+              slot.primaryEmployeeId === slot.adminEmployeeId
+          );
+
+        if (samePersonInSlot && !pExempt && !aExempt) {
           warnings.push(
             `Minggu ${week} ${WEEK_DAY_LABELS[day]} (${slot.shift}): ${slot.primaryStaffName} merangkap Host & Admin di sesi yang sama.`
           );
         }
 
-        if (pName) {
-          assignedToday.set(pName, (assignedToday.get(pName) || 0) + 1);
+        if (pName && !pExempt) {
+          const prev = assignedToday.get(pName);
+          assignedToday.set(pName, {
+            displayName: prev?.displayName || slot.primaryStaffName.trim() || pName,
+            count: (prev?.count || 0) + 1,
+          });
         }
-        if (aName && aName !== pName) {
-          assignedToday.set(aName, (assignedToday.get(aName) || 0) + 1);
+        if (aName && !samePersonInSlot && !aExempt) {
+          const prev = assignedToday.get(aName);
+          assignedToday.set(aName, {
+            displayName: prev?.displayName || (slot.adminStaffName || '').trim() || aName,
+            count: (prev?.count || 0) + 1,
+          });
         }
       }
 
-      assignedToday.forEach((count, person) => {
+      assignedToday.forEach(({ displayName, count }) => {
         if (count > 1) {
           warnings.push(
-            `Minggu ${week} ${WEEK_DAY_LABELS[day]}: ${person} terjadwal ${count}x dalam sehari (maks. 1 shift/hari).`
+            `Minggu ${week} ${WEEK_DAY_LABELS[day]}: ${displayName} terjadwal ${count}x dalam sehari (maks. 1 shift/hari).`
           );
         }
       });

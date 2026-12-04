@@ -67,6 +67,7 @@ import {
   isSwapCurrentlyActive,
   isSwapExpired,
   isSwapRequester,
+  isScheduleConflictExemptStaff,
   normalizeStaffToken,
   resolveActiveWeek,
   validateScheduleRulesForSlots,
@@ -213,20 +214,30 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
   const hostStaffChoices = useMemo(
     () =>
       [...registeredStaff].sort(
-        (a, b) => Number(b.isHost) - Number(a.isHost) || a.name.localeCompare(b.name, 'id')
+        (a, b) =>
+          Number(b.isHost) - Number(a.isHost) ||
+          Number(a.isOwner) - Number(b.isOwner) ||
+          a.name.localeCompare(b.name, 'id')
       ),
     [registeredStaff]
   );
   const adminStaffChoices = useMemo(
     () =>
       [...registeredStaff].sort(
-        (a, b) => Number(b.isAdmin) - Number(a.isAdmin) || a.name.localeCompare(b.name, 'id')
+        (a, b) =>
+          Number(b.isAdmin) - Number(a.isAdmin) ||
+          Number(a.isOwner) - Number(b.isOwner) ||
+          a.name.localeCompare(b.name, 'id')
       ),
     [registeredStaff]
   );
   const scheduleRuleWarnings = useMemo(
-    () => validateScheduleRulesForSlots(schedule.slots),
-    [schedule.slots]
+    () =>
+      validateScheduleRulesForSlots(schedule.slots, {
+        employees,
+        ownerUser: currentUser.isOwner ? currentUser : null,
+      }),
+    [schedule.slots, employees, currentUser]
   );
   const hasAnySchedule = useMemo(() => hasAnyAssignedSchedule(schedule.slots), [schedule.slots]);
 
@@ -463,7 +474,10 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
           toEmployeeId: currentUser.employeeProfile?.id || currentUser.id,
         });
       }
-      return validateScheduleRulesForSlots(simulated);
+      return validateScheduleRulesForSlots(simulated, {
+        employees,
+        ownerUser: currentUser.isOwner ? currentUser : null,
+      });
     }
 
     if (swapType === 'swap_slot') {
@@ -499,7 +513,10 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
         toEmployeeId: targetChoice.employeeId,
       });
     }
-    return validateScheduleRulesForSlots(simulated);
+    return validateScheduleRulesForSlots(simulated, {
+      employees,
+      ownerUser: currentUser.isOwner ? currentUser : null,
+    });
   }, [
     swapSource,
     isColleagueOfferFlow,
@@ -511,6 +528,7 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
     myOwnSlotOptions,
     registeredStaff,
     schedule.slots,
+    employees,
     currentUser,
   ]);
 
@@ -1044,7 +1062,13 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
         onNotify('Pilih Host / Petugas yang sudah terdaftar di toko.', 'error');
         return;
       }
-      if (adminChoice && adminChoice.employeeId === primaryChoice.employeeId) {
+      const isPrimaryExempt = isScheduleConflictExemptStaff({
+        staffName: primaryChoice.name,
+        employeeId: primaryChoice.employeeId,
+        employees,
+        ownerUser: currentUser.isOwner ? currentUser : null,
+      });
+      if (adminChoice && adminChoice.employeeId === primaryChoice.employeeId && !isPrimaryExempt) {
         onNotify('Host dan Admin tidak boleh orang yang sama pada shift ini.', 'error');
         return;
       }
@@ -2186,7 +2210,9 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
                           .map((c) => (
                             <option key={c.employeeId} value={c.employeeId}>
                               {c.name}
-                              {c.isHost && c.isAdmin
+                              {c.isOwner
+                                ? ' (Owner)'
+                                : c.isHost && c.isAdmin
                                 ? ' (Host • Admin)'
                                 : c.isHost
                                 ? ' (Host)'
@@ -2784,7 +2810,9 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
                       {hostStaffChoices.map((c) => (
                         <option key={c.employeeId} value={c.employeeId}>
                           {c.name}
-                          {c.isHost && c.isAdmin
+                          {c.isOwner
+                            ? ' (Owner)'
+                            : c.isHost && c.isAdmin
                             ? ' (Host • Admin)'
                             : c.isHost
                             ? ' (Host)'
@@ -2825,11 +2853,21 @@ export const JadwalShiftView: React.FC<JadwalShiftViewProps> = ({
                     >
                       <option value="">-- Tanpa Admin --</option>
                       {adminStaffChoices
-                        .filter((c) => c.employeeId !== editPrimaryEmployeeId)
+                        .filter((c) => {
+                          if (c.employeeId !== editPrimaryEmployeeId) return true;
+                          return isScheduleConflictExemptStaff({
+                            staffName: c.name,
+                            employeeId: c.employeeId,
+                            employees,
+                            ownerUser: currentUser.isOwner ? currentUser : null,
+                          });
+                        })
                         .map((c) => (
                           <option key={c.employeeId} value={c.employeeId}>
                             {c.name}
-                            {c.isAdmin && c.isHost
+                            {c.isOwner
+                              ? ' (Owner)'
+                              : c.isAdmin && c.isHost
                               ? ' (Admin • Host)'
                               : c.isAdmin
                               ? ' (Admin)'
