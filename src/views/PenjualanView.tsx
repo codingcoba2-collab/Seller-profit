@@ -9,7 +9,8 @@ import {
   getTodayString, 
   salesChannelLabels, 
   fashionCategoryLabels, 
-  paymentMethodLabels 
+  paymentMethodLabels,
+  roleLabels,
 } from '../utils/formatters';
 import { CommaNumberInput } from '../components/CommaNumberInput';
 import {
@@ -166,6 +167,9 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
   const [hoursWorked, setHoursWorked] = useState<number>(4);
   const [coinUsed, setCoinUsed] = useState<number>(0);
   const [adsUsed, setAdsUsed] = useState<number>(0);
+  const [trainingMentorsByHost, setTrainingMentorsByHost] = useState<{
+    [empId: string]: { mentorId?: string; mentorName: string };
+  }>({});
 
   // FORM STATES: Non-Live specific
   const [nonLiveChannel, setNonLiveChannel] = useState<SalesChannel>('shopee');
@@ -208,7 +212,9 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
   }, [employees, currentUser]);
 
   const availableAdmins = useMemo(() => {
-    const list = employees.filter(e => e.roles?.includes('admin_toko') || e.roles?.includes('owner'));
+    const list = employees.filter(
+      e => e.roles?.includes('admin_toko') || e.roles?.includes('owner') || e.roles?.includes('training')
+    );
     if (!list.some(e => e.id === currentUser.id)) {
       list.unshift({
         id: currentUser.id || 'curr-admin',
@@ -225,6 +231,37 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
     }
     return list;
   }, [employees, currentUser]);
+
+  const activeTrainingParticipants = useMemo(() => {
+    const ids =
+      viewMode === 'input_non_live'
+        ? selectedCashierAdminIds
+        : Array.from(new Set([...selectedHostIds, ...selectedAdminIds]));
+    return ids
+      .map(id => employees.find(e => e.id === id))
+      .filter((e): e is Employee => Boolean(e && e.roles?.includes('training')));
+  }, [viewMode, selectedHostIds, selectedAdminIds, selectedCashierAdminIds, employees]);
+
+  useEffect(() => {
+    if (viewMode !== 'input_live' && viewMode !== 'input_non_live') return;
+    if (activeTrainingParticipants.length === 0) return;
+
+    const attendanceList = StorageService.getAttendance(currentUser.storeId);
+    setTrainingMentorsByHost(prev => {
+      let changed = false;
+      const next = { ...prev };
+      activeTrainingParticipants.forEach(emp => {
+        if (next[emp.id] !== undefined) return;
+        const resolved = resolveTrainingAccountTrainerDisplay(employees, attendanceList, emp, date);
+        next[emp.id] = {
+          mentorId: resolved.isExternal ? resolved.trainerEmp?.id : undefined,
+          mentorName: resolved.isExternal ? resolved.trainerName : '',
+        };
+        changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [viewMode, activeTrainingParticipants, employees, currentUser.storeId, date]);
 
   const loadData = () => {
     const list = StorageService.getSales(currentUser.storeId);
@@ -346,6 +383,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
     const defaultAdminId = availableAdmins[0]?.id || currentUser.id;
     setSelectedAdminIds(defaultAdminId ? [defaultAdminId] : []);
     setSelectedCashierAdminIds(defaultAdminId ? [defaultAdminId] : []);
+    setTrainingMentorsByHost({});
     setLiveFormStep(1);
     setNonLiveFormStep(1);
     setErrorMessage('');
@@ -395,10 +433,38 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
 
     const isNonLive = sale.salesType === 'non_live';
 
+    const restoreTrainingMentors = (participantIds: string[]) => {
+      const nextMap: { [empId: string]: { mentorId?: string; mentorName: string } } = {};
+      if (sale.trainingMentorsByHost) {
+        Object.entries(sale.trainingMentorsByHost).forEach(([empId, info]) => {
+          if (info && (info.mentorId || info.mentorName)) {
+            nextMap[empId] = {
+              mentorId: info.mentorId,
+              mentorName: info.mentorName || '',
+            };
+          }
+        });
+      }
+      if (sale.trainingMentorId || sale.trainingMentorName) {
+        participantIds.forEach(pid => {
+          const emp = employees.find(e => e.id === pid);
+          if (emp?.roles?.includes('training') && !nextMap[pid]) {
+            nextMap[pid] = {
+              mentorId: sale.trainingMentorId,
+              mentorName: sale.trainingMentorName || '',
+            };
+          }
+        });
+      }
+      setTrainingMentorsByHost(nextMap);
+    };
+
     if (isNonLive) {
       const normKey = StorageService.normalizeChannelKey(sale.salesChannel || sale.channelName);
       setNonLiveChannel((normKey as SalesChannel) || 'shopee');
-      setSelectedCashierAdminIds(sale.adminIds || (sale.adminId ? [sale.adminId] : []));
+      const cashierIds = sale.adminIds || (sale.adminId ? [sale.adminId] : []);
+      setSelectedCashierAdminIds(cashierIds);
+      restoreTrainingMentors(cashierIds);
       setNonLiveAdsUsed(sale.adsUsed || 0);
       setPaymentMethod((sale.paymentMethod as PaymentMethod) || 'transfer');
       setViewMode('input_non_live');
@@ -416,7 +482,9 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
         new Set<string>(validMatchedIds.length > 0 ? validMatchedIds : (fallbackNameIds.length > 0 ? fallbackNameIds : rawHostIds))
       );
       setSelectedHostIds(reconciledHostIds);
-      setSelectedAdminIds(sale.adminIds || (sale.adminId ? [sale.adminId] : []));
+      const liveAdminIds = sale.adminIds || (sale.adminId ? [sale.adminId] : []);
+      setSelectedAdminIds(liveAdminIds);
+      restoreTrainingMentors(Array.from(new Set([...reconciledHostIds, ...liveAdminIds])));
       setHoursWorked(sale.hoursWorked || 4);
       setCoinUsed(sale.coinUsed || 0);
       setAdsUsed(sale.adsUsed || 0);
@@ -522,6 +590,39 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
     };
   };
 
+  const buildTrainingMentorPayload = (participantIds: string[]) => {
+    const cleanByHost: { [empId: string]: { mentorId?: string; mentorName: string } } = {};
+    let primaryMentorId: string | undefined;
+    let primaryMentorName = '';
+
+    participantIds.forEach(pid => {
+      const emp = employees.find(e => e.id === pid);
+      if (!emp?.roles?.includes('training')) return;
+      const entry = trainingMentorsByHost[pid];
+      const mName = (entry?.mentorName || '').trim();
+      const mId = (entry?.mentorId || '').trim();
+      if (!mName && !mId) return;
+      const resolvedName =
+        mName || employees.find(e => e.id === mId)?.name || (mId === currentUser.id ? currentUser.name : '');
+      if (!resolvedName) return;
+      cleanByHost[pid] = {
+        ...(mId ? { mentorId: mId } : {}),
+        mentorName: resolvedName,
+      };
+      if (!primaryMentorName) {
+        primaryMentorId = mId || undefined;
+        primaryMentorName = resolvedName;
+      }
+    });
+
+    const hasEntries = Object.keys(cleanByHost).length > 0;
+    return {
+      ...(primaryMentorId ? { trainingMentorId: primaryMentorId } : {}),
+      ...(primaryMentorName ? { trainingMentorName: primaryMentorName } : {}),
+      ...(hasEntries ? { trainingMentorsByHost: cleanByHost } : {}),
+    };
+  };
+
   const liveIncentivePreview = useMemo(() => {
     if (viewMode !== 'input_live' || selectedHostIds.length === 0) return [];
     const {
@@ -532,6 +633,8 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       finalBundlingPkgs,
       finalBundlingOmzet,
     } = resolveSalesBreakdown();
+
+    const mentorPayload = buildTrainingMentorPayload(selectedHostIds);
 
     const tempSale: Partial<SalesRecord> = {
       saleFormat,
@@ -546,6 +649,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       bundlingOmzet: finalBundlingOmzet,
       hostIds: selectedHostIds,
       hostNames: selectedHostIds.map(id => employees.find(e => e.id === id)?.name || id),
+      ...mentorPayload,
     };
 
     const attendanceList = StorageService.getAttendance(currentUser.storeId);
@@ -553,17 +657,24 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
     return selectedHostIds.map(id => {
       const emp = employees.find(e => e.id === id);
       if (!emp) return null;
-      const res = calculateHostIncentiveForSale(tempSale, emp, { employees });
+      const trainerInfo = emp.roles?.includes('training')
+        ? resolveTrainingAccountTrainerDisplay(employees, attendanceList, emp, date, tempSale)
+        : { trainerEmp: null, trainerName: '', isExternal: false };
+      const res = calculateHostIncentiveForSale(tempSale, emp, {
+        employees,
+        trainerEmp: trainerInfo.trainerEmp,
+      });
       const rawHostCfg = emp.incentiveConfigs?.host;
       const hostCfg =
-        rawHostCfg && rawHostCfg.type !== 'none'
+        rawHostCfg && (rawHostCfg.type !== 'none' || rawHostCfg.hasSeparateBundlingSatuan)
           ? rawHostCfg
-          : emp.roles?.includes('training')
-          ? emp.incentiveConfigs?.training
+          : emp.roles?.includes('training') && emp.incentiveConfigs?.training && emp.incentiveConfigs.training.type !== 'none'
+          ? emp.incentiveConfigs.training
+          : emp.roles?.includes('training') && trainerInfo.trainerEmp
+          ? trainerInfo.trainerEmp.incentiveConfigs?.training && trainerInfo.trainerEmp.incentiveConfigs.training.type !== 'none'
+            ? trainerInfo.trainerEmp.incentiveConfigs.training
+            : trainerInfo.trainerEmp.incentiveConfigs?.host
           : rawHostCfg;
-      const trainerInfo = emp.roles?.includes('training')
-        ? resolveTrainingAccountTrainerDisplay(employees, attendanceList, emp, date)
-        : { trainerEmp: null, trainerName: '', isExternal: false };
       return {
         emp,
         res,
@@ -576,7 +687,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       hostCfg: any;
       trainerInfo: ReturnType<typeof resolveTrainingAccountTrainerDisplay>;
     }[];
-  }, [viewMode, selectedHostIds, saleFormat, pcsSold, packagesSold, omzet, satuanPcs, satuanPackages, bundlingPcs, bundlingPackages, employees, currentUser.storeId, date]);
+  }, [viewMode, selectedHostIds, trainingMentorsByHost, saleFormat, pcsSold, packagesSold, omzet, satuanPcs, satuanPackages, bundlingPcs, bundlingPackages, employees, currentUser.storeId, date]);
 
   const handleNextLiveStep = () => {
     setErrorMessage('');
@@ -679,6 +790,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       finalBundlingOmzet,
     } = resolveSalesBreakdown();
 
+    const mentorPayload = buildTrainingMentorPayload(
+      Array.from(new Set([...effectiveHostIds, ...effectiveAdminIds]))
+    );
+
     const record: SalesRecord = {
       id: editingId || 'sale-' + Date.now(),
       storeId: currentUser.storeId,
@@ -696,6 +811,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       bundlingOmzet: finalBundlingOmzet,
       hostIds: effectiveHostIds,
       hostNames,
+      ...mentorPayload,
       adminIds: effectiveAdminIds,
       adminNames,
       adminId: effectiveAdminIds[0] || '',
@@ -764,6 +880,8 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
     const cleanLabel = StorageService.getCleanChannelName(nonLiveChannel);
     const prevRecord = editingId ? salesList.find(s => s.id === editingId) : undefined;
 
+    const mentorPayload = buildTrainingMentorPayload(selectedCashierAdminIds);
+
     const record: SalesRecord = {
       id: editingId || 'sale-nonlive-' + Date.now(),
       storeId: currentUser.storeId,
@@ -781,6 +899,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       bundlingOmzet: 0,
       hostIds: [],
       hostNames: [],
+      ...mentorPayload,
       adminIds: selectedCashierAdminIds,
       adminNames,
       adminId: selectedCashierAdminIds[0] || '',
@@ -887,10 +1006,11 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
           const matchChannel = (s.channelName || s.salesChannel || '').toLowerCase().includes(q);
           const matchHosts = s.hostNames?.some(h => h.toLowerCase().includes(q));
           const matchAdmins = s.adminNames?.some(a => a.toLowerCase().includes(q));
+          const matchMentor = (s.trainingMentorName || '').toLowerCase().includes(q);
           const matchCategory = (fashionCategoryLabels[s.category as FashionCategory] || s.category || '').toLowerCase().includes(q);
           const matchId = s.id.toLowerCase().includes(q);
           const matchRecordedBy = (s.recordedBy || '').toLowerCase().includes(q);
-          if (!matchNotes && !matchChannel && !matchHosts && !matchAdmins && !matchCategory && !matchId && !matchRecordedBy) {
+          if (!matchNotes && !matchChannel && !matchHosts && !matchAdmins && !matchMentor && !matchCategory && !matchId && !matchRecordedBy) {
             return false;
           }
         }
@@ -999,6 +1119,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       'Pcs Terjual',
       'Paket Terjual',
       'Host Live',
+      'Mentor Training',
       'Admin / Kasir',
       'Iklan (Rp)',
       'Koin Live (Rp)',
@@ -1017,6 +1138,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       s.pcsSold || 0,
       s.packagesSold || 0,
       `"${(s.hostNames || []).join(', ') || '-'}"`,
+      `"${s.trainingMentorName || '-'}"`,
       `"${(s.adminNames || [s.adminName || '']).filter(Boolean).join(', ') || '-'}"`,
       s.adsUsed || 0,
       s.coinUsed || 0,
@@ -1743,7 +1865,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                             id={`card-host-emp-${emp.id}`}
                             name={emp.name}
                             username={emp.username}
-                            roleLabel="Host Live"
+                            roleLabel={emp.roles?.includes('training') ? 'Training (Butuh Mentor)' : 'Host Live'}
                             isSelected={isSelected}
                             color="magenta"
                             variant="checkbox"
@@ -1774,7 +1896,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                             id={`card-admin-live-emp-${emp.id}`}
                             name={emp.name}
                             username={emp.username}
-                            roleLabel="Admin Toko"
+                            roleLabel={emp.roles?.includes('training') ? 'Training (Butuh Mentor)' : 'Admin Toko'}
                             isSelected={isSelected}
                             color="cyan"
                             variant="checkbox"
@@ -1784,6 +1906,126 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       })}
                     </div>
                   </div>
+
+                  {/* Pengaturan Mentor untuk Pegawai Role Training yang Dipilih */}
+                  {activeTrainingParticipants.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-orange-500/10 border border-orange-500/35 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                        <div>
+                          <h4 className="text-xs font-black text-orange-300 flex items-center gap-1.5">
+                            <span>🎓 Set Mentor untuk Role Training (Penerima Insentif Penjualan)</span>
+                          </h4>
+                          <p className="text-[11px] text-zinc-300 mt-0.5">
+                            Insentif penjualan dari akun role Training pada sesi ini otomatis masuk ke gaji Mentor yang dipilih.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        {activeTrainingParticipants.map(traineeEmp => {
+                          const entry = trainingMentorsByHost[traineeEmp.id] || { mentorId: '', mentorName: '' };
+                          const selectVal = entry.mentorId
+                            ? entry.mentorId === currentUser.id
+                              ? '__owner__'
+                              : entry.mentorId
+                            : entry.mentorName === currentUser.name
+                              ? '__owner__'
+                              : employees.find(
+                                  em => em.id !== traineeEmp.id && em.name === entry.mentorName
+                                )?.id || (entry.mentorName ? '__manual__' : '');
+
+                          return (
+                            <div
+                              key={traineeEmp.id}
+                              className="p-3 rounded-xl bg-[#0b0c10] border border-orange-500/25 space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-black text-white">
+                                  Pegawai Training: <span className="text-orange-300">{traineeEmp.name}</span>
+                                </span>
+                                {entry.mentorName ? (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                    ✓ Mentor: {entry.mentorName}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                    Belum pilih mentor
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <select
+                                  value={selectVal}
+                                  onChange={e => {
+                                    const v = e.target.value;
+                                    if (v === '__owner__') {
+                                      setTrainingMentorsByHost(prev => ({
+                                        ...prev,
+                                        [traineeEmp.id]: {
+                                          mentorId: currentUser.id,
+                                          mentorName: currentUser.name,
+                                        },
+                                      }));
+                                    } else if (v === '__manual__' || v === '') {
+                                      setTrainingMentorsByHost(prev => ({
+                                        ...prev,
+                                        [traineeEmp.id]: {
+                                          mentorId: '',
+                                          mentorName: '',
+                                        },
+                                      }));
+                                    } else {
+                                      const foundMentor = employees.find(em => em.id === v);
+                                      setTrainingMentorsByHost(prev => ({
+                                        ...prev,
+                                        [traineeEmp.id]: {
+                                          mentorId: v,
+                                          mentorName: foundMentor?.name || '',
+                                        },
+                                      }));
+                                    }
+                                  }}
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-white/15 text-white focus:outline-hidden focus:border-orange-400"
+                                >
+                                  <option value="">-- Pilih Mentor / Trainer --</option>
+                                  <option value="__owner__">{currentUser.name} (Owner / Akun Aktif)</option>
+                                  {employees
+                                    .filter(em => em.id !== traineeEmp.id && em.name !== currentUser.name)
+                                    .map(em => (
+                                      <option key={em.id} value={em.id}>
+                                        {em.name} ({em.roles.map(r => roleLabels[r] || r).join(', ')})
+                                      </option>
+                                    ))}
+                                  <option value="__manual__">Ketik Nama Mentor Manual...</option>
+                                </select>
+
+                                <input
+                                  type="text"
+                                  value={entry.mentorName}
+                                  onChange={e => {
+                                    const val = e.target.value;
+                                    const matchedEmp = employees.find(
+                                      em => em.id !== traineeEmp.id && em.name.trim().toLowerCase() === val.trim().toLowerCase()
+                                    );
+                                    setTrainingMentorsByHost(prev => ({
+                                      ...prev,
+                                      [traineeEmp.id]: {
+                                        mentorId: matchedEmp?.id || '',
+                                        mentorName: val,
+                                      },
+                                    }));
+                                  }}
+                                  placeholder="Nama mentor penanggung jawab penjualan"
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-white/15 text-white placeholder-zinc-500 focus:outline-hidden focus:border-orange-400"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Opsi Jual Satuan atau Bundling (Penentu Perhitungan Insentif) */}
                   <div className="space-y-3 p-4 rounded-2xl bg-[#0b0c10] border border-white/10">
@@ -2182,15 +2424,23 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                                 </span>
                               </div>
 
-                              {trainerInfo.isExternal && (
+                              {trainerInfo.isExternal ? (
                                 <div className="px-2.5 py-1.5 rounded-lg bg-orange-500/15 border border-orange-500/30 text-[10.5px] font-bold text-orange-300">
-                                  🎓 Akun Training • Insentif masuk ke Trainer: {trainerInfo.trainerName}
+                                  🎓 Role Training • Insentif masuk ke Mentor: {trainerInfo.trainerName}
                                 </div>
-                              )}
+                              ) : emp.roles?.includes('training') ? (
+                                <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[10.5px] font-bold text-amber-300">
+                                  ⚠️ Role Training • Mentor belum dipilih di Tahap 1
+                                </div>
+                              ) : null}
 
                               <div className="text-[11px] text-zinc-300 space-y-1">
                                 <div className="flex items-center justify-between text-zinc-400 text-[10px]">
-                                  <span>Tarif Profil Pegawai:</span>
+                                  <span>
+                                    {emp.roles?.includes('training') && trainerInfo.isExternal
+                                      ? `Tarif Mentor (${trainerInfo.trainerName}):`
+                                      : 'Tarif Profil Pegawai:'}
+                                  </span>
                                   <span className="text-white font-bold">
                                     {saleFormat === 'satuan'
                                       ? `Satuan: Rp ${activeRate.toLocaleString('id-ID')} / ${satuanUnit}`
@@ -2411,7 +2661,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                             id={`card-cashier-admin-emp-${emp.id}`}
                             name={emp.name}
                             username={emp.username}
-                            roleLabel="Admin / Kasir"
+                            roleLabel={emp.roles?.includes('training') ? 'Training (Butuh Mentor)' : 'Admin / Kasir'}
                             isSelected={isSelected}
                             color="emerald"
                             variant="checkbox"
@@ -2421,6 +2671,116 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       })}
                     </div>
                   </div>
+
+                  {activeTrainingParticipants.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-orange-500/10 border border-orange-500/35 space-y-3">
+                      <div>
+                        <h4 className="text-xs font-black text-orange-300">
+                          🎓 Set Mentor untuk Role Training (Penerima Insentif Penjualan)
+                        </h4>
+                        <p className="text-[11px] text-zinc-300 mt-0.5">
+                          Insentif penjualan dari akun role Training pada transaksi ini otomatis masuk ke gaji Mentor yang dipilih.
+                        </p>
+                      </div>
+                      <div className="space-y-3">
+                        {activeTrainingParticipants.map(traineeEmp => {
+                          const entry = trainingMentorsByHost[traineeEmp.id] || { mentorId: '', mentorName: '' };
+                          const selectVal = entry.mentorId
+                            ? entry.mentorId === currentUser.id
+                              ? '__owner__'
+                              : entry.mentorId
+                            : entry.mentorName === currentUser.name
+                              ? '__owner__'
+                              : employees.find(
+                                  em => em.id !== traineeEmp.id && em.name === entry.mentorName
+                                )?.id || (entry.mentorName ? '__manual__' : '');
+
+                          return (
+                            <div
+                              key={traineeEmp.id}
+                              className="p-3 rounded-xl bg-[#0b0c10] border border-orange-500/25 space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-black text-white">
+                                  Pegawai Training: <span className="text-orange-300">{traineeEmp.name}</span>
+                                </span>
+                                {entry.mentorName && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                    ✓ Mentor: {entry.mentorName}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <select
+                                  value={selectVal}
+                                  onChange={e => {
+                                    const v = e.target.value;
+                                    if (v === '__owner__') {
+                                      setTrainingMentorsByHost(prev => ({
+                                        ...prev,
+                                        [traineeEmp.id]: {
+                                          mentorId: currentUser.id,
+                                          mentorName: currentUser.name,
+                                        },
+                                      }));
+                                    } else if (v === '__manual__' || v === '') {
+                                      setTrainingMentorsByHost(prev => ({
+                                        ...prev,
+                                        [traineeEmp.id]: {
+                                          mentorId: '',
+                                          mentorName: '',
+                                        },
+                                      }));
+                                    } else {
+                                      const foundMentor = employees.find(em => em.id === v);
+                                      setTrainingMentorsByHost(prev => ({
+                                        ...prev,
+                                        [traineeEmp.id]: {
+                                          mentorId: v,
+                                          mentorName: foundMentor?.name || '',
+                                        },
+                                      }));
+                                    }
+                                  }}
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-white/15 text-white focus:outline-hidden focus:border-orange-400"
+                                >
+                                  <option value="">-- Pilih Mentor / Trainer --</option>
+                                  <option value="__owner__">{currentUser.name} (Owner / Akun Aktif)</option>
+                                  {employees
+                                    .filter(em => em.id !== traineeEmp.id && em.name !== currentUser.name)
+                                    .map(em => (
+                                      <option key={em.id} value={em.id}>
+                                        {em.name} ({em.roles.map(r => roleLabels[r] || r).join(', ')})
+                                      </option>
+                                    ))}
+                                  <option value="__manual__">Ketik Nama Mentor Manual...</option>
+                                </select>
+                                <input
+                                  type="text"
+                                  value={entry.mentorName}
+                                  onChange={e => {
+                                    const val = e.target.value;
+                                    const matchedEmp = employees.find(
+                                      em => em.id !== traineeEmp.id && em.name.trim().toLowerCase() === val.trim().toLowerCase()
+                                    );
+                                    setTrainingMentorsByHost(prev => ({
+                                      ...prev,
+                                      [traineeEmp.id]: {
+                                        mentorId: matchedEmp?.id || '',
+                                        mentorName: val,
+                                      },
+                                    }));
+                                  }}
+                                  placeholder="Nama mentor penanggung jawab penjualan"
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-white/15 text-white placeholder-zinc-500 focus:outline-hidden focus:border-orange-400"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2788,13 +3148,33 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                           viewingDetailSale.hostIds?.includes(e.id) ||
                           viewingDetailSale.hostNames?.some(hn => hn.toLowerCase().includes((e.name || '').toLowerCase()))
                         );
+                        const attendanceList = StorageService.getAttendance(currentUser.storeId);
                         if (matchedHosts.length > 0) {
                           return matchedHosts.map(hostEmp => {
-                            const calc = calculateHostIncentiveForSale(viewingDetailSale, hostEmp, { employees });
+                            const trainerInfo = hostEmp.roles?.includes('training')
+                              ? resolveTrainingAccountTrainerDisplay(employees, attendanceList, hostEmp, viewingDetailSale.date, viewingDetailSale)
+                              : { trainerEmp: null, trainerName: '', isExternal: false };
+                            const calc = calculateHostIncentiveForSale(viewingDetailSale, hostEmp, {
+                              employees,
+                              trainerEmp: trainerInfo.trainerEmp,
+                            });
                             return (
-                              <div key={hostEmp.id} className="flex items-center justify-between text-[11px] pt-1 border-t border-white/5">
-                                <span className="text-zinc-300 font-semibold">{hostEmp.name}:</span>
-                                <span className="text-emerald-400 font-bold">{formatRupiah(calc.totalIncentive)} <span className="text-[10px] text-zinc-500 font-normal">({calc.desc})</span></span>
+                              <div key={hostEmp.id} className="space-y-1 pt-1 border-t border-white/5">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-zinc-300 font-semibold">
+                                    {hostEmp.name}
+                                    {hostEmp.roles?.includes('training') ? ' (Training)' : ''}:
+                                  </span>
+                                  <span className="text-emerald-400 font-bold">
+                                    {formatRupiah(calc.totalIncentive)}{' '}
+                                    <span className="text-[10px] text-zinc-500 font-normal">({calc.desc})</span>
+                                  </span>
+                                </div>
+                                {hostEmp.roles?.includes('training') && trainerInfo.isExternal && (
+                                  <div className="text-[10px] font-bold text-orange-300">
+                                    🎓 Masuk ke Mentor: {trainerInfo.trainerName}
+                                  </div>
+                                )}
                               </div>
                             );
                           });
@@ -2806,6 +3186,12 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         );
                       })()}
                     </div>
+                  </div>
+                )}
+                {viewingDetailSale.trainingMentorName && (
+                  <div className="flex justify-between py-2 border-b border-white/5">
+                    <span className="text-orange-300 font-semibold">🎓 Mentor Penjualan Training:</span>
+                    <span className="font-bold text-orange-300">{viewingDetailSale.trainingMentorName}</span>
                   </div>
                 )}
                 <div className="flex justify-between py-2 border-b border-white/5">

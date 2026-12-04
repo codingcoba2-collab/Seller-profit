@@ -78,19 +78,80 @@ export function resolveSaleHostCount(
  * - Opsi Campuran: menghitung porsi Satuan dan Bundling masing-masing
  * - Opsi Tier Rule: bila tercapai, menggunakan tierRateSatuan / tierRateBundling
  */
+export function resolveSaleTrainingMentor(
+  sale: Partial<SalesRecord>,
+  trainingEmp: Employee,
+  allEmployees: Employee[]
+): {
+  hasExplicitMentor: boolean;
+  trainerEmp: Employee | null;
+  trainerName: string;
+  isExternal: boolean;
+} {
+  const empNameLower = (trainingEmp.name || '').trim().toLowerCase();
+  const byHost = sale.trainingMentorsByHost?.[trainingEmp.id];
+  const mId = (byHost?.mentorId ?? sale.trainingMentorId ?? '').trim();
+  const mName = (byHost?.mentorName ?? sale.trainingMentorName ?? '').trim();
+  const hasExplicitMentor = Boolean(mId || mName);
+
+  if (!hasExplicitMentor) {
+    return { hasExplicitMentor: false, trainerEmp: null, trainerName: '', isExternal: false };
+  }
+
+  const trainerEmp = findTrainerEmployeeForTraining(allEmployees, trainingEmp, mId, mName);
+  const resolvedName = (trainerEmp?.name || mName).trim();
+  const isExternal = Boolean(
+    (mId && mId !== trainingEmp.id) ||
+      (resolvedName && resolvedName.toLowerCase() !== empNameLower)
+  );
+
+  return {
+    hasExplicitMentor: true,
+    trainerEmp,
+    trainerName: isExternal ? resolvedName : '',
+    isExternal,
+  };
+}
+
 export function calculateHostIncentiveForSale(
   sale: Partial<SalesRecord>,
   employee: Employee,
-  options?: { isTierAchieved?: boolean; employees?: Employee[] }
+  options?: { isTierAchieved?: boolean; employees?: Employee[]; trainerEmp?: Employee | null }
 ): SingleSaleIncentiveResult {
   const hostCfg = employee.incentiveConfigs?.host;
   const trainingCfg = employee.roles?.includes('training') ? employee.incentiveConfigs?.training : undefined;
-  const config =
-    hostCfg && hostCfg.type !== 'none'
-      ? hostCfg
-      : trainingCfg && (trainingCfg.type === 'per_pcs_sold' || trainingCfg.type === 'per_package_sold' || trainingCfg.type === 'fixed_amount')
+  const trainerEmp = options?.trainerEmp;
+  const trainerTrainingCfg = trainerEmp?.incentiveConfigs?.training;
+  const trainerHostCfg = trainerEmp?.incentiveConfigs?.host;
+
+  const isHostActive = Boolean(hostCfg && (hostCfg.type !== 'none' || hostCfg.hasSeparateBundlingSatuan));
+  const isTrainingSalesActive = Boolean(
+    trainingCfg &&
+      (trainingCfg.type === 'per_pcs_sold' ||
+        trainingCfg.type === 'per_package_sold' ||
+        trainingCfg.type === 'fixed_amount')
+  );
+  const isTrainerTrainingSalesActive = Boolean(
+    trainerTrainingCfg &&
+      (trainerTrainingCfg.type === 'per_pcs_sold' ||
+        trainerTrainingCfg.type === 'per_package_sold' ||
+        trainerTrainingCfg.type === 'fixed_amount')
+  );
+  const isTrainerHostActive = Boolean(
+    trainerHostCfg && (trainerHostCfg.type !== 'none' || trainerHostCfg.hasSeparateBundlingSatuan)
+  );
+
+  const config = isHostActive
+    ? hostCfg
+    : isTrainingSalesActive
       ? trainingCfg
-      : hostCfg;
+      : employee.roles?.includes('training') && trainerEmp
+        ? isTrainerTrainingSalesActive
+          ? trainerTrainingCfg
+          : isTrainerHostActive
+            ? trainerHostCfg
+            : hostCfg
+        : hostCfg;
   
   const emptyResult: SingleSaleIncentiveResult = {
     totalIncentive: 0,
@@ -110,8 +171,17 @@ export function calculateHostIncentiveForSale(
     desc: 'Tanpa insentif host',
   };
 
-  if (!config || config.type === 'none') {
+  if (!config || (config.type === 'none' && !config.hasSeparateBundlingSatuan)) {
     return emptyResult;
+  }
+
+  if (config.type === 'fixed_amount' && !config.hasSeparateBundlingSatuan) {
+    const fixedAmt = Math.round(config.rate || 0);
+    return {
+      ...emptyResult,
+      totalIncentive: fixedAmt,
+      desc: `Nominal Flat ${formatRupiah(fixedAmt)}`,
+    };
   }
 
   // Hitung pembagian jika ada lebih dari 1 host bertugas bersamaan
@@ -267,7 +337,8 @@ export function calculateHostIncentiveForSale(
 export function calculateHostPeriodIncentives(
   sales: SalesRecord[],
   employee: Employee,
-  allEmployees?: Employee[]
+  allEmployees?: Employee[],
+  overrideConfig?: IncentiveConfig
 ): {
   totalIncentive: number;
   breakdown: { desc: string; amount: number }[];
@@ -277,8 +348,8 @@ export function calculateHostPeriodIncentives(
   totalPcs: number;
   isTierAchieved: boolean;
 } {
-  const config = employee.incentiveConfigs?.host;
-  if (!config || config.type === 'none') {
+  const config = overrideConfig || employee.incentiveConfigs?.host;
+  if (!config || (config.type === 'none' && !config.hasSeparateBundlingSatuan)) {
     return {
       totalIncentive: 0,
       breakdown: [],
@@ -592,8 +663,20 @@ export function resolveTrainingAccountTrainerDisplay(
   allEmployees: Employee[],
   attendanceList: AttendanceRecord[],
   trainingEmp: Employee,
-  targetDate?: string
+  targetDate?: string,
+  saleOverride?: Partial<SalesRecord>
 ): { trainerEmp: Employee | null; trainerName: string; isExternal: boolean } {
+  if (saleOverride) {
+    const saleMentor = resolveSaleTrainingMentor(saleOverride, trainingEmp, allEmployees);
+    if (saleMentor.hasExplicitMentor && saleMentor.isExternal) {
+      return {
+        trainerEmp: saleMentor.trainerEmp,
+        trainerName: saleMentor.trainerName,
+        isExternal: true,
+      };
+    }
+  }
+
   const empNameLower = (trainingEmp.name || '').trim().toLowerCase();
   const matchedAtts = attendanceList
     .filter(
@@ -1166,6 +1249,40 @@ export function evaluateStoreIncentivesForPeriod(
         (defaultTrainerName && defaultTrainerName.toLowerCase() !== empNameLower)
     );
 
+    // Bangun peta mentor yang diset langsung di Data Penjualan untuk penjualan milik akun training ini
+    const saleMentorBucketBySaleId = new Map<string, TrainerBucket>();
+    empSales.forEach((s) => {
+      const hasPerHostMentor = Boolean(s.trainingMentorsByHost?.[emp.id]);
+      if (!isTrainingAccount && !hasPerHostMentor) return;
+      const resolved = resolveSaleTrainingMentor(s, emp, allEmployees);
+      if (!resolved.hasExplicitMentor || !resolved.isExternal) return;
+
+      const tName = resolved.trainerName || resolved.trainerEmp?.name || 'Mentor';
+      const key = resolved.trainerEmp
+        ? `id:${resolved.trainerEmp.id}`
+        : `name:${tName.toLowerCase()}`;
+
+      const existingPeriod = periodTrainerMap.get(key) || {
+        trainerEmp: resolved.trainerEmp,
+        trainerName: tName,
+        key,
+        weight: 0,
+        trainees: [],
+      };
+      existingPeriod.weight += 1;
+      periodTrainerMap.set(key, existingPeriod);
+
+      saleMentorBucketBySaleId.set(s.id, {
+        trainerEmp: resolved.trainerEmp,
+        trainerName: tName,
+        key,
+        weight: 1,
+        trainees: existingPeriod.trainees,
+      });
+    });
+
+    const hasSaleLevelMentor = saleMentorBucketBySaleId.size > 0;
+
     const periodTrainerBuckets: TrainerBucket[] =
       periodTrainerMap.size > 0
         ? Array.from(periodTrainerMap.values())
@@ -1191,8 +1308,14 @@ export function evaluateStoreIncentivesForPeriod(
       return periodTrainerBuckets;
     };
 
+    const getBucketsForSale = (s: SalesRecord): TrainerBucket[] => {
+      const explicitSaleBucket = saleMentorBucketBySaleId.get(s.id);
+      if (explicitSaleBucket) return [explicitSaleBucket];
+      return getBucketsForDate(s.date);
+    };
+
     const empResult = resultMap.get(emp.id)!;
-    if (isTrainingAccount && hasExternalTrainer) {
+    if ((isTrainingAccount || hasSaleLevelMentor) && hasExternalTrainer) {
       empResult.transferredOutToTrainer = true;
       empResult.transferredTrainerNames = Array.from(
         new Set(periodTrainerBuckets.map((b) => b.trainerName).filter(Boolean))
@@ -1203,14 +1326,16 @@ export function evaluateStoreIncentivesForPeriod(
     }
 
     // ------------------------------------------------------------------
-    // 1. EVALUASI INSENTIF KHUSUS ROLE 'training' -> MASUK KE TRAINER
+    // 1. EVALUASI INSENTIF KHUSUS ROLE 'training' -> MASUK KE TRAINER / MENTOR
     // ------------------------------------------------------------------
     const empTrainingCfg: IncentiveConfig | undefined = emp.incentiveConfigs?.training;
     const hasActiveTrainingCfgOnEmp = Boolean(
       empTrainingCfg && empTrainingCfg.type !== 'none' && (empTrainingCfg.rate || 0) > 0
     );
+    let handledSalesViaTrainingCfg = false;
+    const trainerIdsHandledByOwnTrainingCfg = new Set<string>();
 
-    if (isTrainingAccount && hasActiveTrainingCfgOnEmp && empTrainingCfg) {
+    if ((isTrainingAccount || hasSaleLevelMentor) && hasActiveTrainingCfgOnEmp && empTrainingCfg) {
       const rate = empTrainingCfg.rate || 0;
       const tType = empTrainingCfg.type;
 
@@ -1239,6 +1364,7 @@ export function evaluateStoreIncentivesForPeriod(
           }
         });
       } else if (tType === 'per_pcs_sold' || tType === 'per_package_sold') {
+        handledSalesViaTrainingCfg = true;
         empSales.forEach((s) => {
           const isHost = isSaleHostMatchedToEmployee(s, emp);
           const shareCount = isHost ? resolveSaleHostCount(s, allEmployees) : 1;
@@ -1249,7 +1375,7 @@ export function evaluateStoreIncentivesForPeriod(
           const amt = Math.round(units * rate);
           if (amt <= 0) return;
 
-          const buckets = getBucketsForDate(s.date);
+          const buckets = getBucketsForSale(s);
           const totalW = buckets.reduce((sum, b) => sum + b.weight, 0) || 1;
           buckets.forEach((b) => {
             const part = Math.round(amt * (b.weight / totalW));
@@ -1257,7 +1383,7 @@ export function evaluateStoreIncentivesForPeriod(
               const tLabel = b.trainees.length > 0 ? ` (${b.trainees.join(', ')})` : '';
               creditToEmployee(b.trainerEmp.id, {
                 role: 'trainer',
-                desc: `🎓 Trainer Live Training${tLabel} via ${emp.name}: ${Math.round(units * (b.weight / totalW))} ${tType === 'per_pcs_sold' ? 'pcs' : 'paket'} x ${formatRupiah(rate)}`,
+                desc: `🎓 Mentor Penjualan Training${tLabel} via ${emp.name}: ${formatDecimalQty(units * (b.weight / totalW))} ${tType === 'per_pcs_sold' ? 'pcs' : 'paket'} x ${formatRupiah(rate)}`,
                 amount: part,
                 isHppIncentive: false,
               });
@@ -1314,6 +1440,7 @@ export function evaluateStoreIncentivesForPeriod(
           });
         });
       } else if (tType === 'fixed_amount') {
+        handledSalesViaTrainingCfg = true;
         if (!requireFixedActivity || hasAnyActivity) {
           const totalW = periodTrainerBuckets.reduce((sum, b) => sum + b.weight, 0) || 1;
           periodTrainerBuckets.forEach((b) => {
@@ -1361,6 +1488,7 @@ export function evaluateStoreIncentivesForPeriod(
           }
         } else if (trainerCfg.type === 'fixed_amount' && !fixedAwardedTrainers.has(tEmp.id)) {
           fixedAwardedTrainers.add(tEmp.id);
+          trainerIdsHandledByOwnTrainingCfg.add(tEmp.id);
           creditToEmployee(tEmp.id, {
             role: 'trainer',
             desc: `🎓 Insentif Tetap Trainer Training (${traineeLabel} via ${emp.name})`,
@@ -1373,11 +1501,28 @@ export function evaluateStoreIncentivesForPeriod(
 
     // ------------------------------------------------------------------
     // 2. EVALUASI ROLE LAIN (Host / Admin / Sortir / Steam / Bongkar Ball / Multi-Role)
-    //    Jika akun ini adalah akun Training & ada Trainer, insentifnya masuk ke Trainer!
+    //    Jika akun ini adalah akun Training & ada Trainer/Mentor, insentifnya masuk ke Trainer/Mentor!
     // ------------------------------------------------------------------
-    if (isTrainingAccount && hasExternalTrainer) {
-      // Jika hanya 1 trainer di periode ini, hitung penuh agar tier rule akurat
-      if (periodTrainerBuckets.length === 1) {
+    if ((isTrainingAccount || hasSaleLevelMentor) && hasExternalTrainer) {
+      const empHasOwnHostInc =
+        emp.roles.includes('host') &&
+        Boolean(
+          emp.incentiveConfigs?.host &&
+            (emp.incentiveConfigs.host.type !== 'none' || emp.incentiveConfigs.host.hasSeparateBundlingSatuan)
+        );
+      const empHasOwnAdminInc =
+        emp.roles.includes('admin_toko') &&
+        Boolean(emp.incentiveConfigs?.admin_toko && emp.incentiveConfigs.admin_toko.type !== 'none');
+
+      // Jika hanya 1 trainer/mentor di periode ini dan tidak ada konflik mentor per penjualan, hitung penuh agar tier rule akurat
+      const allSalesUseOnlyTrainer =
+        periodTrainerBuckets.length === 1 &&
+        empSales.every((s) => {
+          const sb = getBucketsForSale(s)[0];
+          return !sb || sb.key === periodTrainerBuckets[0].key;
+        });
+
+      if (periodTrainerBuckets.length === 1 && allSalesUseOnlyTrainer) {
         const onlyTrainer = periodTrainerBuckets[0];
         const sliced = computeEmployeeSingleSliceRoleIncentives(
           emp,
@@ -1401,7 +1546,7 @@ export function evaluateStoreIncentivesForPeriod(
             if (line.amount <= 0) return;
             creditToEmployee(onlyTrainer.trainerEmp!.id, {
               role: 'trainer',
-              desc: `🎓 Trainer [${roleLabels[line.role] || line.role}]${tLabel} via ${emp.name}: ${line.desc}`,
+              desc: `🎓 Mentor [${roleLabels[line.role] || line.role}]${tLabel} via ${emp.name}: ${line.desc}`,
               amount: line.amount,
               isHppIncentive: line.isHppIncentive,
             });
@@ -1411,7 +1556,7 @@ export function evaluateStoreIncentivesForPeriod(
               onlyTrainer.trainerEmp.id,
               {
                 role: 'trainer',
-                desc: `🎓 Trainer${tLabel} via ${emp.name}: ${sliced.multiRoleBonusDesc}`,
+                desc: `🎓 Mentor${tLabel} via ${emp.name}: ${sliced.multiRoleBonusDesc}`,
                 amount: sliced.multiRoleBonus,
                 isHppIncentive: false,
               },
@@ -1420,12 +1565,12 @@ export function evaluateStoreIncentivesForPeriod(
           }
         }
       } else {
-        // Multi-trainer pada periode yang sama -> distribusikan penjualan & sortir per tanggal ke masing-masing trainer
+        // Multi-mentor / multi-trainer pada periode yang sama -> distribusikan penjualan & sortir per penjualan/tanggal ke masing-masing mentor
         const salesByTrainerKey = new Map<string, { bucket: TrainerBucket; sales: SalesRecord[] }>();
         const logsByTrainerKey = new Map<string, { bucket: TrainerBucket; logs: SteamSortirRecord[] }>();
 
         empSales.forEach((s) => {
-          const buckets = getBucketsForDate(s.date);
+          const buckets = getBucketsForSale(s);
           const primary = buckets[0];
           if (!primary) return;
           const cur = salesByTrainerKey.get(primary.key) || { bucket: primary, sales: [] };
@@ -1468,7 +1613,7 @@ export function evaluateStoreIncentivesForPeriod(
               if (line.amount <= 0) return;
               creditToEmployee(b.trainerEmp!.id, {
                 role: 'trainer',
-                desc: `🎓 Trainer [${roleLabels[line.role] || line.role}]${tLabel} via ${emp.name}: ${line.desc}`,
+                desc: `🎓 Mentor [${roleLabels[line.role] || line.role}]${tLabel} via ${emp.name}: ${line.desc}`,
                 amount: line.amount,
                 isHppIncentive: line.isHppIncentive,
               });
@@ -1478,7 +1623,7 @@ export function evaluateStoreIncentivesForPeriod(
                 b.trainerEmp.id,
                 {
                   role: 'trainer',
-                  desc: `🎓 Trainer${tLabel} via ${emp.name}: ${sliced.multiRoleBonusDesc}`,
+                  desc: `🎓 Mentor${tLabel} via ${emp.name}: ${sliced.multiRoleBonusDesc}`,
                   amount: sliced.multiRoleBonus,
                   isHppIncentive: false,
                 },
@@ -1488,6 +1633,122 @@ export function evaluateStoreIncentivesForPeriod(
           }
         });
       }
+
+      // ------------------------------------------------------------------
+      // 3. FALLBACK INSENTIF PENJUALAN TRAINING -> MENTOR
+      //    Bila akun training tidak memiliki tarif penjualan pada role 'training' maupun 'host'/'admin_toko',
+      //    gunakan tarif penjualan milik Mentor (training per_pcs/per_package -> host/admin_toko mentor)
+      //    agar mentor tetap mendapatkan insentif dari penjualan yang dilakukan role training.
+      // ------------------------------------------------------------------
+      if (!handledSalesViaTrainingCfg && empSales.length > 0) {
+        const mentorSalesGroups = new Map<string, { bucket: TrainerBucket; sales: SalesRecord[] }>();
+        empSales.forEach((s) => {
+          const primary = getBucketsForSale(s)[0];
+          if (!primary || !primary.trainerEmp) return;
+          if (trainerIdsHandledByOwnTrainingCfg.has(primary.trainerEmp.id)) return;
+          const cur = mentorSalesGroups.get(primary.key) || { bucket: primary, sales: [] };
+          cur.sales.push(s);
+          mentorSalesGroups.set(primary.key, cur);
+        });
+
+        mentorSalesGroups.forEach(({ bucket, sales: groupSales }) => {
+          const mentorEmp = bucket.trainerEmp;
+          if (!mentorEmp) return;
+          const tLabel = bucket.trainees.length > 0 ? ` (${bucket.trainees.join(', ')})` : '';
+
+          const hostGroupSales = !empHasOwnHostInc
+            ? groupSales.filter((s) => isSaleHostMatchedToEmployee(s, emp))
+            : [];
+          const adminOnlyGroupSales = !empHasOwnAdminInc
+            ? groupSales.filter(
+                (s) => isSaleAdminMatchedToEmployee(s, emp) && !isSaleHostMatchedToEmployee(s, emp)
+              )
+            : [];
+
+          if (hostGroupSales.length > 0) {
+            const mTrainingCfg = mentorEmp.incentiveConfigs?.training;
+            if (
+              mTrainingCfg &&
+              (mTrainingCfg.type === 'per_pcs_sold' || mTrainingCfg.type === 'per_package_sold') &&
+              (mTrainingCfg.rate || 0) > 0
+            ) {
+              const rate = mTrainingCfg.rate || 0;
+              hostGroupSales.forEach((s) => {
+                const shareCount = resolveSaleHostCount(s, allEmployees);
+                const units =
+                  mTrainingCfg.type === 'per_pcs_sold'
+                    ? (s.pcsSold || 0) / shareCount
+                    : (s.packagesSold || 0) / shareCount;
+                const amt = Math.round(units * rate);
+                if (amt > 0) {
+                  creditToEmployee(mentorEmp.id, {
+                    role: 'trainer',
+                    desc: `🎓 Mentor Penjualan Training${tLabel} via ${emp.name}: ${formatDecimalQty(units)} ${mTrainingCfg.type === 'per_pcs_sold' ? 'pcs' : 'paket'} x ${formatRupiah(rate)}`,
+                    amount: amt,
+                    isHppIncentive: false,
+                  });
+                }
+              });
+            } else {
+              const mHostCfg = mentorEmp.incentiveConfigs?.host;
+              if (mHostCfg && (mHostCfg.type !== 'none' || mHostCfg.hasSeparateBundlingSatuan)) {
+                const proxyTraineeHost: Employee = {
+                  ...emp,
+                  incentiveConfigs: {
+                    ...(emp.incentiveConfigs || {}),
+                    host: mHostCfg,
+                  },
+                };
+                const hostCalc = calculateHostPeriodIncentives(
+                  hostGroupSales,
+                  proxyTraineeHost,
+                  allEmployees,
+                  mHostCfg
+                );
+                hostCalc.breakdown.forEach((bLine) => {
+                  if (bLine.amount <= 0) return;
+                  creditToEmployee(mentorEmp.id, {
+                    role: 'trainer',
+                    desc: `🎓 Mentor Penjualan Training${tLabel} via ${emp.name}: ${bLine.desc}`,
+                    amount: bLine.amount,
+                    isHppIncentive: false,
+                  });
+                });
+              }
+            }
+          }
+
+          if (adminOnlyGroupSales.length > 0) {
+            const mAdminCfg = mentorEmp.incentiveConfigs?.admin_toko;
+            if (mAdminCfg && mAdminCfg.type !== 'none' && (mAdminCfg.rate || 0) > 0) {
+              const adminPkgs = adminOnlyGroupSales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
+              const adminPcs = adminOnlyGroupSales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
+              if (mAdminCfg.type === 'per_package_sold' && adminPkgs > 0) {
+                const amt = Math.round(adminPkgs * (mAdminCfg.rate || 0));
+                if (amt > 0) {
+                  creditToEmployee(mentorEmp.id, {
+                    role: 'trainer',
+                    desc: `🎓 Mentor Admin Training${tLabel} via ${emp.name}: ${adminPkgs} paket x ${formatRupiah(mAdminCfg.rate)}`,
+                    amount: amt,
+                    isHppIncentive: false,
+                  });
+                }
+              } else if (mAdminCfg.type === 'per_pcs_sold' && adminPcs > 0) {
+                const amt = Math.round(adminPcs * (mAdminCfg.rate || 0));
+                if (amt > 0) {
+                  creditToEmployee(mentorEmp.id, {
+                    role: 'trainer',
+                    desc: `🎓 Mentor Admin Training${tLabel} via ${emp.name}: ${adminPcs} pcs x ${formatRupiah(mAdminCfg.rate)}`,
+                    amount: amt,
+                    isHppIncentive: false,
+                  });
+                }
+              }
+            }
+          }
+        });
+      }
+
       // Pastikan akun training / calon pegawai TIDAK menerima insentif sendiri
       return;
     }

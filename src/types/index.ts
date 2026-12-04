@@ -294,6 +294,14 @@ export interface SalesRecord {
   sizeNotes?: string;
   hostIds?: string[];
   hostNames?: string[];
+  trainingMentorId?: string; // ID Mentor/Trainer penanggung jawab penjualan role training
+  trainingMentorName?: string; // Nama Mentor/Trainer penanggung jawab penjualan role training
+  trainingMentorsByHost?: {
+    [empId: string]: {
+      mentorId?: string;
+      mentorName: string;
+    };
+  }; // Mapping mentor per pegawai training bila terdapat >1 akun training di 1 transaksi
   adminIds?: string[]; // ID admin toko / kasir
   adminNames?: string[]; // Nama admin toko / kasir
   adminId?: string; // single fallback

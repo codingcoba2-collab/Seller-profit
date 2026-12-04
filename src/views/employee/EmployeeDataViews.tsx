@@ -215,7 +215,22 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
       .filter((s) => {
         if (!q) return true;
         const ch = (s.channelName || s.salesChannel || '').toLowerCase();
-        return ch.includes(q) || (s.notes || '').toLowerCase().includes(q) || (s.hostNames || []).join(' ').toLowerCase().includes(q);
+        const mentorEntries = s.trainingMentorsByHost
+          ? (Object.values(s.trainingMentorsByHost) as Array<{ mentorId?: string; mentorName?: string } | undefined>)
+          : [];
+        const mentorText = [
+          s.trainingMentorName || '',
+          ...mentorEntries.map((m) => m?.mentorName || ''),
+        ]
+          .join(' ')
+          .toLowerCase();
+        return (
+          ch.includes(q) ||
+          (s.notes || '').toLowerCase().includes(q) ||
+          (s.hostNames || []).join(' ').toLowerCase().includes(q) ||
+          (s.adminNames || []).join(' ').toLowerCase().includes(q) ||
+          mentorText.includes(q)
+        );
       })
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [salesList, permissions.canViewSalesData, searchQuery, periodFilter, selectedMonth, todayStr]);
@@ -713,6 +728,16 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                         : sale.salesType === 'non_live'
                         ? 'Non-Live'
                         : '-';
+                    const mentorDisplay =
+                      sale.trainingMentorsByHost && Object.keys(sale.trainingMentorsByHost).length > 0
+                        ? Array.from(
+                            new Set(
+                              (Object.values(sale.trainingMentorsByHost) as Array<{ mentorId?: string; mentorName?: string } | undefined>)
+                                .map((m) => m?.mentorName || '')
+                                .filter(Boolean)
+                            )
+                          ).join(', ')
+                        : sale.trainingMentorName || '';
                     return (
                       <tr
                         key={sale.id}
@@ -724,6 +749,11 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                         </td>
                         <td className={`py-2 px-1.5 sm:px-3 font-semibold truncate ${isDark ? 'text-slate-100' : 'text-slate-900'}`} title={hostDisplay}>
                           <div>{hostDisplay}</div>
+                          {mentorDisplay && (
+                            <div className={`text-[8px] font-semibold truncate ${isDark ? 'text-orange-300' : 'text-orange-700'}`}>
+                              🎓 Mentor: {mentorDisplay}
+                            </div>
+                          )}
                           {hostCount > 1 && (
                             <div className={`text-[8px] font-semibold ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
                               ÷{hostCount} host ({formatDecimalQty((sale.pcsSold || 0) / hostCount)} pcs/org)
@@ -1338,6 +1368,23 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                     </div>
                   );
                 })()}
+                {(detailSale.trainingMentorName ||
+                  (detailSale.trainingMentorsByHost && Object.keys(detailSale.trainingMentorsByHost).length > 0)) && (
+                  <div className="py-2 flex justify-between gap-2">
+                    <span className={`font-medium ${isDark ? 'text-orange-400' : 'text-orange-700'}`}>🎓 Mentor Training</span>
+                    <span className={`font-bold text-right ${isDark ? 'text-orange-300' : 'text-orange-700'}`}>
+                      {detailSale.trainingMentorsByHost && Object.keys(detailSale.trainingMentorsByHost).length > 0
+                        ? Array.from(
+                            new Set(
+                              (Object.values(detailSale.trainingMentorsByHost) as Array<{ mentorId?: string; mentorName?: string } | undefined>)
+                                .map((m) => m?.mentorName || '')
+                                .filter(Boolean)
+                            )
+                          ).join(', ')
+                        : detailSale.trainingMentorName}
+                    </span>
+                  </div>
+                )}
                 {detailSale.notes && (
                   <div className="py-2">
                     <span className={`block mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Catatan</span>

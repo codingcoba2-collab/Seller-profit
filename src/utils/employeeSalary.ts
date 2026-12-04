@@ -414,7 +414,21 @@ export function calculatePreviousMonthsUnpaidCarryover(
   });
 
   allSales.forEach((s) => {
+    const isDirectMentorOnSale =
+      s.trainingMentorId === emp.id ||
+      (empNameLower.length > 0 &&
+        (s.trainingMentorName || '').trim().toLowerCase() === empNameLower) ||
+      Boolean(
+        s.trainingMentorsByHost &&
+          Object.values(s.trainingMentorsByHost).some(
+            (m) =>
+              m?.mentorId === emp.id ||
+              (empNameLower.length > 0 &&
+                (m?.mentorName || '').trim().toLowerCase() === empNameLower)
+          )
+      );
     const isMatched =
+      isDirectMentorOnSale ||
       s.hostIds?.includes(emp.id) ||
       s.hostNames?.some((hn) => hn.toLowerCase().includes(empNameLower)) ||
       s.adminIds?.includes(emp.id) ||
