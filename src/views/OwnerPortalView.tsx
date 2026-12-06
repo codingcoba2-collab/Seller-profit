@@ -14,6 +14,7 @@ import { SoundFx } from '../services/soundFx';
 import { alarmPushService } from '../services/alarmPushService';
 import { HeaderInboxButton, NotificationInboxModal } from '../components/NotificationInboxModal';
 import { ShiftSwapConfirmationModal } from '../components/ShiftSwapConfirmationModal';
+import { OwnerDailyReportModal } from '../components/OwnerDailyReportModal';
 import {
   InvalidAttendanceItem,
   PendingAssistenVerificationItem,
@@ -68,6 +69,7 @@ import {
   Ruler,
   Scissors,
   Settings,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
@@ -230,6 +232,7 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
   const [stockInfo, setStockInfo] = useState(() => StorageService.calculateStock(storeId));
   const [inventoryCount, setInventoryCount] = useState(() => StorageService.getInventory(storeId).length);
   const [showInboxModal, setShowInboxModal] = useState(false);
+  const [showDailyReportModal, setShowDailyReportModal] = useState(false);
   const [inboxSwapConfirm, setInboxSwapConfirm] = useState<ShiftSwapRequest | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -913,9 +916,23 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
                 <p className="text-xs font-semibold text-blue-400">
                   {formatDateIndo(todayStr)}
                 </p>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-100 tracking-tight mt-0.5">
-                  Halo, {currentUser.name || currentUser.username}
-                </h1>
+                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mt-0.5">
+                  <h1 className="text-xl sm:text-2xl font-extrabold text-slate-100 tracking-tight">
+                    Halo, {currentUser.name || currentUser.username}
+                  </h1>
+                  {currentUser.isOwner && (
+                    <button
+                      id="btn-owner-share-wa-report"
+                      type="button"
+                      onClick={() => setShowDailyReportModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 hover:text-emerald-200 text-xs font-bold transition shadow-sm cursor-pointer"
+                      title="Bagikan Laporan Harian ke Grup WhatsApp Owner"
+                    >
+                      <Share2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Laporan WA</span>
+                    </button>
+                  )}
+                </div>
               </div>
               <p className="text-xs sm:text-sm text-slate-400">Owner / Pemilik Toko</p>
             </div>
@@ -1779,6 +1796,18 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
         }}
         onClose={() => setInboxSwapConfirm(null)}
       />
+
+      {/* Owner-only Daily Report to WhatsApp Group Modal */}
+      {currentUser.isOwner && (
+        <OwnerDailyReportModal
+          isOpen={showDailyReportModal}
+          onClose={() => setShowDailyReportModal(false)}
+          storeId={storeId}
+          storeName={currentUser.storeName}
+          ownerName={currentUser.name || currentUser.username}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 };
