@@ -27,6 +27,18 @@ import {
 } from 'lucide-react';
 import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { ThemedSelect } from '../components/ThemedSelect';
+import {
+  CustomLayoutFieldsDetails,
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 function formatScreenshotDate(dateStr: string): string {
   if (!dateStr) return '-';
@@ -97,6 +109,10 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
   const [pcsKaki, setPcsKaki] = useState<number | ''>('');
   const [pcsTotal, setPcsTotal] = useState<number | ''>('');
   const [notes, setNotes] = useState('');
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
+  const [isEditLayoutOpen, setIsEditLayoutOpen] = useState(false);
+
+  const [daftarBallLayout] = useStoreInputLayout(storeId, 'daftar_ball');
 
   // Confirm Modal
   const [confirmModal, setConfirmModal] = useState<{
@@ -158,6 +174,7 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
     setPcsKaki('');
     setPcsTotal('');
     setNotes('');
+    setCustomFields({});
     setEditingBall(null);
     setFormStep(1);
   };
@@ -172,6 +189,7 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
     setPcsKaki(ball.pcsKaki);
     setPcsTotal(ball.pcsTotal);
     setNotes(ball.notes || '');
+    setCustomFields(ball.customFields || {});
     setFormStep(1);
     setViewMode('form');
   };
@@ -180,8 +198,16 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
     e.preventDefault();
     if (!editingBall) return;
 
-    const cleanName = ballName.trim();
-    if (!cleanName) {
+    const customErr = validateRequiredCustomFields(daftarBallLayout, customFields);
+    if (customErr) {
+      notify(customErr, 'error');
+      return;
+    }
+
+    const cleanName = isFieldVisible(daftarBallLayout, 'ballName')
+      ? ballName.trim()
+      : ballName.trim() || editingBall.ballName || 'Ball Evaluasi';
+    if (isFieldVisible(daftarBallLayout, 'ballName') && !cleanName) {
       notify('Nama Ball wajib diisi!', 'error');
       return;
     }
@@ -193,6 +219,7 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
     const finalTotal = typeof pcsTotal === 'number' && pcsTotal > 0 ? pcsTotal : sumClass;
     const finalWeight = typeof weightKg === 'number' && weightKg > 0 ? weightKg : 45;
     const computedGrade = evaluateBallQuality(numKepala, finalTotal);
+    const sanitizedCustom = sanitizeCustomFieldValues(daftarBallLayout, customFields);
 
     const record: BallDataRecord = {
       ...editingBall,
@@ -205,6 +232,7 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
       pcsKaki: numKaki,
       qualityGrade: computedGrade,
       notes: notes.trim(),
+      customFields: sanitizedCustom,
       recordedBy: currentUser.name,
     };
 
@@ -296,166 +324,194 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
           <form onSubmit={handleSubmit} className="bg-[#161823] p-5 sm:p-7 rounded-3xl border border-white/10 shadow-2xl space-y-6">
             {formStep === 1 && (
               <div className="space-y-5">
-                <div className="border-b border-white/10 pb-3">
-                  <h3 className="text-sm font-black text-white">
-                    Informasi Nama &amp; Berat Ball
-                  </h3>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Perbarui identitas ball dan berat ball (Kg).
-                  </p>
+                <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-white">
+                      Informasi Nama &amp; Berat Ball
+                    </h3>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      Perbarui identitas ball dan berat ball (Kg).
+                    </p>
+                  </div>
+                  <EditLayoutButton
+                    currentUser={currentUser}
+                    onClick={() => setIsEditLayoutOpen(true)}
+                    variant="cyan"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Tanggal Pencatatan <span className="text-[#FE2C55]">*</span>
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={date}
-                      onChange={e => setDate(e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Nama Ball <span className="text-[#FE2C55]">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={ballName}
-                      onChange={e => setBallName(e.target.value)}
-                      placeholder="Contoh: Ball Knitwear Premium Grade A #01"
-                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1 flex items-center gap-1.5">
-                      <Scale className="w-3.5 h-3.5 text-[#25F4EE]" />
-                      <span>Berat Ball (Kg) <span className="text-[#FE2C55]">*</span></span>
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      step="0.5"
-                      required
-                      value={weightKg}
-                      onChange={e => setWeightKg(e.target.value === '' ? '' : parseFloat(e.target.value) || 0)}
-                      placeholder="Misal: 45"
-                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-bold focus:border-[#25F4EE]"
-                    />
-                    <div className="flex gap-1 mt-1.5">
-                      {[40, 45, 50, 100].map(kg => (
-                        <button
-                          key={kg}
-                          type="button"
-                          onClick={() => setWeightKg(kg)}
-                          className={`text-[10px] px-2 py-0.5 rounded border transition ${
-                            weightKg === kg
-                              ? 'bg-[#25F4EE]/20 border-[#25F4EE] text-[#25F4EE] font-bold'
-                              : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
-                          }`}
-                        >
-                          {kg} Kg
-                        </button>
-                      ))}
+                  {isFieldVisible(daftarBallLayout, 'date') && (
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-300 mb-1">
+                        Tanggal Pencatatan <span className="text-[#FE2C55]">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={date}
+                        onChange={e => setDate(e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                      />
                     </div>
-                  </div>
+                  )}
+
+                  {isFieldVisible(daftarBallLayout, 'ballName') && (
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-300 mb-1">
+                        Nama Ball <span className="text-[#FE2C55]">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={ballName}
+                        onChange={e => setBallName(e.target.value)}
+                        placeholder="Contoh: Ball Knitwear Premium Grade A #01"
+                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
+                      />
+                    </div>
+                  )}
+
+                  {isFieldVisible(daftarBallLayout, 'weightKg') && (
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-300 mb-1 flex items-center gap-1.5">
+                        <Scale className="w-3.5 h-3.5 text-[#25F4EE]" />
+                        <span>Berat Ball (Kg) <span className="text-[#FE2C55]">*</span></span>
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="0.5"
+                        required
+                        value={weightKg}
+                        onChange={e => setWeightKg(e.target.value === '' ? '' : parseFloat(e.target.value) || 0)}
+                        placeholder="Misal: 45"
+                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-bold focus:border-[#25F4EE]"
+                      />
+                      <div className="flex gap-1 mt-1.5">
+                        {[40, 45, 50, 100].map(kg => (
+                          <button
+                            key={kg}
+                            type="button"
+                            onClick={() => setWeightKg(kg)}
+                            className={`text-[10px] px-2 py-0.5 rounded border transition ${
+                              weightKg === kg
+                                ? 'bg-[#25F4EE]/20 border-[#25F4EE] text-[#25F4EE] font-bold'
+                                : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            {kg} Kg
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
 
             {formStep === 2 && (
               <div className="space-y-5">
-                <div className="border-b border-white/10 pb-3">
-                  <h3 className="text-sm font-black text-white">
-                    Rincian Kelas (Kepala, Badan, Kaki) &amp; Kualitas Ball
-                  </h3>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Kualitas ball dihitung otomatis dari jumlah Kepala dan Total Isi.
-                  </p>
+                <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-white">
+                      Rincian Kelas (Kepala, Badan, Kaki) &amp; Kualitas Ball
+                    </h3>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      Kualitas ball dihitung otomatis dari jumlah Kepala dan Total Isi.
+                    </p>
+                  </div>
+                  <EditLayoutButton
+                    currentUser={currentUser}
+                    onClick={() => setIsEditLayoutOpen(true)}
+                    variant="cyan"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div className="p-3 rounded-xl bg-[#0b0c10] border border-emerald-500/30 space-y-1.5">
-                    <label className="block text-xs font-black text-emerald-400">
-                      Kelas Kepala (Pcs) <span className="text-[#FE2C55]">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      required
-                      value={pcsKepala}
-                      onChange={e =>
-                        handleClassChange(
-                          e.target.value === '' ? '' : parseInt(e.target.value) || 0,
-                          pcsBadan,
-                          pcsKaki
-                        )
-                      }
-                      placeholder="Misal: 115"
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-emerald-500/30 text-white font-bold"
-                    />
-                  </div>
+                  {isFieldVisible(daftarBallLayout, 'pcsKepala') && (
+                    <div className="p-3 rounded-xl bg-[#0b0c10] border border-emerald-500/30 space-y-1.5">
+                      <label className="block text-xs font-black text-emerald-400">
+                        Kelas Kepala (Pcs) <span className="text-[#FE2C55]">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={pcsKepala}
+                        onChange={e =>
+                          handleClassChange(
+                            e.target.value === '' ? '' : parseInt(e.target.value) || 0,
+                            pcsBadan,
+                            pcsKaki
+                          )
+                        }
+                        placeholder="Misal: 115"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-emerald-500/30 text-white font-bold"
+                      />
+                    </div>
+                  )}
 
-                  <div className="p-3 rounded-xl bg-[#0b0c10] border border-[#25F4EE]/30 space-y-1.5">
-                    <label className="block text-xs font-black text-[#25F4EE]">
-                      Kelas Badan (Pcs)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={pcsBadan}
-                      onChange={e =>
-                        handleClassChange(
-                          pcsKepala,
-                          e.target.value === '' ? '' : parseInt(e.target.value) || 0,
-                          pcsKaki
-                        )
-                      }
-                      placeholder="Misal: 120"
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-[#25F4EE]/30 text-white font-bold"
-                    />
-                  </div>
+                  {isFieldVisible(daftarBallLayout, 'pcsBadan') && (
+                    <div className="p-3 rounded-xl bg-[#0b0c10] border border-[#25F4EE]/30 space-y-1.5">
+                      <label className="block text-xs font-black text-[#25F4EE]">
+                        Kelas Badan (Pcs)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pcsBadan}
+                        onChange={e =>
+                          handleClassChange(
+                            pcsKepala,
+                            e.target.value === '' ? '' : parseInt(e.target.value) || 0,
+                            pcsKaki
+                          )
+                        }
+                        placeholder="Misal: 120"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-[#25F4EE]/30 text-white font-bold"
+                      />
+                    </div>
+                  )}
 
-                  <div className="p-3 rounded-xl bg-[#0b0c10] border border-amber-500/30 space-y-1.5">
-                    <label className="block text-xs font-black text-amber-400">
-                      Kelas Kaki (Pcs)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={pcsKaki}
-                      onChange={e =>
-                        handleClassChange(
-                          pcsKepala,
-                          pcsBadan,
-                          e.target.value === '' ? '' : parseInt(e.target.value) || 0
-                        )
-                      }
-                      placeholder="Misal: 45"
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-amber-500/30 text-white font-bold"
-                    />
-                  </div>
+                  {isFieldVisible(daftarBallLayout, 'pcsKaki') && (
+                    <div className="p-3 rounded-xl bg-[#0b0c10] border border-amber-500/30 space-y-1.5">
+                      <label className="block text-xs font-black text-amber-400">
+                        Kelas Kaki (Pcs)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pcsKaki}
+                        onChange={e =>
+                          handleClassChange(
+                            pcsKepala,
+                            pcsBadan,
+                            e.target.value === '' ? '' : parseInt(e.target.value) || 0
+                          )
+                        }
+                        placeholder="Misal: 45"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-amber-500/30 text-white font-bold"
+                      />
+                    </div>
+                  )}
 
-                  <div className="p-3 rounded-xl bg-[#0b0c10] border border-white/20 space-y-1.5">
-                    <label className="block text-xs font-black text-white">
-                      Total Isi Ball (Pcs) <span className="text-[#FE2C55]">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={pcsTotal}
-                      onChange={e => setPcsTotal(e.target.value === '' ? '' : parseInt(e.target.value) || 0)}
-                      placeholder="Misal: 280"
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-white/20 text-white font-black"
-                    />
-                  </div>
+                  {isFieldVisible(daftarBallLayout, 'pcsTotal') && (
+                    <div className="p-3 rounded-xl bg-[#0b0c10] border border-white/20 space-y-1.5">
+                      <label className="block text-xs font-black text-white">
+                        Total Isi Ball (Pcs) <span className="text-[#FE2C55]">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        required
+                        value={pcsTotal}
+                        onChange={e => setPcsTotal(e.target.value === '' ? '' : parseInt(e.target.value) || 0)}
+                        placeholder="Misal: 280"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#161823] border border-white/20 text-white font-black"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Hasil Kualitas Ball Otomatis */}
@@ -482,18 +538,27 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Catatan Evaluasi Ball (Opsional)
-                  </label>
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={e => setNotes(e.target.value)}
-                    placeholder="Contoh: Isi dominan brand bagus, bahan tebal..."
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500"
-                  />
-                </div>
+                {isFieldVisible(daftarBallLayout, 'notes') && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1">
+                      Catatan Evaluasi Ball (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={e => setNotes(e.target.value)}
+                      placeholder="Contoh: Isi dominan brand bagus, bahan tebal..."
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500"
+                    />
+                  </div>
+                )}
+
+                <CustomLayoutFieldsInputs
+                  layout={daftarBallLayout}
+                  values={customFields}
+                  onChange={setCustomFields}
+                  theme="dark"
+                />
               </div>
             )}
 
@@ -525,7 +590,7 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (!ballName.trim()) {
+                    if (isFieldVisible(daftarBallLayout, 'ballName') && !ballName.trim()) {
                       notify('Nama Ball wajib diisi!', 'error');
                       return;
                     }
@@ -1048,6 +1113,12 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
               </div>
             )}
 
+            <CustomLayoutFieldsDetails
+              layout={daftarBallLayout}
+              customFields={selectedDetailBall.customFields}
+              theme="dark"
+            />
+
             {/* Action Buttons */}
             <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#142239]">
               <button
@@ -1098,6 +1169,16 @@ export const DaftarBallView: React.FC<DaftarBallViewProps> = ({
         confirmText={confirmModal.confirmText}
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+      />
+
+      <InputLayoutEditorModal
+        isOpen={isEditLayoutOpen}
+        onClose={() => setIsEditLayoutOpen(false)}
+        storeId={storeId}
+        format="daftar_ball"
+        currentUser={currentUser}
+        theme="dark"
+        onNotify={notify}
       />
     </div>
   );

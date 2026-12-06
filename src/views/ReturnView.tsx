@@ -28,6 +28,18 @@ import {
 import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { MarqueeText } from '../components/MarqueeText';
 import { ThemedSelect } from '../components/ThemedSelect';
+import {
+  CustomLayoutFieldsDetails,
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 function formatScreenshotDate(dateStr: string): string {
   if (!dateStr) return '-';
@@ -100,7 +112,10 @@ export const ReturnView: React.FC<ReturnViewProps> = ({
   const [packageCount, setPackageCount] = useState<number>(2);
   const [totalAmount, setTotalAmount] = useState<number>(120000);
   const [reason, setReason] = useState('Paket retur gagal COD / reject pembeli');
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
+  const [isEditLayoutOpen, setIsEditLayoutOpen] = useState(false);
 
+  const [returLayout] = useStoreInputLayout(currentUser.storeId, 'retur');
   const sales = StorageService.getSales(currentUser.storeId);
   const totalOmzetStore = sales.reduce((acc, s) => acc + (s.omzet || 0), 0);
 
@@ -142,6 +157,7 @@ export const ReturnView: React.FC<ReturnViewProps> = ({
     setPackageCount(2);
     setTotalAmount(120000);
     setReason('Paket retur gagal COD / reject pembeli');
+    setCustomFields({});
     setInputStep(1);
   };
 
@@ -151,6 +167,7 @@ export const ReturnView: React.FC<ReturnViewProps> = ({
     setPackageCount(item.packageCount);
     setTotalAmount(item.totalAmount);
     setReason(item.reason || '');
+    setCustomFields(item.customFields || {});
     setInputStep(1);
     setViewMode('input');
   };
@@ -183,13 +200,23 @@ export const ReturnView: React.FC<ReturnViewProps> = ({
       return;
     }
 
+    const customErr = validateRequiredCustomFields(returLayout, customFields);
+    if (customErr) {
+      onNotify(customErr, 'error');
+      return;
+    }
+
+    const sanitizedCustom = sanitizeCustomFieldValues(returLayout, customFields);
+    const effectiveReason = reason.trim() || 'Retur Paket';
+
     const record: ReturnRecord = {
       id: editingId || 'ret-' + Date.now(),
       storeId: currentUser.storeId,
       date,
       packageCount,
       totalAmount,
-      reason,
+      reason: effectiveReason,
+      ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
       recordedBy: currentUser.name,
       createdAt: new Date().toISOString(),
     };
@@ -494,49 +521,60 @@ export const ReturnView: React.FC<ReturnViewProps> = ({
           {/* TAHAP 1: Tanggal & Jumlah Paket */}
           {inputStep === 1 && (
             <div className="space-y-4">
-              <div className="border-b border-white/10 pb-2">
-                <h3 className="text-sm font-black text-white flex items-center gap-2">
-                  <PackageX className="w-4 h-4 text-[#FE2C55]" />
-                  <span>Tahap 1: Tanggal &amp; Jumlah Paket Retur</span>
-                </h3>
-                <p className="text-xs text-zinc-400 mt-0.5">Masukkan tanggal paket kembali dan total paket retur.</p>
+              <div className="border-b border-white/10 pb-2 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-white flex items-center gap-2">
+                    <PackageX className="w-4 h-4 text-[#FE2C55]" />
+                    <span>Tahap 1: Tanggal &amp; Jumlah Paket Retur</span>
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">Masukkan tanggal paket kembali dan total paket retur.</p>
+                </div>
+                <EditLayoutButton
+                  currentUser={currentUser}
+                  onClick={() => setIsEditLayoutOpen(true)}
+                  variant="cyan"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Tanggal Kedatangan Retur <span className="text-[#FE2C55]">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={date}
-                    onChange={e => setDate(e.target.value)}
-                    className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
-                  />
-                </div>
+                {isFieldVisible(returLayout, 'date') && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1">
+                      Tanggal Kedatangan Retur <span className="text-[#FE2C55]">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={date}
+                      onChange={e => setDate(e.target.value)}
+                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                    />
+                  </div>
+                )}
 
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Jumlah Paket Retur <span className="text-[#FE2C55]">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={packageCount}
-                    onChange={e => setPackageCount(parseInt(e.target.value) || 0)}
-                    placeholder="Misal: 2"
-                    className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
-                  />
-                </div>
+                {isFieldVisible(returLayout, 'packageCount') && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1">
+                      Jumlah Paket Retur <span className="text-[#FE2C55]">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={packageCount}
+                      onChange={e => setPackageCount(parseInt(e.target.value) || 0)}
+                      placeholder="Misal: 2"
+                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="pt-3 flex justify-end">
                 <button
                   type="button"
                   onClick={() => {
-                    if (packageCount <= 0) {
+                    if (isFieldVisible(returLayout, 'packageCount') && packageCount <= 0) {
                       onNotify('Jumlah paket harus lebih dari 0!', 'error');
                       return;
                     }
@@ -554,42 +592,60 @@ export const ReturnView: React.FC<ReturnViewProps> = ({
           {/* TAHAP 2: Nominal Nilai & Alasan Retur */}
           {inputStep === 2 && (
             <div className="space-y-4">
-              <div className="border-b border-white/10 pb-2">
-                <h3 className="text-sm font-black text-white flex items-center gap-2">
-                  <RotateCcw className="w-4 h-4 text-[#FE2C55]" />
-                  <span>Tahap 2: Estimasi Nominal &amp; Alasan Retur</span>
-                </h3>
-                <p className="text-xs text-zinc-400 mt-0.5">Tentukan nilai perkiraan kerugian/harga paket retur dan keterangannya.</p>
+              <div className="border-b border-white/10 pb-2 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-white flex items-center gap-2">
+                    <RotateCcw className="w-4 h-4 text-[#FE2C55]" />
+                    <span>Tahap 2: Estimasi Nominal &amp; Alasan Retur</span>
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">Tentukan nilai perkiraan kerugian/harga paket retur dan keterangannya.</p>
+                </div>
+                <EditLayoutButton
+                  currentUser={currentUser}
+                  onClick={() => setIsEditLayoutOpen(true)}
+                  variant="cyan"
+                />
               </div>
 
               <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Estimasi Nominal Retur (Rp)
-                  </label>
-                  <CommaNumberInput
-                    value={totalAmount}
-                    onChange={setTotalAmount}
-                    className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
-                  />
-                  <span className="text-[10px] text-zinc-400 mt-1 block">
-                    {formatRupiah(totalAmount)}
-                  </span>
-                </div>
+                {isFieldVisible(returLayout, 'totalAmount') && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1">
+                      Estimasi Nominal Retur (Rp)
+                    </label>
+                    <CommaNumberInput
+                      value={totalAmount}
+                      onChange={setTotalAmount}
+                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                    />
+                    <span className="text-[10px] text-zinc-400 mt-1 block">
+                      {formatRupiah(totalAmount)}
+                    </span>
+                  </div>
+                )}
 
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Alasan / Keterangan Retur <span className="text-[#FE2C55]">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={reason}
-                    onChange={e => setReason(e.target.value)}
-                    placeholder="Misal: Alamat tidak ditemukan, COD ditolak pembeli, barang cacat"
-                    className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white focus:border-[#25F4EE]"
-                  />
-                </div>
+                {isFieldVisible(returLayout, 'reason') && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1">
+                      Alasan / Keterangan Retur <span className="text-[#FE2C55]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={reason}
+                      onChange={e => setReason(e.target.value)}
+                      placeholder="Misal: Alamat tidak ditemukan, COD ditolak pembeli, barang cacat"
+                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white focus:border-[#25F4EE]"
+                    />
+                  </div>
+                )}
+
+                <CustomLayoutFieldsInputs
+                  layout={returLayout}
+                  values={customFields}
+                  onChange={setCustomFields}
+                  theme="dark"
+                />
               </div>
 
               <div className="pt-3 flex items-center justify-between border-t border-white/10">
@@ -614,6 +670,16 @@ export const ReturnView: React.FC<ReturnViewProps> = ({
             </div>
           )}
         </form>
+
+        <InputLayoutEditorModal
+          isOpen={isEditLayoutOpen}
+          onClose={() => setIsEditLayoutOpen(false)}
+          storeId={currentUser.storeId}
+          format="retur"
+          currentUser={currentUser}
+          theme="dark"
+          onNotify={onNotify}
+        />
       </div>
     );
   }
@@ -1020,6 +1086,12 @@ export const ReturnView: React.FC<ReturnViewProps> = ({
                   </p>
                 </div>
               )}
+
+              <CustomLayoutFieldsDetails
+                layout={returLayout}
+                customFields={selectedDetailItem.customFields}
+                theme="dark"
+              />
             </div>
 
             {/* Action Buttons */}

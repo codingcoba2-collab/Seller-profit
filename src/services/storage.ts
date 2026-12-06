@@ -33,9 +33,12 @@ import {
   RoleSalaryIncentiveConfig,
   IncentiveConfig,
   SalesRewardConfig,
-  SalesRewardClaim
+  SalesRewardClaim,
+  InputLayoutFormatKey,
+  InputFormatLayoutConfig
 } from '../types';
 import { getDefaultSalesRewardConfig, normalizeSalesRewardConfig } from '../utils/salesReward';
+import { createEmptyInputLayout, normalizeInputLayout } from '../utils/inputLayout';
 import {
   SHIFT_SCHEDULE_SCHEMA_VERSION,
   createDefaultShiftSchedule,
@@ -2220,6 +2223,32 @@ export class StorageService {
 
   static saveChannelFees(storeId: string, channelFees: ChannelFeeConfig[]) {
     this.updateStoreSettings(storeId, { channelFees });
+  }
+
+  static getInputLayout(storeId: string, format: InputLayoutFormatKey): InputFormatLayoutConfig {
+    const store = this.getStoreById(storeId);
+    const raw = store?.settings?.inputLayouts?.[format];
+    return raw ? normalizeInputLayout(raw) : createEmptyInputLayout();
+  }
+
+  static saveInputLayout(
+    storeId: string,
+    format: InputLayoutFormatKey,
+    layout: InputFormatLayoutConfig,
+    updatedBy?: string
+  ): InputFormatLayoutConfig {
+    const store = this.getStoreById(storeId);
+    const normalized = normalizeInputLayout({
+      ...layout,
+      updatedAt: new Date().toISOString(),
+      ...(updatedBy ? { updatedBy } : {}),
+    });
+    const nextInputLayouts: Partial<Record<InputLayoutFormatKey, InputFormatLayoutConfig>> = {
+      ...(store?.settings?.inputLayouts || {}),
+      [format]: normalized,
+    };
+    this.updateStoreSettings(storeId, { inputLayouts: nextInputLayouts });
+    return normalized;
   }
 
   static getRoleConfigs(storeId: string): Record<UserRole, RoleSalaryIncentiveConfig> {
@@ -4657,6 +4686,9 @@ export class StorageService {
       inventoryBallId: item.inventoryBallId || item.ballInventoryId || existing?.inventoryBallId,
       sortirRecordId: item.id,
       notes: item.notes || existing?.notes || '',
+      ...(item.customFields || existing?.customFields
+        ? { customFields: item.customFields || existing?.customFields }
+        : {}),
       recordedBy: item.recordedBy,
       createdAt: existing?.createdAt || item.createdAt,
     };

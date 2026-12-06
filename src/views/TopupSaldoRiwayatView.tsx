@@ -21,6 +21,7 @@ import {
   Zap,
   Tag
 } from 'lucide-react';
+import { CustomLayoutFieldsDetails, useStoreInputLayout } from '../components/InputLayoutManager';
 
 interface TopupSaldoRiwayatViewProps {
   currentUser: CurrentUser;
@@ -63,6 +64,7 @@ export const TopupSaldoRiwayatView: React.FC<TopupSaldoRiwayatViewProps> = ({
 
   // Selected item for Detail Modal (clickable row)
   const [selectedDetailItem, setSelectedDetailItem] = useState<AdsCoinDeposit | null>(null);
+  const [topupLayout] = useStoreInputLayout(currentUser.storeId, 'topup_iklan');
 
   // Confirmation Modal State
   const [confirmModal, setConfirmModal] = useState<{
@@ -561,6 +563,12 @@ export const TopupSaldoRiwayatView: React.FC<TopupSaldoRiwayatViewProps> = ({
                   </p>
                 </div>
               )}
+
+              <CustomLayoutFieldsDetails
+                layout={topupLayout}
+                customFields={selectedDetailItem.customFields}
+                theme="dark"
+              />
             </div>
 
             {/* Action Buttons */}

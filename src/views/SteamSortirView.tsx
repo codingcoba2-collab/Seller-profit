@@ -29,6 +29,18 @@ import {
 import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { FuturisticEmployeeCard } from '../components/FuturisticEmployeeCard';
+import {
+  CustomLayoutFieldsDetails,
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 function formatScreenshotDate(dateStr: string): string {
   if (!dateStr) return '-';
@@ -120,9 +132,18 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
   const [pcsReject, setPcsReject] = useState<number | ''>(0);
   const [notes, setNotes] = useState('');
   const [status, setStatus] = useState<'proses' | 'selesai'>('selesai');
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
+  const [isEditLayoutOpen, setIsEditLayoutOpen] = useState(false);
 
   // Data fetching
   const storeId = currentUser.storeId;
+  const activeLayoutFormat =
+    processType === 'steam' ? 'steam' : processType === 'bongkar_ball' ? 'bongkar_ball' : 'pengukuran';
+  const [activeLayout] = useStoreInputLayout(storeId, activeLayoutFormat);
+  const [steamLayout] = useStoreInputLayout(storeId, 'steam');
+  const [bongkarLayout] = useStoreInputLayout(storeId, 'bongkar_ball');
+  const [ukurLayout] = useStoreInputLayout(storeId, 'pengukuran');
+
   const inventoryList = StorageService.getInventory(storeId);
   const employeeList = StorageService.getEmployees(storeId);
   const steamSortirRecords = StorageService.getSteamSortir(storeId);
@@ -225,6 +246,7 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
     setPcsReject(record.pcsReject ?? 0);
     setNotes(record.notes || '');
     setStatus(record.status || 'selesai');
+    setCustomFields(record.customFields || {});
     setFormStep(1);
     setViewMode('input');
   };
@@ -250,17 +272,20 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
     setPcsReject(0);
     setNotes('');
     setStatus('selesai');
+    setCustomFields({});
     setEditingRecord(null);
     setFormStep(1);
   };
 
   const handleNextStep = () => {
     if (formStep === 1) {
-      const selectedBall = inventoryList.find(b => b.id === ballInventoryId);
-      const effectiveName = (selectedBall ? selectedBall.ballType : customBallName).trim();
-      if (!effectiveName) {
-        notify('Pilih Ball dari stok inventaris atau ketik Nama / Jenis Ball terlebih dahulu!', 'error');
-        return;
+      if (isFieldVisible(activeLayout, 'ballName') || isFieldVisible(activeLayout, 'ballSource')) {
+        const selectedBall = inventoryList.find(b => b.id === ballInventoryId);
+        const effectiveName = (selectedBall ? selectedBall.ballType : customBallName).trim();
+        if (!effectiveName) {
+          notify('Pilih Ball dari stok inventaris atau ketik Nama / Jenis Ball terlebih dahulu!', 'error');
+          return;
+        }
       }
       setFormStep(2);
     } else if (formStep === 2) {
@@ -289,6 +314,12 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    const customErr = validateRequiredCustomFields(activeLayout, customFields);
+    if (customErr) {
+      notify(customErr, 'error');
+      return;
+    }
+
     const selectedBall = inventoryList.find(b => b.id === ballInventoryId);
     const finalBallName = (selectedBall ? selectedBall.ballType : (customBallName.trim() || notes.trim() || 'Ball Pengerjaan Sortir/Steam')).trim();
 
@@ -301,16 +332,18 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
     const numKaki = typeof pcsKaki === 'number' ? pcsKaki : 0;
     const sumFromClass = numKepala + numBadan + numKaki;
 
-    const calcTotal = typeof pcsTotal === 'number' && pcsTotal > 0 ? pcsTotal : sumFromClass;
-    if (calcTotal <= 0) {
+    const rawTotal = typeof pcsTotal === 'number' && pcsTotal > 0 ? pcsTotal : sumFromClass;
+    if (isFieldVisible(activeLayout, 'pcsTotal') && rawTotal <= 0) {
       notify('Jumlah total pcs barang harus lebih dari 0!', 'error');
       return;
     }
+    const calcTotal = Math.max(0, rawTotal);
 
     const calcReject = typeof pcsReject === 'number' ? pcsReject : 0;
     const calcLayak = typeof pcsLayakJual === 'number' ? pcsLayakJual : Math.max(0, calcTotal - calcReject);
     const calcWeight = typeof ballWeightKg === 'number' && ballWeightKg > 0 ? ballWeightKg : 45;
     const computedQuality = evaluateBallQuality(numKepala, calcTotal);
+    const sanitizedCustom = sanitizeCustomFieldValues(activeLayout, customFields);
 
     const record: SteamSortirRecord = {
       id: editingRecord ? editingRecord.id : 'steam-sortir-' + Date.now(),
@@ -336,6 +369,7 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
       totalCost: 0,
       status,
       notes,
+      ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
       recordedById: editingRecord?.recordedById || currentUser.id,
       recordedBy: editingRecord?.recordedBy || currentUser.name,
       createdAt: editingRecord ? editingRecord.createdAt : new Date().toISOString(),
@@ -528,111 +562,126 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
           {/* TAHAP 1: INFORMASI BALL, BERAT & JENIS PROSES */}
           {formStep === 1 && (
             <div className="space-y-5">
-              <div className="border-b border-white/10 pb-3">
-                <h3 className="text-sm font-black text-white">
-                  Informasi Ball, Berat Ball &amp; Jenis Proses
-                </h3>
-                <p className="text-xs text-zinc-400 mt-1">
-                  Pilih ball dari stok inventaris atau ketik nama ball manual beserta beratnya.
-                </p>
+              <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-white">
+                    Informasi Ball, Berat Ball &amp; Jenis Proses
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-1">
+                    Pilih ball dari stok inventaris atau ketik nama ball manual beserta beratnya.
+                  </p>
+                </div>
+                <EditLayoutButton
+                  currentUser={currentUser}
+                  onClick={() => setIsEditLayoutOpen(true)}
+                  variant="cyan"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Tanggal Pengerjaan <span className="text-[#FE2C55]">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={date}
-                    onChange={e => setDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
-                  />
-                </div>
+                {isFieldVisible(activeLayout, 'date') && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1">
+                      Tanggal Pengerjaan <span className="text-[#FE2C55]">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={date}
+                      onChange={e => setDate(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                    />
+                  </div>
+                )}
 
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Pilih Ball dari Stok Inventaris
-                  </label>
-                  <ThemedSelect
-                    value={ballInventoryId}
-                    onChange={val => handleSelectBall(val)}
-                    title="Pilih Ball dari Stok Inventaris"
-                    placeholder="-- Pilih Ball Masuk / Manual --"
-                    options={[
-                      { value: '', label: '-- Pilih Ball Masuk / Manual --' },
-                      ...inventoryList.map(ball => ({
-                        value: ball.id,
-                        label: `${ball.ballType} (${ball.pcsCount} pcs)`,
-                        description: `Stok ball masuk inventaris`
-                      }))
-                    ]}
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
-                  />
-                </div>
+                {isFieldVisible(activeLayout, 'ballSource') && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1">
+                      Pilih Ball dari Stok Inventaris
+                    </label>
+                    <ThemedSelect
+                      value={ballInventoryId}
+                      onChange={val => handleSelectBall(val)}
+                      title="Pilih Ball dari Stok Inventaris"
+                      placeholder="-- Pilih Ball Masuk / Manual --"
+                      options={[
+                        { value: '', label: '-- Pilih Ball Masuk / Manual --' },
+                        ...inventoryList.map(ball => ({
+                          value: ball.id,
+                          label: `${ball.ballType} (${ball.pcsCount} pcs)`,
+                          description: `Stok ball masuk inventaris`
+                        }))
+                      ]}
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-2">
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-bold text-zinc-300">
-                      Nama / Jenis Ball <span className="text-[#FE2C55]">*</span>
-                    </label>
-                    <span className="text-[10px] text-zinc-400">Ketik manual atau pilih rekomendasi</span>
+                {isFieldVisible(activeLayout, 'ballName') && (
+                  <div className="sm:col-span-2">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-bold text-zinc-300">
+                        Nama / Jenis Ball <span className="text-[#FE2C55]">*</span>
+                      </label>
+                      <span className="text-[10px] text-zinc-400">Ketik manual atau pilih rekomendasi</span>
+                    </div>
+                    <input
+                      type="text"
+                      value={customBallName}
+                      onChange={e => setCustomBallName(e.target.value)}
+                      placeholder="Misal: Ball Knit Korea Grade A"
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
+                    />
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {ballPresets.map(preset => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setCustomBallName(preset)}
+                          className="text-[10px] px-2 py-1 rounded-lg bg-white/5 hover:bg-[#25F4EE]/20 hover:text-[#25F4EE] border border-white/10 text-zinc-300 transition"
+                        >
+                          + {preset}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <input
-                    type="text"
-                    value={customBallName}
-                    onChange={e => setCustomBallName(e.target.value)}
-                    placeholder="Misal: Ball Knit Korea Grade A"
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
-                  />
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {ballPresets.map(preset => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setCustomBallName(preset)}
-                        className="text-[10px] px-2 py-1 rounded-lg bg-white/5 hover:bg-[#25F4EE]/20 hover:text-[#25F4EE] border border-white/10 text-zinc-300 transition"
-                      >
-                        + {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                )}
 
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1 flex items-center gap-1.5">
-                    <Scale className="w-3.5 h-3.5 text-[#25F4EE]" />
-                    <span>Berat Ball (Kg)</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.5"
-                    value={ballWeightKg}
-                    onChange={e => setBallWeightKg(e.target.value === '' ? '' : parseFloat(e.target.value) || 0)}
-                    placeholder="Misal: 45"
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
-                  />
-                  <div className="flex gap-1 mt-2">
-                    {[40, 45, 50, 100].map(kg => (
-                      <button
-                        key={kg}
-                        type="button"
-                        onClick={() => setBallWeightKg(kg)}
-                        className={`text-[10px] px-2 py-0.5 rounded-lg border transition ${
-                          ballWeightKg === kg
-                            ? 'bg-[#25F4EE]/20 border-[#25F4EE] text-[#25F4EE] font-bold'
-                            : 'bg-white/5 hover:bg-white/10 border-white/10 text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {kg} Kg
-                      </button>
-                    ))}
+                {isFieldVisible(activeLayout, 'weightKg') && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1 flex items-center gap-1.5">
+                      <Scale className="w-3.5 h-3.5 text-[#25F4EE]" />
+                      <span>Berat Ball (Kg)</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="0.5"
+                      value={ballWeightKg}
+                      onChange={e => setBallWeightKg(e.target.value === '' ? '' : parseFloat(e.target.value) || 0)}
+                      placeholder="Misal: 45"
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                    />
+                    <div className="flex gap-1 mt-2">
+                      {[40, 45, 50, 100].map(kg => (
+                        <button
+                          key={kg}
+                          type="button"
+                          onClick={() => setBallWeightKg(kg)}
+                          className={`text-[10px] px-2 py-0.5 rounded-lg border transition ${
+                            ballWeightKg === kg
+                              ? 'bg-[#25F4EE]/20 border-[#25F4EE] text-[#25F4EE] font-bold'
+                              : 'bg-white/5 hover:bg-white/10 border-white/10 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {kg} Kg
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               <div>
@@ -662,7 +711,7 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
                 </div>
               </div>
 
-              {(processType === 'sortir' || processType === 'sortir_dan_steam') && (() => {
+              {(processType === 'sortir' || processType === 'sortir_dan_steam') && isFieldVisible(activeLayout, 'sortirScope') && (() => {
                 const storeSortirCfg = StorageService.getRoleConfigs(storeId).sortir?.incentiveConfig;
                 const selectedScopeInfo = resolveEffectiveSortirRateForScope(storeSortirCfg, sortirScope);
                 return (
@@ -726,49 +775,78 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
                     Pilih satu atau lebih pegawai yang mengerjakan ball ini.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleSelectAllEmployees}
-                  className="text-xs text-[#25F4EE] hover:underline font-bold cursor-pointer shrink-0"
-                >
-                  {selectedEmployeeIds.length === (sortirSteamEmployees.length > 0 ? sortirSteamEmployees : employeeList).length
-                    ? 'Batal Pilih Semua'
-                    : 'Pilih Semua Pegawai'}
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <EditLayoutButton
+                    currentUser={currentUser}
+                    onClick={() => setIsEditLayoutOpen(true)}
+                    variant="cyan"
+                  />
+                  {isFieldVisible(activeLayout, 'employees') && (
+                    <button
+                      type="button"
+                      onClick={handleSelectAllEmployees}
+                      className="text-xs text-[#25F4EE] hover:underline font-bold cursor-pointer shrink-0"
+                    >
+                      {selectedEmployeeIds.length === (sortirSteamEmployees.length > 0 ? sortirSteamEmployees : employeeList).length
+                        ? 'Batal Pilih Semua'
+                        : 'Pilih Semua Pegawai'}
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                {(sortirSteamEmployees.length > 0 ? sortirSteamEmployees : employeeList).map(emp => {
-                  const isSelected = selectedEmployeeIds.includes(emp.id);
-                  return (
-                    <FuturisticEmployeeCard
-                      key={emp.id}
-                      id={`card-steam-emp-${emp.id}`}
-                      name={emp.name || emp.username}
-                      username={emp.username}
-                      roleLabel={emp.roles ? emp.roles.join(', ') : 'Sortir & Steam'}
-                      isSelected={isSelected}
-                      color="cyan"
-                      variant="checkbox"
-                      onClick={() => handleToggleEmployee(emp.id)}
-                    />
-                  );
-                })}
-              </div>
+              {isFieldVisible(activeLayout, 'employees') ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {(sortirSteamEmployees.length > 0 ? sortirSteamEmployees : employeeList).map(emp => {
+                    const isSelected = selectedEmployeeIds.includes(emp.id);
+                    return (
+                      <FuturisticEmployeeCard
+                        key={emp.id}
+                        id={`card-steam-emp-${emp.id}`}
+                        name={emp.name || emp.username}
+                        username={emp.username}
+                        roleLabel={emp.roles ? emp.roles.join(', ') : 'Sortir & Steam'}
+                        isSelected={isSelected}
+                        color="cyan"
+                        variant="checkbox"
+                        onClick={() => handleToggleEmployee(emp.id)}
+                      />
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-400">
+                  Kolom pemilihan petugas disembunyikan oleh Owner. Klik Selanjutnya untuk melanjutkan.
+                </div>
+              )}
             </div>
           )}
 
           {/* TAHAP 3: KATEGORI KELAS SORTIR & QC (KEPALA, BADAN, KAKI) */}
           {formStep === 3 && (
             <div className="space-y-5">
-              <div className="border-b border-white/10 pb-3">
-                <h3 className="text-sm font-black text-white">
-                  Kategori Kelas Sortir &amp; QC (Kepala, Badan, Kaki)
-                </h3>
-                <p className="text-xs text-zinc-400 mt-1">
-                  Masukkan jumlah pcs untuk Kelas Kepala, Badan, dan Kaki. Data ini otomatis menentukan kualitas ball di menu Daftar Ball.
-                </p>
+              <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-white">
+                    Kategori Kelas Sortir &amp; QC (Kepala, Badan, Kaki)
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-1">
+                    Masukkan jumlah pcs untuk Kelas Kepala, Badan, dan Kaki. Data ini otomatis menentukan kualitas ball di menu Daftar Ball.
+                  </p>
+                </div>
+                <EditLayoutButton
+                  currentUser={currentUser}
+                  onClick={() => setIsEditLayoutOpen(true)}
+                  variant="cyan"
+                />
               </div>
+
+              {!isFieldVisible(activeLayout, 'classBreakdown') ? (
+                <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-xs text-zinc-400">
+                  Kolom rincian kelas (Kepala, Badan, Kaki) disembunyikan oleh Owner pada format ini. Klik Selanjutnya untuk melanjutkan.
+                </div>
+              ) : (
+                <>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {/* Kelas Kepala */}
@@ -913,93 +991,117 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
                   </div>
                 );
               })()}
+                </>
+              )}
             </div>
           )}
 
           {/* TAHAP 4: HASIL PCS LAYAK, REJECT & CATATAN */}
           {formStep === 4 && (
             <div className="space-y-5">
-              <div className="border-b border-white/10 pb-3">
-                <h3 className="text-sm font-black text-white">
-                  Hasil QC Pcs Layak Jual, Reject &amp; Catatan
-                </h3>
-                <p className="text-xs text-zinc-400 mt-1">
-                  Pastikan jumlah pcs layak jual dan reject sudah sesuai sebelum menyimpan.
-                </p>
+              <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-white">
+                    Hasil QC Pcs Layak Jual, Reject &amp; Catatan
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-1">
+                    Pastikan jumlah pcs layak jual dan reject sudah sesuai sebelum menyimpan.
+                  </p>
+                </div>
+                <EditLayoutButton
+                  currentUser={currentUser}
+                  onClick={() => setIsEditLayoutOpen(true)}
+                  variant="cyan"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {isFieldVisible(activeLayout, 'pcsTotal') && (
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-300 mb-1">
+                      Total Pcs Dibuka/Diproses <span className="text-[#FE2C55]">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={pcsTotal}
+                      onChange={e => handlePcsTotalChange(e.target.value === '' ? '' : parseInt(e.target.value) || 0)}
+                      placeholder="Misal: 280"
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                    />
+                    <span className="text-[10px] text-zinc-400 mt-1 block">Otomatis dari Kepala + Badan + Kaki</span>
+                  </div>
+                )}
+
+                {isFieldVisible(activeLayout, 'pcsLayakJual') && (
+                  <div>
+                    <label className="block text-xs font-bold text-emerald-400 mb-1">
+                      Pcs Layak Jual (Lolos QC) <span className="text-[#FE2C55]">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={pcsLayakJual}
+                      onChange={e => setPcsLayakJual(e.target.value === '' ? '' : parseInt(e.target.value) || 0)}
+                      placeholder="Misal: 275"
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-emerald-500/40 text-emerald-400 font-bold focus:border-emerald-400"
+                    />
+                    <span className="text-[10px] text-zinc-400 mt-1 block">Otomatis dihitung (Total - Reject)</span>
+                  </div>
+                )}
+
+                {isFieldVisible(activeLayout, 'pcsReject') && (
+                  <div>
+                    <label className="block text-xs font-bold text-[#FE2C55] mb-1">
+                      Pcs Reject (Rusak / Cacat)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={pcsReject}
+                      onChange={e => handlePcsRejectChange(e.target.value === '' ? '' : parseInt(e.target.value) || 0)}
+                      placeholder="0"
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-[#FE2C55]/40 text-[#FE2C55] font-bold focus:border-[#FE2C55]"
+                    />
+                    <div className="flex gap-1 mt-1.5">
+                      {[0, 5, 10, 20].map(amt => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => handlePcsRejectChange(amt)}
+                          className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white"
+                        >
+                          +{amt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {isFieldVisible(activeLayout, 'notes') && (
                 <div>
                   <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Total Pcs Dibuka/Diproses <span className="text-[#FE2C55]">*</span>
+                    Catatan Kondisi Barang / Evaluasi Ball (Opsional)
                   </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={pcsTotal}
-                    onChange={e => handlePcsTotalChange(e.target.value === '' ? '' : parseInt(e.target.value) || 0)}
-                    placeholder="Misal: 280"
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                  <textarea
+                    rows={2}
+                    value={notes}
+                    onChange={e => setNotes(e.target.value)}
+                    placeholder="Contoh: Barang bagus, dominan knit tebal, sedikit noda di 5 pcs bisa dicuci..."
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
                   />
-                  <span className="text-[10px] text-zinc-400 mt-1 block">Otomatis dari Kepala + Badan + Kaki</span>
                 </div>
+              )}
 
-                <div>
-                  <label className="block text-xs font-bold text-emerald-400 mb-1">
-                    Pcs Layak Jual (Lolos QC) <span className="text-[#FE2C55]">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={pcsLayakJual}
-                    onChange={e => setPcsLayakJual(e.target.value === '' ? '' : parseInt(e.target.value) || 0)}
-                    placeholder="Misal: 275"
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-emerald-500/40 text-emerald-400 font-bold focus:border-emerald-400"
-                  />
-                  <span className="text-[10px] text-zinc-400 mt-1 block">Otomatis dihitung (Total - Reject)</span>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#FE2C55] mb-1">
-                    Pcs Reject (Rusak / Cacat)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={pcsReject}
-                    onChange={e => handlePcsRejectChange(e.target.value === '' ? '' : parseInt(e.target.value) || 0)}
-                    placeholder="0"
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-[#FE2C55]/40 text-[#FE2C55] font-bold focus:border-[#FE2C55]"
-                  />
-                  <div className="flex gap-1 mt-1.5">
-                    {[0, 5, 10, 20].map(amt => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => handlePcsRejectChange(amt)}
-                        className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white"
-                      >
-                        +{amt}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
-                  Catatan Kondisi Barang / Evaluasi Ball (Opsional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={notes}
-                  onChange={e => setNotes(e.target.value)}
-                  placeholder="Contoh: Barang bagus, dominan knit tebal, sedikit noda di 5 pcs bisa dicuci..."
-                  className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
-                />
-              </div>
+              <CustomLayoutFieldsInputs
+                layout={activeLayout}
+                values={customFields}
+                onChange={setCustomFields}
+                theme="dark"
+              />
             </div>
           )}
 
@@ -1069,6 +1171,16 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
           confirmText={confirmModal.confirmText}
           onConfirm={confirmModal.onConfirm}
           onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+        />
+
+        <InputLayoutEditorModal
+          isOpen={isEditLayoutOpen}
+          onClose={() => setIsEditLayoutOpen(false)}
+          storeId={storeId}
+          format={activeLayoutFormat}
+          currentUser={currentUser}
+          theme="dark"
+          onNotify={notify}
         />
       </div>
     );
@@ -1140,7 +1252,13 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
                   <Shirt className="w-1.5 h-1.5 xs:w-2 xs:h-2 sm:w-2.5 sm:h-2.5 stroke-[2.5]" />
                 </div>
                 <span className="text-[7px] xs:text-[7.5px] sm:text-[10px] md:text-xs font-semibold text-slate-200 whitespace-nowrap truncate">
-                  Total Disortir
+                  {selectedProcessFilter === 'steam'
+                    ? 'Total Di-Steam'
+                    : selectedProcessFilter === 'bongkar_ball'
+                    ? 'Total Dibongkar'
+                    : selectedProcessFilter === 'all'
+                    ? 'Total Diproses'
+                    : 'Total Disortir'}
                 </span>
               </div>
               <div className="text-[#00f2fe] font-black text-[8px] xs:text-[9px] sm:text-sm md:text-lg tracking-tight mt-0.5 whitespace-nowrap tabular-nums truncate">
@@ -1559,6 +1677,18 @@ export const SteamSortirView: React.FC<SteamSortirViewProps> = ({
                   </p>
                 </div>
               )}
+
+              <CustomLayoutFieldsDetails
+                layout={
+                  selectedDetailRecord.processType === 'steam'
+                    ? steamLayout
+                    : selectedDetailRecord.processType === 'bongkar_ball'
+                    ? bongkarLayout
+                    : ukurLayout
+                }
+                customFields={selectedDetailRecord.customFields}
+                theme="dark"
+              />
             </div>
 
             {/* Action Buttons */}

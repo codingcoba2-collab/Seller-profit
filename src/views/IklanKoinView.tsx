@@ -27,6 +27,18 @@ import {
 import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { MarqueeText } from '../components/MarqueeText';
 import { ThemedSelect } from '../components/ThemedSelect';
+import {
+  CustomLayoutFieldsDetails,
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 function formatScreenshotDate(dateStr: string): string {
   if (!dateStr) return '-';
@@ -95,6 +107,9 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
   const [adsAmount, setAdsAmount] = useState<number>(1000000);
   const [coinAmount, setCoinAmount] = useState<number>(500000);
   const [notes, setNotes] = useState('Topup Marketplace Ads & Koin Live');
+  const [topupLayout, setTopupLayout] = useStoreInputLayout(currentUser.storeId, 'topup_iklan');
+  const [isLayoutEditorOpen, setIsLayoutEditorOpen] = useState(false);
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
 
   const adsCoinInfo = StorageService.calculateAdsAndCoins(currentUser.storeId);
   const salesList = StorageService.getSales(currentUser.storeId);
@@ -152,6 +167,7 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
     setAdsAmount(1000000);
     setCoinAmount(500000);
     setNotes('Topup Marketplace Ads & Koin Live');
+    setCustomFields({});
     setInputStep(1);
   };
 
@@ -161,6 +177,7 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
     setAdsAmount(item.adsAmount);
     setCoinAmount(item.coinAmount);
     setNotes(item.notes || '');
+    setCustomFields(item.customFields || {});
     setInputStep(1);
     setViewMode('input');
   };
@@ -171,23 +188,36 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (adsAmount <= 0 && coinAmount <= 0) {
+    const showAds = isFieldVisible(topupLayout, 'adsAmount');
+    const showCoin = isFieldVisible(topupLayout, 'coinAmount');
+    const finalAdsAmount = showAds ? adsAmount : 0;
+    const finalCoinAmount = showCoin ? coinAmount : 0;
+
+    if ((showAds || showCoin) && finalAdsAmount <= 0 && finalCoinAmount <= 0) {
       onNotify('Harap isi nominal topup saldo Iklan atau Koin!', 'error');
       return;
     }
 
+    const customFieldError = validateRequiredCustomFields(topupLayout, customFields);
+    if (customFieldError) {
+      onNotify(customFieldError, 'error');
+      return;
+    }
+    const sanitizedCustom = sanitizeCustomFieldValues(topupLayout, customFields);
+
     // Saldo tetap yang didapat sesuai nominal input user
     // Biaya kas keluar otomatis +10% + 1000
-    const adsPaymentCost = adsAmount > 0 ? (adsAmount + Math.round(adsAmount * 0.1) + 1000) : 0;
+    const adsPaymentCost = finalAdsAmount > 0 ? (finalAdsAmount + Math.round(finalAdsAmount * 0.1) + 1000) : 0;
 
     const record: AdsCoinDeposit = {
       id: editingId || 'adcoin-' + Date.now(),
       storeId: currentUser.storeId,
       date,
-      adsAmount, // Saldo tetap yang diinput user
+      adsAmount: finalAdsAmount, // Saldo tetap yang diinput user
       adsPaymentCost, // Total kas keluar (+10% + 1000)
-      coinAmount,
+      coinAmount: finalCoinAmount,
       notes,
+      ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
       createdAt: new Date().toISOString(),
     };
 
@@ -211,8 +241,8 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
       }
     };
 
-    const finalAdsBreakdownText = adsAmount > 0 
-      ? `iklan ${formatRupiah(adsAmount)} (total bayar kas ${formatRupiah(adsPaymentCost)})` 
+    const finalAdsBreakdownText = finalAdsAmount > 0 
+      ? `iklan ${formatRupiah(finalAdsAmount)} (total bayar kas ${formatRupiah(adsPaymentCost)})` 
       : '';
 
     setConfirmModal({
@@ -220,7 +250,7 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
       title: editingId ? 'Konfirmasi Simpan Perubahan Saldo' : 'Konfirmasi Catat Top-Up Saldo',
       message: editingId
         ? `Apakah Anda yakin ingin menyimpan perubahan data deposit saldo ini?`
-        : `Apakah Anda yakin ingin menyimpan deposit saldo ${finalAdsBreakdownText}${adsAmount > 0 && coinAmount > 0 ? ' dan ' : ''}${coinAmount > 0 ? `koin ${formatRupiah(coinAmount)}` : ''}?`,
+        : `Apakah Anda yakin ingin menyimpan deposit saldo ${finalAdsBreakdownText}${finalAdsAmount > 0 && finalCoinAmount > 0 ? ' dan ' : ''}${finalCoinAmount > 0 ? `koin ${formatRupiah(finalCoinAmount)}` : ''}?`,
       type: editingId ? 'edit' : 'create',
       confirmText: editingId ? 'Ya, Simpan Perubahan' : 'Ya, Catat Saldo',
       onConfirm: executeSave,
@@ -379,14 +409,22 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
           {/* TAHAP 1: Tanggal & Saldo Iklan */}
           {inputStep === 1 && (
             <div className="space-y-4">
-              <div className="border-b border-white/10 pb-2">
-                <h3 className="text-sm font-black text-white">
-                  Tanggal &amp; Topup Iklan Berbayar
-                </h3>
-                <p className="text-xs text-zinc-400 mt-0.5">Masukkan tanggal pengisian dan nominal saldo iklan berbayar marketplace.</p>
+              <div className="border-b border-white/10 pb-2 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-white">
+                    Tanggal &amp; Topup Iklan Berbayar
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">Masukkan tanggal pengisian dan nominal saldo iklan berbayar marketplace.</p>
+                </div>
+                <EditLayoutButton
+                  currentUser={currentUser}
+                  onClick={() => setIsLayoutEditorOpen(true)}
+                  variant="cyan"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {isFieldVisible(topupLayout, 'date') && (
                 <div>
                   <label className="block text-xs font-bold text-zinc-300 mb-1">
                     Tanggal Pengisian Saldo <span className="text-[#FE2C55]">*</span>
@@ -399,7 +437,9 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
                     className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
                   />
                 </div>
+                )}
 
+                {isFieldVisible(topupLayout, 'adsAmount') && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <label className="block text-xs font-bold text-[#25F4EE]">
@@ -440,6 +480,7 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
                     </div>
                   )}
                 </div>
+                )}
               </div>
 
               <div className="pt-3 flex justify-end">
@@ -458,14 +499,22 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
           {/* TAHAP 2: Saldo Koin & Catatan */}
           {inputStep === 2 && (
             <div className="space-y-4">
-              <div className="border-b border-white/10 pb-2">
-                <h3 className="text-sm font-black text-white">
-                  Topup Saldo Koin Saweran &amp; Catatan
-                </h3>
-                <p className="text-xs text-zinc-400 mt-0.5">Masukkan topup koin untuk giveaway/saweran live dan catatan bukti transaksi.</p>
+              <div className="border-b border-white/10 pb-2 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-white">
+                    Topup Saldo Koin Saweran &amp; Catatan
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">Masukkan topup koin untuk giveaway/saweran live dan catatan bukti transaksi.</p>
+                </div>
+                <EditLayoutButton
+                  currentUser={currentUser}
+                  onClick={() => setIsLayoutEditorOpen(true)}
+                  variant="cyan"
+                />
               </div>
 
               <div className="space-y-4">
+                {isFieldVisible(topupLayout, 'coinAmount') && (
                 <div>
                   <label className="block text-xs font-bold text-amber-300 mb-1">
                     Nominal Top Up Saldo Koin Live (Rp)
@@ -479,7 +528,9 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
                     {formatRupiah(coinAmount)}
                   </span>
                 </div>
+                )}
 
+                {isFieldVisible(topupLayout, 'notes') && (
                 <div>
                   <label className="block text-xs font-bold text-zinc-300 mb-1">
                     Catatan / Keterangan Sumber Topup
@@ -492,6 +543,14 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
                     className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white focus:border-[#25F4EE]"
                   />
                 </div>
+                )}
+
+                <CustomLayoutFieldsInputs
+                  layout={topupLayout}
+                  values={customFields}
+                  onChange={setCustomFields}
+                  theme="dark"
+                />
               </div>
 
               <div className="pt-3 flex items-center justify-between border-t border-white/10">
@@ -516,6 +575,17 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
             </div>
           )}
         </form>
+
+        <InputLayoutEditorModal
+          isOpen={isLayoutEditorOpen}
+          onClose={() => setIsLayoutEditorOpen(false)}
+          storeId={currentUser.storeId}
+          format="topup_iklan"
+          currentUser={currentUser}
+          theme="dark"
+          onSaved={setTopupLayout}
+          onNotify={onNotify}
+        />
       </div>
     );
   }
@@ -952,6 +1022,12 @@ export const IklanKoinView: React.FC<IklanKoinViewProps> = ({
                   </p>
                 </div>
               )}
+
+              <CustomLayoutFieldsDetails
+                layout={topupLayout}
+                customFields={selectedDetailItem.customFields}
+                theme="dark"
+              />
             </div>
 
             {/* Action Buttons */}

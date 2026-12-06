@@ -35,6 +35,18 @@ import {
 } from 'lucide-react';
 import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { UtangPiutangSection } from '../components/UtangPiutangSection';
+import {
+  CustomLayoutFieldsDetails,
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 interface CashflowViewProps {
   currentUser: CurrentUser;
@@ -197,6 +209,9 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
   });
   const [proofImageUrl, setProofImageUrl] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [cashflowLayout, setCashflowLayout] = useStoreInputLayout(currentUser.storeId, 'cashflow');
+  const [isLayoutEditorOpen, setIsLayoutEditorOpen] = useState(false);
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
 
   // Register Subview Back Handler
   useEffect(() => {
@@ -597,6 +612,7 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
 
     const now = new Date();
     setPeriodMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+    setCustomFields({});
   };
 
   const handleStartEdit = (item: CashflowRecord) => {
@@ -613,6 +629,7 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
     setEmployeeName(item.employeeName || (employees[0]?.name || ''));
     setPeriodMonth(item.periodMonth || getTodayString().slice(0, 7));
     setProofImageUrl(item.proofImageUrl || '');
+    setCustomFields(item.customFields || {});
     setIsInputModalOpen(true);
   };
 
@@ -716,10 +733,17 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (amount <= 0) {
+    if (isFieldVisible(cashflowLayout, 'amount') && amount <= 0) {
       onNotify('Nominal transaksi harus lebih dari Rp 0!', 'error');
       return;
     }
+
+    const customFieldError = validateRequiredCustomFields(cashflowLayout, customFields);
+    if (customFieldError) {
+      onNotify(customFieldError, 'error');
+      return;
+    }
+    const sanitizedCustom = sanitizeCustomFieldValues(cashflowLayout, customFields);
 
     let finalCategory = category;
     if (selectedPillar === 'pendanaan') {
@@ -746,6 +770,7 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
       paymentType: (finalCategory === 'gaji_pegawai' || finalCategory === 'kasbon') ? paymentType : undefined,
       periodMonth: (finalCategory === 'gaji_pegawai' || finalCategory === 'kasbon') ? periodMonth : undefined,
       proofImageUrl: proofImageUrl || undefined,
+      ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
     };
 
     const executeSave = () => {
@@ -1860,25 +1885,33 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
       {isInputModalOpen && (
         <div className="fixed inset-0 z-[9990] bg-black/80 flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto">
           <div className="bg-[#0d1627] rounded-3xl border border-[#1e2f4f] p-5 sm:p-6 max-w-lg w-full space-y-4 shadow-2xl animate-in fade-in zoom-in-95 my-8">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Wallet className="w-5 h-5 text-[#00f2fe]" />
                 <span>{editingItem ? 'Edit Transaksi Kas' : 'Input Catatan Kas'}</span>
               </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsInputModalOpen(false);
-                  resetForm();
-                }}
-                className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <EditLayoutButton
+                  isOwner={currentUser.isOwner}
+                  onClick={() => setIsLayoutEditorOpen(true)}
+                  theme="dark"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsInputModalOpen(false);
+                    resetForm();
+                  }}
+                  className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* 1. Pilih Pos Kas: Operasional, Investasi, Pendanaan */}
+              {isFieldVisible(cashflowLayout, 'pillar') && (
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1.5">
                   Pos Kas <span className="text-[#ff3366]">*</span>
@@ -1924,8 +1957,10 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
                   </button>
                 </div>
               </div>
+              )}
 
               {/* 2. Jenis Transaksi: Kas Keluar vs Kas Masuk */}
+              {isFieldVisible(cashflowLayout, 'type') && (
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1.5">
                   Jenis Transaksi <span className="text-[#ff3366]">*</span>
@@ -1958,9 +1993,12 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
                   </button>
                 </div>
               </div>
+              )}
 
               {/* 3. Tanggal & Nominal */}
+              {(isFieldVisible(cashflowLayout, 'date') || isFieldVisible(cashflowLayout, 'amount')) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {isFieldVisible(cashflowLayout, 'date') && (
                 <div>
                   <label className="block text-xs font-bold text-slate-300 mb-1">
                     Tanggal Transaksi <span className="text-[#ff3366]">*</span>
@@ -1973,7 +2011,9 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
                     required
                   />
                 </div>
+                )}
 
+                {isFieldVisible(cashflowLayout, 'amount') && (
                 <div>
                   <label className="block text-xs font-bold text-slate-300 mb-1">
                     Nominal Transaksi (Rp) <span className="text-[#ff3366]">*</span>
@@ -1984,9 +2024,12 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
                     className="w-full px-3 py-2 text-xs rounded-xl bg-[#080f1b] border border-white/10 text-white font-bold outline-none focus:border-cyan-400"
                   />
                 </div>
+                )}
               </div>
+              )}
 
               {/* 4. Kategori */}
+              {isFieldVisible(cashflowLayout, 'category') && (
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">
                   Kategori Transaksi <span className="text-[#ff3366]">*</span>
@@ -2043,8 +2086,10 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
                   )}
                 </select>
               </div>
+              )}
 
               {/* 5. Keterangan Detail */}
+              {isFieldVisible(cashflowLayout, 'description') && (
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">
                   Keterangan Detail Transaksi <span className="text-[#ff3366]">*</span>
@@ -2058,9 +2103,10 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
                   required
                 />
               </div>
+              )}
 
               {/* 6. Pegawai jika Gaji / Kasbon */}
-              {(category === 'gaji_pegawai' || category === 'kasbon') && (
+              {isFieldVisible(cashflowLayout, 'employee') && (category === 'gaji_pegawai' || category === 'kasbon') && (
                 <div>
                   <label className="block text-xs font-bold text-slate-300 mb-1">Pilih Pegawai Terkait</label>
                   <select
@@ -2082,6 +2128,7 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
               )}
 
               {/* 7. Foto Bukti Nota */}
+              {isFieldVisible(cashflowLayout, 'proofImage') && (
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">Bukti Nota / Struk (Opsional)</label>
                 <input
@@ -2116,6 +2163,14 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
                   </button>
                 )}
               </div>
+              )}
+
+              <CustomLayoutFieldsInputs
+                layout={cashflowLayout}
+                values={customFields}
+                onChange={setCustomFields}
+                theme="dark"
+              />
 
               {/* Action Buttons */}
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-white/10">
@@ -2223,6 +2278,12 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
               )}
             </div>
 
+            <CustomLayoutFieldsDetails
+              layout={cashflowLayout}
+              customFields={selectedDetailItem.customFields}
+              theme="dark"
+            />
+
             {/* Foto Bukti Nota */}
             {selectedDetailItem.proofImageUrl && (
               <div
@@ -2306,6 +2367,18 @@ export const CashflowView: React.FC<CashflowViewProps> = ({
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
       />
+
+      {currentUser.isOwner && (
+        <InputLayoutEditorModal
+          isOpen={isLayoutEditorOpen}
+          onClose={() => setIsLayoutEditorOpen(false)}
+          formatKey="cashflow"
+          storeId={currentUser.storeId}
+          actorName={currentUser.name || currentUser.username || 'Owner'}
+          onSaved={(nextLayout) => setCashflowLayout(nextLayout)}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 };

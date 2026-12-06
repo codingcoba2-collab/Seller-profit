@@ -41,6 +41,18 @@ import {
 import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { MarqueeText } from '../components/MarqueeText';
 import { ThemedSelect } from '../components/ThemedSelect';
+import {
+  CustomLayoutFieldsDetails,
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 function formatScreenshotDate(dateStr: string): string {
   if (!dateStr) return '-';
@@ -128,6 +140,9 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
   const [expenseAmount, setExpenseAmount] = useState<number>(50000);
   const [expenseDescription, setExpenseDescription] = useState<string>('');
   const [editingExpense, setEditingExpense] = useState<PersonalExpenseRecord | null>(null);
+  const [personalLayout, setPersonalLayout] = useStoreInputLayout(currentUser.storeId, 'keuangan_pribadi');
+  const [isLayoutEditorOpen, setIsLayoutEditorOpen] = useState(false);
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
 
   // List states
   const [expenses, setExpenses] = useState<PersonalExpenseRecord[]>([]);
@@ -264,21 +279,30 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
   const handleSaveExpense = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (expenseAmount <= 0) {
+    if (isFieldVisible(personalLayout, 'amount') && expenseAmount <= 0) {
       onNotify('Nominal pengeluaran harus lebih dari Rp 0', 'error');
       return;
     }
+
+    const customErr = validateRequiredCustomFields(personalLayout, customFields);
+    if (customErr) {
+      onNotify(customErr, 'error');
+      return;
+    }
+    const sanitizedCustom = sanitizeCustomFieldValues(personalLayout, customFields);
 
     const executeSave = () => {
       setConfirmModal(prev => ({ ...prev, isOpen: false }));
       try {
         if (editingExpense) {
+          const { customFields: _prevCustom, ...restEditing } = editingExpense;
           const updated: PersonalExpenseRecord = {
-            ...editingExpense,
+            ...restEditing,
             date: expenseDate,
             category: expenseCategory,
             amount: expenseAmount,
             description: expenseDescription,
+            ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
           };
           StorageService.updatePersonalExpense(updated);
           onNotify('Data pengeluaran pribadi berhasil diperbarui!', 'success');
@@ -291,6 +315,7 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
             category: expenseCategory,
             amount: expenseAmount,
             description: expenseDescription,
+            ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
             createdAt: new Date().toISOString(),
           };
           StorageService.addPersonalExpense(newRec);
@@ -301,6 +326,7 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
         setExpenseAmount(50000);
         setExpenseDescription('');
         setExpenseDate(getTodayString());
+        setCustomFields({});
         setInputStep(1);
         loadData();
         setViewMode('output');
@@ -329,6 +355,7 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
     setExpenseCategory(item.category);
     setExpenseAmount(item.amount);
     setExpenseDescription(item.description || '');
+    setCustomFields(item.customFields || {});
     setInputStep(1);
     setViewMode('input');
   };
@@ -339,6 +366,7 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
     setExpenseAmount(50000);
     setExpenseDescription('');
     setExpenseDate(getTodayString());
+    setCustomFields({});
     setInputStep(1);
   };
 
@@ -514,6 +542,11 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#25F4EE]/10 text-[#25F4EE] border border-[#25F4EE]/20">
               Tahap {inputStep} dari 2
             </span>
+            <EditLayoutButton
+              currentUser={currentUser}
+              onClick={() => setIsLayoutEditorOpen(true)}
+              variant="cyan"
+            />
           </div>
         </div>
 
@@ -558,6 +591,7 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
                 <p className="text-xs text-zinc-400 mt-0.5">Pilih tanggal transaksi dan kelompok pos pengeluaran.</p>
               </div>
 
+              {isFieldVisible(personalLayout, 'date') && (
               <div>
                 <label className="block text-xs font-bold text-zinc-300 mb-1">
                   Tanggal Pengeluaran <span className="text-[#FE2C55]">*</span>
@@ -570,7 +604,9 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
                   className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
                 />
               </div>
+              )}
 
+              {isFieldVisible(personalLayout, 'category') && (
               <div>
                 <label className="block text-xs font-bold text-zinc-300 mb-2">
                   Pilih Pos Kategori Anggaran <span className="text-[#FE2C55]">*</span>
@@ -600,6 +636,7 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
                   })}
                 </div>
               </div>
+              )}
 
               <div className="pt-3 flex justify-end">
                 <button
@@ -625,6 +662,7 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
                 <p className="text-xs text-zinc-400 mt-0.5">Tentukan nilai nominal rupiah dan rincian catatan kebutuhan.</p>
               </div>
 
+              {isFieldVisible(personalLayout, 'amount') && (
               <div>
                 <label className="block text-xs font-bold text-zinc-300 mb-1">
                   Nominal Pengeluaran (Rp) <span className="text-[#FE2C55]">*</span>
@@ -638,7 +676,9 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
                   {formatRupiah(expenseAmount)}
                 </span>
               </div>
+              )}
 
+              {isFieldVisible(personalLayout, 'description') && (
               <div>
                 <label className="block text-xs font-bold text-zinc-300 mb-1">
                   Keterangan / Deskripsi Keperluan (Opsional)
@@ -651,6 +691,14 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
                   className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white focus:border-[#25F4EE]"
                 />
               </div>
+              )}
+
+              <CustomLayoutFieldsInputs
+                layout={personalLayout}
+                values={customFields}
+                onChange={setCustomFields}
+                theme="dark"
+              />
 
               <div className="pt-3 flex items-center justify-between border-t border-white/10">
                 <button
@@ -1272,6 +1320,12 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
               </div>
             </div>
 
+            <CustomLayoutFieldsDetails
+              layout={personalLayout}
+              customFields={selectedDetailExpense.customFields}
+              theme="dark"
+            />
+
             {/* Action Buttons */}
             <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#142239]">
               <button
@@ -1322,6 +1376,17 @@ export const PersonalFinanceView: React.FC<PersonalFinanceViewProps> = ({
         confirmText={confirmModal.confirmText}
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+      />
+
+      <InputLayoutEditorModal
+        isOpen={isLayoutEditorOpen}
+        onClose={() => setIsLayoutEditorOpen(false)}
+        storeId={currentUser.storeId}
+        format="keuangan_pribadi"
+        currentUser={currentUser}
+        theme="dark"
+        onSaved={setPersonalLayout}
+        onNotify={onNotify}
       />
     </div>
   );

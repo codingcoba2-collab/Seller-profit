@@ -30,6 +30,18 @@ import {
 } from 'lucide-react';
 import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { ThemedSelect } from '../components/ThemedSelect';
+import {
+  CustomLayoutFieldsDetails,
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 interface ModalStokViewProps {
   currentUser: CurrentUser;
@@ -85,7 +97,10 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
   const [estimateReturnPercentage, setEstimateReturnPercentage] = useState<number>(3.0);
   const [selectedSizes, setSelectedSizes] = useState<string[]>(['S', 'M', 'L', 'XL']);
   const [sizeBreakdown, setSizeBreakdown] = useState<{ [size: string]: number }>({ S: 75, M: 75, L: 75, XL: 75 });
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
+  const [isEditLayoutOpen, setIsEditLayoutOpen] = useState(false);
 
+  const [stokLayout] = useStoreInputLayout(currentUser.storeId, 'stok');
   const stockInfo = StorageService.calculateStock(currentUser.storeId);
   const hppInfo = StorageService.calculateHPP(currentUser.storeId);
 
@@ -143,6 +158,7 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
     setNotes('');
     setSelectedSizes(['S', 'M', 'L', 'XL']);
     setSizeBreakdown({ S: 75, M: 75, L: 75, XL: 75 });
+    setCustomFields({});
     setFormStep(1);
   };
 
@@ -162,6 +178,7 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
     setEstimateReturnPercentage(ball.estimateReturnPercentage || 3.0);
     setSelectedSizes(ball.sizes || ['S', 'M', 'L', 'XL']);
     setSizeBreakdown(ball.sizeBreakdown || {});
+    setCustomFields(ball.customFields || {});
     setFormStep(1);
     setViewMode('form');
   };
@@ -198,17 +215,17 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
 
   const handleNextStep = () => {
     if (formStep === 1) {
-      if (!ballType.trim()) {
+      if (isFieldVisible(stokLayout, 'ballType') && !ballType.trim()) {
         onNotify('Harap isi nama stok / kode barang / tipe ball!', 'error');
         return;
       }
       setFormStep(2);
     } else if (formStep === 2) {
-      if (pcsCount <= 0) {
+      if (isFieldVisible(stokLayout, 'pcsCount') && pcsCount <= 0) {
         onNotify('Jumlah pcs harus lebih besar dari 0!', 'error');
         return;
       }
-      if (modalPrice < 0) {
+      if (isFieldVisible(stokLayout, 'modalPrice') && modalPrice < 0) {
         onNotify('Harga modal tidak boleh negatif!', 'error');
         return;
       }
@@ -224,33 +241,43 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ballType.trim()) {
+    if (isFieldVisible(stokLayout, 'ballType') && !ballType.trim()) {
       onNotify('Harap isi nama stok / kode barang / tipe ball terlebih dahulu!', 'error');
       return;
     }
-    if (pcsCount <= 0) {
+    if (isFieldVisible(stokLayout, 'pcsCount') && pcsCount <= 0) {
       onNotify('Jumlah pcs harus lebih besar dari 0!', 'error');
       return;
     }
+    const customErr = validateRequiredCustomFields(stokLayout, customFields);
+    if (customErr) {
+      onNotify(customErr, 'error');
+      return;
+    }
+
+    const effectiveBallType = ballType.trim() || notes.trim() || 'Stok Masuk';
+    const effectivePcs = isFieldVisible(stokLayout, 'pcsCount') ? pcsCount : Math.max(0, pcsCount);
+    const sanitizedCustom = sanitizeCustomFieldValues(stokLayout, customFields);
 
     const newBall: BallInventory = {
       id: editingId || 'ball-' + Date.now(),
       storeId: currentUser.storeId,
       date,
-      ballType,
+      ballType: effectiveBallType,
       category,
       unitType,
       sizes: selectedSizes,
       sizeBreakdown,
       modalPrice,
-      pcsCount,
+      pcsCount: effectivePcs,
       shippingCost,
       steamCost,
       sortirCost,
-      hppPerPcs: calculatedHpp,
+      hppPerPcs: effectivePcs > 0 ? Math.round(totalBallCost / effectivePcs) : 0,
       returnMechanism,
       estimateReturnPercentage,
       notes,
+      ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
       recordedById: currentUser.id,
       recordedBy: currentUser.name,
       createdAt: new Date().toISOString(),
@@ -361,6 +388,13 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
           </div>
         </div>
 
+        <div className="px-3.5 py-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-[11px] text-cyan-200 flex items-center gap-2">
+          <Package className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+          <span>
+            Stok fisik toko hanya bertambah dari input <strong>Data Stok &amp; Modal Ball</strong> ini. Data pengukuran, sortir, bongkar ball, dan steam tidak menambah jumlah stok.
+          </span>
+        </div>
+
         {/* Pilihan 2 Menu: Grid Kecil 2 Kesamping */}
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
             {/* 1. Input Stok Baru */}
@@ -428,139 +462,169 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
             {/* TAHAP 1: IDENTITAS & KATEGORI BARANG */}
             {formStep === 1 && (
               <div className="space-y-5">
-                <div className="border-b border-white/10 pb-3">
-                  <h3 className="text-sm font-black text-white">
-                    Informasi Dasar Barang &amp; Kategori
-                  </h3>
-                  <p className="text-xs text-zinc-400 mt-1">Masukkan tanggal kedatangan stok, nama stok / ball, dan kategorinya.</p>
+                <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-white">
+                      Informasi Dasar Barang &amp; Kategori
+                    </h3>
+                    <p className="text-xs text-zinc-400 mt-1">Masukkan tanggal kedatangan stok, nama stok / ball, dan kategorinya.</p>
+                  </div>
+                  <EditLayoutButton
+                    currentUser={currentUser}
+                    onClick={() => setIsEditLayoutOpen(true)}
+                    variant="cyan"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {isFieldVisible(stokLayout, 'date') && (
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-300 mb-1">
+                        Tanggal Masuk Stok <span className="text-[#FE2C55]">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={date}
+                        onChange={e => setDate(e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                      />
+                    </div>
+                  )}
+
+                  {isFieldVisible(stokLayout, 'category') && (
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-300 mb-1">
+                        Kategori Fashion <span className="text-[#FE2C55]">*</span>
+                      </label>
+                      <ThemedSelect
+                        value={category}
+                        onChange={val => setCategory(val as FashionCategory)}
+                        title="Pilih Kategori Fashion"
+                        color="cyan"
+                        options={Object.entries(fashionCategoryLabels).map(([key, val]) => ({
+                          value: key,
+                          label: val,
+                        }))}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold"
+                      />
+                    </div>
+                  )}
+
+                  {isFieldVisible(stokLayout, 'unitType') && (
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-300 mb-1">
+                        Satuan Stok <span className="text-[#FE2C55]">*</span>
+                      </label>
+                      <ThemedSelect
+                        value={unitType}
+                        onChange={val => setUnitType(val as InventoryUnitType)}
+                        title="Pilih Satuan Stok"
+                        color="cyan"
+                        options={Object.entries(inventoryUnitLabels).map(([key, val]) => ({
+                          value: key,
+                          label: val,
+                        }))}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {isFieldVisible(stokLayout, 'ballType') && (
                   <div>
                     <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Tanggal Masuk Stok <span className="text-[#FE2C55]">*</span>
+                      Nama Stok / Tipe Ball / Seri <span className="text-[#FE2C55]">*</span>
                     </label>
                     <input
-                      type="date"
+                      type="text"
                       required
-                      value={date}
-                      onChange={e => setDate(e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
+                      value={ballType}
+                      onChange={e => setBallType(e.target.value)}
+                      placeholder="Misal: Ball Knit Korea Grade A / Celana Cargo Vintage / Dress Katun"
+                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
                     />
                   </div>
+                )}
 
+                {isFieldVisible(stokLayout, 'notes') && (
                   <div>
                     <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Kategori Fashion <span className="text-[#FE2C55]">*</span>
+                      Catatan / Nama Supplier (Opsional)
                     </label>
-                    <ThemedSelect
-                      value={category}
-                      onChange={val => setCategory(val as FashionCategory)}
-                      title="Pilih Kategori Fashion"
-                      color="cyan"
-                      options={Object.entries(fashionCategoryLabels).map(([key, val]) => ({
-                        value: key,
-                        label: val,
-                      }))}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold"
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={e => setNotes(e.target.value)}
+                      placeholder="Misal: Supplier Bandung Grosir, Ball Segel Merah, dll."
+                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
                     />
                   </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Satuan Stok <span className="text-[#FE2C55]">*</span>
-                    </label>
-                    <ThemedSelect
-                      value={unitType}
-                      onChange={val => setUnitType(val as InventoryUnitType)}
-                      title="Pilih Satuan Stok"
-                      color="cyan"
-                      options={Object.entries(inventoryUnitLabels).map(([key, val]) => ({
-                        value: key,
-                        label: val,
-                      }))}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Nama Stok / Tipe Ball / Seri <span className="text-[#FE2C55]">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={ballType}
-                    onChange={e => setBallType(e.target.value)}
-                    placeholder="Misal: Ball Knit Korea Grade A / Celana Cargo Vintage / Dress Katun"
-                    className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Catatan / Nama Supplier (Opsional)
-                  </label>
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={e => setNotes(e.target.value)}
-                    placeholder="Misal: Supplier Bandung Grosir, Ball Segel Merah, dll."
-                    className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white placeholder-zinc-500 focus:border-[#25F4EE]"
-                  />
-                </div>
+                )}
               </div>
             )}
 
             {/* TAHAP 2: MODAL BELI & BIAYA HPP */}
             {formStep === 2 && (
               <div className="space-y-5">
-                <div className="border-b border-white/10 pb-3">
-                  <h3 className="text-sm font-black text-white">
-                    Harga Modal Beli &amp; Komponen Biaya HPP
-                  </h3>
-                  <p className="text-xs text-zinc-400 mt-1">Masukkan jumlah total pcs barang, harga beli, dan ongkos kirim. Biaya sortir &amp; QC dihitung otomatis dari menu Sortir &amp; QC.</p>
+                <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-white">
+                      Harga Modal Beli &amp; Komponen Biaya HPP
+                    </h3>
+                    <p className="text-xs text-zinc-400 mt-1">Masukkan jumlah total pcs barang, harga beli, dan ongkos kirim. Biaya sortir &amp; QC dihitung otomatis dari menu Sortir &amp; QC.</p>
+                  </div>
+                  <EditLayoutButton
+                    currentUser={currentUser}
+                    onClick={() => setIsEditLayoutOpen(true)}
+                    variant="cyan"
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Isi / Jumlah Pcs Barang <span className="text-[#FE2C55]">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      value={pcsCount}
-                      onChange={e => setPcsCount(Math.max(1, parseInt(e.target.value) || 0))}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-bold focus:border-[#25F4EE]"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-bold text-zinc-300">
-                        Harga Beli / Modal (Rp) <span className="text-[#FE2C55]">*</span>
+                  {isFieldVisible(stokLayout, 'pcsCount') && (
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-300 mb-1">
+                        Isi / Jumlah Pcs Barang <span className="text-[#FE2C55]">*</span>
                       </label>
+                      <input
+                        type="number"
+                        required
+                        min="1"
+                        value={pcsCount}
+                        onChange={e => setPcsCount(Math.max(1, parseInt(e.target.value) || 0))}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-bold focus:border-[#25F4EE]"
+                      />
                     </div>
-                    <CommaNumberInput
-                      value={modalPrice}
-                      onChange={setModalPrice}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-bold focus:border-[#25F4EE]"
-                    />
-                  </div>
+                  )}
 
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Biaya Ongkos Kirim (Rp)
-                    </label>
-                    <CommaNumberInput
-                      value={shippingCost}
-                      onChange={setShippingCost}
-                      className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white focus:border-[#25F4EE]"
-                    />
-                  </div>
+                  {isFieldVisible(stokLayout, 'modalPrice') && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-bold text-zinc-300">
+                          Harga Beli / Modal (Rp) <span className="text-[#FE2C55]">*</span>
+                        </label>
+                      </div>
+                      <CommaNumberInput
+                        value={modalPrice}
+                        onChange={setModalPrice}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-bold focus:border-[#25F4EE]"
+                      />
+                    </div>
+                  )}
+
+                  {isFieldVisible(stokLayout, 'shippingCost') && (
+                    <div>
+                      <label className="block text-xs font-bold text-zinc-300 mb-1">
+                        Biaya Ongkos Kirim (Rp)
+                      </label>
+                      <CommaNumberInput
+                        value={shippingCost}
+                        onChange={setShippingCost}
+                        className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white focus:border-[#25F4EE]"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Live HPP Calculation preview card */}
@@ -589,13 +653,22 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
             {/* TAHAP 3: BREAKDOWN UKURAN & RETURN */}
             {formStep === 3 && (
               <div className="space-y-5">
-                <div className="border-b border-white/10 pb-3">
-                  <h3 className="text-sm font-black text-white">
-                    Distribusi Ukuran &amp; Ketentuan Return
-                  </h3>
-                  <p className="text-xs text-zinc-400 mt-1">Atur pembagian size pakaian dan mekanisme estimasi return.</p>
+                <div className="border-b border-white/10 pb-3 flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-white">
+                      Distribusi Ukuran &amp; Ketentuan Return
+                    </h3>
+                    <p className="text-xs text-zinc-400 mt-1">Atur pembagian size pakaian dan mekanisme estimasi return.</p>
+                  </div>
+                  <EditLayoutButton
+                    currentUser={currentUser}
+                    onClick={() => setIsEditLayoutOpen(true)}
+                    variant="cyan"
+                  />
                 </div>
 
+                {isFieldVisible(stokLayout, 'sizeBreakdown') && (
+                  <>
                 {/* Ukuran Varian */}
                 <div className="p-4 rounded-2xl bg-[#0b0c10] border border-white/10 space-y-3">
                   <div className="flex items-center justify-between">
@@ -695,6 +768,15 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
                     </div>
                   </div>
                 </div>
+                  </>
+                )}
+
+                <CustomLayoutFieldsInputs
+                  layout={stokLayout}
+                  values={customFields}
+                  onChange={setCustomFields}
+                  theme="dark"
+                />
               </div>
             )}
 
@@ -777,6 +859,13 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
                 {formatRupiah(hppInfo.weightedAverageHpp)}
               </div>
             </div>
+          </div>
+
+          <div className="px-3.5 py-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-[11px] text-cyan-200 flex items-center gap-2">
+            <Package className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <span>
+              Stok fisik toko hanya bertambah dari rekap <strong>Data Stok &amp; Modal Ball</strong> ini. Data pengukuran, sortir, bongkar ball, dan steam tidak menambah jumlah stok.
+            </span>
           </div>
 
           {/* Filter Bar */}
@@ -931,6 +1020,12 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
                         </div>
                       )}
                     </div>
+
+                    <CustomLayoutFieldsDetails
+                      layout={stokLayout}
+                      customFields={item.customFields}
+                      theme="dark"
+                    />
                   </div>
                 );
               })
@@ -948,6 +1043,16 @@ export const ModalStokView: React.FC<ModalStokViewProps> = ({
         confirmText={confirmModal.confirmText}
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+      />
+
+      <InputLayoutEditorModal
+        isOpen={isEditLayoutOpen}
+        onClose={() => setIsEditLayoutOpen(false)}
+        storeId={currentUser.storeId}
+        format="stok"
+        currentUser={currentUser}
+        theme="dark"
+        onNotify={onNotify}
       />
     </div>
   );

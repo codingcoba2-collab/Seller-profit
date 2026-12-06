@@ -33,6 +33,18 @@ import { MarqueeText } from '../components/MarqueeText';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { FuturisticEmployeeCard } from '../components/FuturisticEmployeeCard';
 import { NeonCorners } from '../components/NeonCorners';
+import {
+  CustomLayoutFieldsDetails,
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 function formatScreenshotDate(dateStr: string): string {
   if (!dateStr) return '-';
@@ -118,6 +130,9 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
   const [extraJobItemCount, setExtraJobItemCount] = useState<number>(0);
   const [extraJobManualAmount, setExtraJobManualAmount] = useState<number>(0);
   const [extraJobNote, setExtraJobNote] = useState('');
+  const [kehadiranLayout, setKehadiranLayout] = useStoreInputLayout(currentUser.storeId, 'kehadiran');
+  const [isLayoutEditorOpen, setIsLayoutEditorOpen] = useState(false);
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
 
   const isOwnerUser = Boolean(currentUser.isOwner || currentUser.roles?.includes('owner'));
 
@@ -316,6 +331,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     setExtraJobItemCount(att.extraJobItemCount ?? 0);
     setExtraJobManualAmount(att.extraJobManualAmount ?? empCfg?.extraJobOwnerAmount ?? 0);
     setExtraJobNote(att.extraJobNote || '');
+    setCustomFields(att.customFields || {});
     setInputStep(1);
     setViewMode('input');
   };
@@ -333,15 +349,24 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
       setExtraJobEnabled(false);
       setExtraJobNote('');
     }
+    setCustomFields({});
     setInputStep(1);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentEmp) {
+    const targetEmp = currentEmp || (isFieldVisible(kehadiranLayout, 'employee') ? undefined : employees[0]);
+    if (!targetEmp) {
       onNotify('Pilih pegawai terlebih dahulu!', 'error');
       return;
     }
+
+    const customFieldError = validateRequiredCustomFields(kehadiranLayout, customFields);
+    if (customFieldError) {
+      onNotify(customFieldError, 'error');
+      return;
+    }
+    const sanitizedCustom = sanitizeCustomFieldValues(kehadiranLayout, customFields);
 
     const isTraining = selectedRolesList.includes('training');
     const cleanTrainees = trainingTrainees
@@ -393,7 +418,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     const resolvedComp = StorageService.resolveCompensationForRoles(
       currentUser.storeId,
       selectedRolesList,
-      currentEmp
+      targetEmp
     );
 
     const rawRecordsToSave: AttendanceRecord[] = isTraining
@@ -404,8 +429,8 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
               : `att-${baseTimestamp}${cleanTrainees.length > 1 ? `-${idx}` : ''}`,
           storeId: currentUser.storeId,
           date,
-          employeeId: currentEmp.id,
-          employeeName: currentEmp.name,
+          employeeId: targetEmp.id,
+          employeeName: targetEmp.name,
           role: finalRoleStr,
           rolesExecuted: selectedRolesList,
           salaryType: resolvedComp.salaryType,
@@ -424,6 +449,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
           trainingTrainerName: trainingTrainerName.trim(),
           ...(trainingTrainerId ? { trainingTrainerId } : {}),
           ...extraJobFields,
+          ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
           createdAt:
             editingId && idx === 0 && editingOrig
               ? editingOrig.createdAt
@@ -434,8 +460,8 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
             id: editingId || 'att-' + baseTimestamp,
             storeId: currentUser.storeId,
             date,
-            employeeId: currentEmp.id,
-            employeeName: currentEmp.name,
+            employeeId: targetEmp.id,
+            employeeName: targetEmp.name,
             role: finalRoleStr,
             rolesExecuted: selectedRolesList,
             salaryType: resolvedComp.salaryType,
@@ -446,6 +472,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
             recordedById: editingOrig?.recordedById || currentUser.id,
             recordedBy: editingOrig?.recordedBy || currentUser.name,
             ...extraJobFields,
+            ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
             createdAt: editingId && editingOrig ? editingOrig.createdAt : new Date().toISOString(),
           },
         ];
@@ -468,7 +495,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
       return evaluated.record;
     });
 
-    const summaryNames = isTraining ? cleanTrainees.map(t => t.name).join(', ') : currentEmp.name;
+    const summaryNames = isTraining ? cleanTrainees.map(t => t.name).join(', ') : targetEmp.name;
 
     const executeSave = () => {
       setConfirmModal(prev => ({ ...prev, isOpen: false }));
@@ -506,10 +533,10 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
     };
 
     const baseConfirmMsg = editingId
-      ? `Apakah Anda yakin ingin menyimpan perubahan presensi untuk ${isTraining ? summaryNames : currentEmp.name}?`
+      ? `Apakah Anda yakin ingin menyimpan perubahan presensi untuk ${isTraining ? summaryNames : targetEmp.name}?`
       : isTraining && cleanTrainees.length > 1
         ? `Catat presensi untuk ${cleanTrainees.length} calon pegawai (${summaryNames}) pada tanggal ${date}? Masing-masing akan terhitung sesuai nama calon pegawai di slip gaji.`
-        : `Apakah Anda yakin ingin mencatat presensi untuk ${isTraining ? `${summaryNames} (via ${currentEmp.name})` : currentEmp.name} pada tanggal ${date}?`;
+        : `Apakah Anda yakin ingin mencatat presensi untuk ${isTraining ? `${summaryNames} (via ${targetEmp.name})` : targetEmp.name} pada tanggal ${date}?`;
 
     setConfirmModal({
       isOpen: true,
@@ -682,9 +709,16 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
               <span>Batal / Kembali ke Menu</span>
             </button>
 
-            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#25F4EE]/10 text-[#25F4EE] border border-[#25F4EE]/20">
-              Tahap {inputStep} dari 2
-            </span>
+            <div className="flex items-center gap-2">
+              <EditLayoutButton
+                isOwner={currentUser.isOwner}
+                onClick={() => setIsLayoutEditorOpen(true)}
+                theme="dark"
+              />
+              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#25F4EE]/10 text-[#25F4EE] border border-[#25F4EE]/20">
+                Tahap {inputStep} dari 2
+              </span>
+            </div>
           </div>
 
           {/* Stepper Header Pills */}
@@ -705,7 +739,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (currentEmp) setInputStep(2);
+                if (!isFieldVisible(kehadiranLayout, 'employee') || currentEmp) setInputStep(2);
               }}
               className={`p-2 rounded-xl text-center font-bold transition flex items-center justify-center gap-2 ${
                 inputStep === 2
@@ -735,6 +769,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                   <p className="text-xs text-zinc-400 mt-0.5">Tentukan tanggal shift dan pegawai yang bertugas.</p>
                 </div>
 
+                {isFieldVisible(kehadiranLayout, 'date') && (
                 <div>
                   <label className="block text-xs font-bold text-zinc-300 mb-1">
                     Tanggal Presensi <span className="text-[#FE2C55]">*</span>
@@ -747,7 +782,9 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                     className="w-full sm:w-1/2 px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white font-semibold focus:border-[#25F4EE]"
                   />
                 </div>
+                )}
 
+                {isFieldVisible(kehadiranLayout, 'employee') && (
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
@@ -779,6 +816,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                     })}
                   </div>
                 </div>
+                )}
 
                 {currentEmp && (
                   <div className="p-3 rounded-xl bg-[#0b0c10] border border-white/5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -800,7 +838,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      if (!currentEmp) {
+                      if (isFieldVisible(kehadiranLayout, 'employee') && !currentEmp) {
                         onNotify('Pilih pegawai terlebih dahulu!', 'error');
                         return;
                       }
@@ -826,7 +864,7 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                   <p className="text-xs text-zinc-400 mt-0.5">Pilih peran yang dijalankan hari ini dan durasi jam kerja.</p>
                 </div>
 
-                {currentEmp && (
+                {currentEmp && isFieldVisible(kehadiranLayout, 'roles') && (
                   <div className="p-3.5 rounded-2xl bg-[#0b0c10] border border-white/10 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
@@ -1217,7 +1255,9 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                   </div>
                 )}
 
+                {(isFieldVisible(kehadiranLayout, 'hoursWorked') || isFieldVisible(kehadiranLayout, 'notes')) && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {isFieldVisible(kehadiranLayout, 'hoursWorked') && (
                   <div>
                     <label className="block text-xs font-bold text-zinc-300 mb-1">
                       {resolvedAttComp?.salaryType === 'daily'
@@ -1251,7 +1291,9 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                       </div>
                     )}
                   </div>
+                  )}
 
+                  {isFieldVisible(kehadiranLayout, 'notes') && (
                   <div>
                     <label className="block text-xs font-bold text-zinc-300 mb-1">
                       Catatan Shift / Pekerjaan (Opsional)
@@ -1264,7 +1306,16 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                       className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#0b0c10] border border-white/10 text-white focus:border-[#25F4EE]"
                     />
                   </div>
+                  )}
                 </div>
+                )}
+
+                <CustomLayoutFieldsInputs
+                  layout={kehadiranLayout}
+                  values={customFields}
+                  onChange={setCustomFields}
+                  theme="dark"
+                />
 
                 <div className="pt-3 flex items-center justify-between border-t border-white/10">
                   <button
@@ -1855,6 +1906,12 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
                       )}
                     </div>
 
+                    <CustomLayoutFieldsDetails
+                      layout={kehadiranLayout}
+                      customFields={selectedDetailAtt.customFields}
+                      theme="dark"
+                    />
+
                     {/* Action Buttons */}
                     <div className="flex items-center gap-2 pt-2 border-t border-[#14233c]">
                       <button
@@ -1908,6 +1965,18 @@ export const KehadiranView: React.FC<KehadiranViewProps> = ({
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
       />
+
+      {currentUser.isOwner && (
+        <InputLayoutEditorModal
+          isOpen={isLayoutEditorOpen}
+          onClose={() => setIsLayoutEditorOpen(false)}
+          formatKey="kehadiran"
+          storeId={currentUser.storeId}
+          actorName={currentUser.name || currentUser.username || 'Owner'}
+          onSaved={(nextLayout) => setKehadiranLayout(nextLayout)}
+          onNotify={onNotify}
+        />
+      )}
     </>
   );
 };

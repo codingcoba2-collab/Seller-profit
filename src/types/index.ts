@@ -143,6 +143,7 @@ export interface StoreAccount {
     channelFees?: ChannelFeeConfig[];
     roleConfigs?: Partial<Record<UserRole, RoleSalaryIncentiveConfig>>;
     salesRewardConfig?: SalesRewardConfig;
+    inputLayouts?: Partial<Record<InputLayoutFormatKey, InputFormatLayoutConfig>>;
   };
 }
 
@@ -242,6 +243,7 @@ export interface BallInventory {
   returnMechanism: 'estimate' | 'detail';
   estimateReturnPercentage: number;
   notes?: string;
+  customFields?: Record<string, string | number>;
   recordedById?: string;
   recordedBy?: string;
   createdAt: string;
@@ -281,6 +283,7 @@ export interface AttendanceRecord {
   ownerVerifiedBy?: string;
   updatedAt?: string;
   notes?: string;
+  customFields?: Record<string, string | number>;
   recordedById?: string;
   recordedBy?: string;
   createdAt: string;
@@ -326,6 +329,7 @@ export interface SalesRecord {
   adsUsed?: number; // iklan marketplace live / ads non-live
   paymentMethod?: PaymentMethod | string;
   notes?: string; // Catatan invoice / pesanan pelanggan
+  customFields?: Record<string, string | number>;
   recordedById?: string;
   recordedBy: string;
   createdAt: string;
@@ -341,6 +345,7 @@ export interface ReturnRecord {
   packageCount: number;
   totalAmount: number;
   reason?: string;
+  customFields?: Record<string, string | number>;
   recordedBy: string;
   createdAt: string;
 }
@@ -353,6 +358,7 @@ export interface AdsCoinDeposit {
   adsPaymentCost?: number; // Total kas keluar yang dibayar (+10% PPN & biaya transaksi Rp 1.000)
   coinAmount: number;
   notes?: string;
+  customFields?: Record<string, string | number>;
   createdAt: string;
 }
 
@@ -397,6 +403,7 @@ export interface CashflowRecord {
   proofImageUrl?: string; // Foto bukti transfer / struk pembayaran gaji (base64)
   personalBudgetCategory?: PersonalBudgetCategory; // Optional: kategori pos pribadi ('sehari_hari', 'utang', dll)
   customSaldo?: number; // Saldo snapshot khusus demo / catatan kas
+  customFields?: Record<string, string | number>;
   recordedBy?: string;
   createdAt: string;
 }
@@ -459,6 +466,7 @@ export interface PersonalExpenseRecord {
   amount: number;
   description: string;
   sourceCashflowId?: string; // Jika otomatis disinkronkan dari kas konsumsi pribadi
+  customFields?: Record<string, string | number>;
   createdAt: string;
 }
 
@@ -506,6 +514,7 @@ export interface BallDataRecord {
   inventoryBallId?: string;
   sortirRecordId?: string;
   notes?: string;
+  customFields?: Record<string, string | number>;
   recordedBy?: string;
   sourceInventoryId?: string;
   sourceSortirId?: string;
@@ -729,6 +738,7 @@ export interface SteamSortirRecord {
   totalCost?: number;
   status: 'proses' | 'selesai';
   notes?: string;
+  customFields?: Record<string, string | number>;
   createdAt: string;
 }
 
@@ -790,6 +800,44 @@ export interface SalesRewardClaim {
   isDeleted?: boolean;
   deletedAt?: string;
 }
+
+export type InputLayoutFormatKey =
+  | 'kehadiran'
+  | 'penjualan'
+  | 'stok'
+  | 'steam'
+  | 'bongkar_ball'
+  | 'pengukuran'
+  | 'daftar_ball'
+  | 'retur'
+  | 'cashflow'
+  | 'topup_iklan'
+  | 'keuangan_pribadi';
+
+export type CustomInputFieldType =
+  | 'text'
+  | 'number'
+  | 'rupiah'
+  | 'date'
+  | 'textarea'
+  | 'select';
+
+export interface CustomInputFieldDef {
+  id: string;
+  label: string;
+  type: CustomInputFieldType;
+  required?: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+
+export interface InputFormatLayoutConfig {
+  hiddenFieldKeys: string[];
+  customFields: CustomInputFieldDef[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 
 
 

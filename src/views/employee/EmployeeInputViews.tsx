@@ -6,6 +6,7 @@ import {
   BallInventory,
   CurrentUser,
   Employee,
+  InputLayoutFormatKey,
   InventoryUnitType,
   SaleFormat,
   SalesChannel,
@@ -39,6 +40,17 @@ import {
   getEmployeePermissions,
   isOwnEmployeeRecord,
 } from '../../utils/employeePermissions';
+import {
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../../utils/inputLayout';
 import {
   CalendarCheck,
   CheckCircle2,
@@ -117,6 +129,21 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     message: '',
     onConfirm: () => {},
   });
+
+  const [editLayoutFormat, setEditLayoutFormat] = useState<InputLayoutFormatKey | null>(null);
+  const [attLayout] = useStoreInputLayout(storeId, 'kehadiran');
+  const [saleLayout] = useStoreInputLayout(storeId, 'penjualan');
+  const [stokLayout] = useStoreInputLayout(storeId, 'stok');
+  const [steamLayout] = useStoreInputLayout(storeId, 'steam');
+  const [bbLayout] = useStoreInputLayout(storeId, 'bongkar_ball');
+  const [measLayout] = useStoreInputLayout(storeId, 'pengukuran');
+
+  const [attCustomFields, setAttCustomFields] = useState<Record<string, string | number>>({});
+  const [saleCustomFields, setSaleCustomFields] = useState<Record<string, string | number>>({});
+  const [stokCustomFields, setStokCustomFields] = useState<Record<string, string | number>>({});
+  const [steamCustomFields, setSteamCustomFields] = useState<Record<string, string | number>>({});
+  const [bbCustomFields, setBbCustomFields] = useState<Record<string, string | number>>({});
+  const [measCustomFields, setMeasCustomFields] = useState<Record<string, string | number>>({});
 
   const permissions = getEmployeePermissions(currentUser);
   const myEmployee = resolveCurrentEmployeeProfile(currentUser);
@@ -254,6 +281,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       setAttExtraJobItemCount(editingAttendance.extraJobItemCount ?? 0);
       setAttExtraJobManualAmount(editingAttendance.extraJobManualAmount ?? empCfg?.extraJobOwnerAmount ?? 0);
       setAttExtraJobNote(editingAttendance.extraJobNote || '');
+      setAttCustomFields(editingAttendance.customFields || {});
     }
   }, [editingAttendance]);
 
@@ -365,6 +393,12 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       onNotify('Atas nama trainer yang melatih wajib diisi.', 'error');
       return;
     }
+    const cfAttErr = validateRequiredCustomFields(attLayout, attCustomFields);
+    if (cfAttErr) {
+      onNotify(cfAttErr, 'error');
+      return;
+    }
+    const cleanAttCustomFields = sanitizeCustomFieldValues(attLayout, attCustomFields);
 
     const targetEmp = permissions.canOnlySelfAttendance ? myEmployee : selectedAttEmp;
     const empName = targetEmp?.name || currentUser.name;
@@ -429,6 +463,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           trainingTrainerName: attTrainingTrainerName.trim(),
           ...(attTrainingTrainerId ? { trainingTrainerId: attTrainingTrainerId } : {}),
           ...extraJobFields,
+          ...(cleanAttCustomFields ? { customFields: cleanAttCustomFields } : {}),
           createdAt:
             editingAttendance && idx === 0
               ? editingAttendance.createdAt
@@ -451,6 +486,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             recordedById: editingAttendance?.recordedById || currentUser.id,
             recordedBy: editingAttendance?.recordedBy || currentUser.name,
             ...extraJobFields,
+            ...(cleanAttCustomFields ? { customFields: cleanAttCustomFields } : {}),
             createdAt: editingAttendance ? editingAttendance.createdAt : new Date().toISOString(),
           },
         ];
@@ -514,6 +550,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         }
         onClearEditing();
         setAttNotes('');
+        setAttCustomFields({});
         setAttTrainingTrainees([{ name: '', hours: attHours || 4 }]);
         setAttTrainingTrainerId('');
         setAttTrainingTrainerName('');
@@ -649,6 +686,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
     setSaleAds(editingSale.adsUsed || 0);
     setSaleCoin(editingSale.coinUsed || 0);
     setSaleNotes(editingSale.notes || '');
+    setSaleCustomFields(editingSale.customFields || {});
   }, [editingSale, employees]);
 
   const hostEmployees = employees.filter(
@@ -695,14 +733,20 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       onNotify('Hanya role Admin yang dapat menginput atau mengubah penjualan.', 'error');
       return;
     }
-    if (saleOmzet <= 0) {
+    if (isFieldVisible(saleLayout, 'omzet') && saleOmzet <= 0) {
       onNotify('Nominal omzet penjualan harus lebih dari Rp 0.', 'error');
       return;
     }
-    if (salePcs <= 0) {
+    if (isFieldVisible(saleLayout, 'pcsSold') && salePcs <= 0) {
       onNotify('Jumlah pcs terjual harus lebih dari 0.', 'error');
       return;
     }
+    const cfSaleErr = validateRequiredCustomFields(saleLayout, saleCustomFields);
+    if (cfSaleErr) {
+      onNotify(cfSaleErr, 'error');
+      return;
+    }
+    const cleanSaleCustomFields = sanitizeCustomFieldValues(saleLayout, saleCustomFields);
 
     const cleanLabel = StorageService.getCleanChannelName(saleChannel);
     const uniqueHostIds: string[] = Array.from(
@@ -826,6 +870,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       adsUsed: saleAds,
       coinUsed: saleType === 'live' ? saleCoin : 0,
       notes: saleNotes.trim(),
+      ...(cleanSaleCustomFields ? { customFields: cleanSaleCustomFields } : {}),
       recordedById: editingSale?.recordedById || currentUser.id,
       recordedBy: editingSale?.recordedBy || currentUser.name,
       createdAt: editingSale ? editingSale.createdAt : new Date().toISOString(),
@@ -856,6 +901,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         setSaleAds(0);
         setSaleCoin(0);
         setSaleNotes('');
+        setSaleCustomFields({});
         setSaleTrainingMentorsByHost({});
         onDoneNavigateToData('penjualan');
       },
@@ -894,6 +940,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       setStokBadan(editingInventory.pcsBadan || 0);
       setStokKaki(editingInventory.pcsKaki || 0);
       setStokNotes(editingInventory.notes || '');
+      setStokCustomFields(editingInventory.customFields || {});
     }
   }, [editingInventory]);
 
@@ -914,15 +961,22 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       onNotify('Hanya Owner yang dapat menginput atau mengubah data stok ball.', 'error');
       return;
     }
-    const finalName = stokBallType.trim();
-    if (!finalName) {
+    const finalName =
+      stokBallType.trim() || (!isFieldVisible(stokLayout, 'ballType') ? 'Stok Ball ' + formatDateIndo(stokDate) : '');
+    if (isFieldVisible(stokLayout, 'ballType') && !finalName) {
       onNotify('Nama stok / kode ball wajib diisi.', 'error');
       return;
     }
-    if (stokPcsCount <= 0) {
+    if (isFieldVisible(stokLayout, 'pcsCount') && stokPcsCount <= 0) {
       onNotify('Jumlah isi pcs stok harus lebih dari 0.', 'error');
       return;
     }
+    const cfStokErr = validateRequiredCustomFields(stokLayout, stokCustomFields);
+    if (cfStokErr) {
+      onNotify(cfStokErr, 'error');
+      return;
+    }
+    const cleanStokCustomFields = sanitizeCustomFieldValues(stokLayout, stokCustomFields);
 
     const record: BallInventory = {
       id: editingInventory ? editingInventory.id : 'ball-' + Date.now(),
@@ -946,6 +1000,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       returnMechanism: editingInventory?.returnMechanism || 'detail',
       estimateReturnPercentage: editingInventory?.estimateReturnPercentage ?? 3,
       notes: stokNotes.trim(),
+      ...(cleanStokCustomFields ? { customFields: cleanStokCustomFields } : {}),
       recordedById: editingInventory?.recordedById || currentUser.id,
       recordedBy: editingInventory?.recordedBy || currentUser.name,
       createdAt: editingInventory ? editingInventory.createdAt : new Date().toISOString(),
@@ -970,6 +1025,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         setStokBadan(0);
         setStokKaki(0);
         setStokNotes('');
+        setStokCustomFields({});
         onDoneNavigateToData('stok');
       },
     });
@@ -1000,6 +1056,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           : [defaultWorkerId]
       );
       setSteamNotes(editingMeasurement.notes || '');
+      setSteamCustomFields(editingMeasurement.customFields || {});
     }
   }, [editingMeasurement, defaultWorkerId]);
 
@@ -1012,15 +1069,24 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       return;
     }
     const matchedInv = permissions.isOwner ? inventoryList.find((inv) => inv.id === steamInventoryId) : undefined;
-    const finalName = steamBallName.trim() || matchedInv?.ballType || '';
-    if (!finalName) {
+    const finalName =
+      steamBallName.trim() ||
+      matchedInv?.ballType ||
+      (!isFieldVisible(steamLayout, 'ballName') ? 'Steam ' + formatDateIndo(steamDate) : '');
+    if (isFieldVisible(steamLayout, 'ballName') && !finalName) {
       onNotify('Nama barang/ball yang di-steam wajib diisi.', 'error');
       return;
     }
-    if (steamTotal <= 0) {
+    if (isFieldVisible(steamLayout, 'pcsTotal') && steamTotal <= 0) {
       onNotify('Total pcs yang di-steam harus lebih dari 0.', 'error');
       return;
     }
+    const cfSteamErr = validateRequiredCustomFields(steamLayout, steamCustomFields);
+    if (cfSteamErr) {
+      onNotify(cfSteamErr, 'error');
+      return;
+    }
+    const cleanSteamCustomFields = sanitizeCustomFieldValues(steamLayout, steamCustomFields);
 
     const empNames = steamEmpIds
       .map((id) => employees.find((emp) => emp.id === id)?.name)
@@ -1049,6 +1115,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       totalCost: 0,
       status: 'selesai',
       notes: steamNotes.trim(),
+      ...(cleanSteamCustomFields ? { customFields: cleanSteamCustomFields } : {}),
       recordedById: isEditingThis && editingMeasurement?.recordedById ? editingMeasurement.recordedById : currentUser.id,
       recordedBy: isEditingThis && editingMeasurement?.recordedBy ? editingMeasurement.recordedBy : currentUser.name,
       createdAt: isEditingThis && editingMeasurement ? editingMeasurement.createdAt : new Date().toISOString(),
@@ -1073,6 +1140,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         setSteamTotal(0);
         setSteamReject(0);
         setSteamNotes('');
+        setSteamCustomFields({});
         onDoneNavigateToData('steam');
       },
     });
@@ -1110,6 +1178,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           : [defaultWorkerId]
       );
       setBbNotes(editingMeasurement.notes || '');
+      setBbCustomFields(editingMeasurement.customFields || {});
     }
   }, [editingMeasurement, defaultWorkerId]);
 
@@ -1130,15 +1199,24 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       return;
     }
     const matchedInv = permissions.isOwner ? inventoryList.find((inv) => inv.id === bbInventoryId) : undefined;
-    const finalName = bbBallName.trim() || matchedInv?.ballType || '';
-    if (!finalName) {
+    const finalName =
+      bbBallName.trim() ||
+      matchedInv?.ballType ||
+      (!isFieldVisible(bbLayout, 'ballName') ? 'Bongkar Ball ' + formatDateIndo(bbDate) : '');
+    if (isFieldVisible(bbLayout, 'ballName') && !finalName) {
       onNotify('Nama / kode ball yang dibongkar wajib diisi.', 'error');
       return;
     }
-    if (bbTotal <= 0) {
+    if (isFieldVisible(bbLayout, 'pcsTotal') && bbTotal <= 0) {
       onNotify('Total isi hasil bongkar ball (pcs) harus lebih dari 0.', 'error');
       return;
     }
+    const cfBbErr = validateRequiredCustomFields(bbLayout, bbCustomFields);
+    if (cfBbErr) {
+      onNotify(cfBbErr, 'error');
+      return;
+    }
+    const cleanBbCustomFields = sanitizeCustomFieldValues(bbLayout, bbCustomFields);
 
     const empNames = bbEmpIds
       .map((id) => employees.find((emp) => emp.id === id)?.name)
@@ -1168,6 +1246,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       totalCost: 0,
       status: 'selesai',
       notes: bbNotes.trim(),
+      ...(cleanBbCustomFields ? { customFields: cleanBbCustomFields } : {}),
       recordedById: isEditingThis && editingMeasurement?.recordedById ? editingMeasurement.recordedById : currentUser.id,
       recordedBy: isEditingThis && editingMeasurement?.recordedBy ? editingMeasurement.recordedBy : currentUser.name,
       createdAt: isEditingThis && editingMeasurement ? editingMeasurement.createdAt : new Date().toISOString(),
@@ -1195,6 +1274,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         setBbTotal(0);
         setBbReject(0);
         setBbNotes('');
+        setBbCustomFields({});
         onDoneNavigateToData('bongkar_ball');
       },
     });
@@ -1244,6 +1324,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           : [defaultWorkerId]
       );
       setMeasNotes(editingMeasurement.notes || '');
+      setMeasCustomFields(editingMeasurement.customFields || {});
     }
   }, [editingMeasurement, defaultWorkerId]);
 
@@ -1264,15 +1345,24 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       return;
     }
     const matchedInv = permissions.isOwner ? inventoryList.find((inv) => inv.id === measInventoryId) : undefined;
-    const finalName = measBallName.trim() || matchedInv?.ballType || '';
-    if (!finalName) {
+    const finalName =
+      measBallName.trim() ||
+      matchedInv?.ballType ||
+      (!isFieldVisible(measLayout, 'ballName') ? 'Pengukuran ' + formatDateIndo(measDate) : '');
+    if (isFieldVisible(measLayout, 'ballName') && !finalName) {
       onNotify('Nama barang/ball yang diukur wajib diisi.', 'error');
       return;
     }
-    if (measTotal <= 0) {
+    if (isFieldVisible(measLayout, 'pcsTotal') && measTotal <= 0) {
       onNotify('Total barang yang diukur (pcs) harus lebih dari 0.', 'error');
       return;
     }
+    const cfMeasErr = validateRequiredCustomFields(measLayout, measCustomFields);
+    if (cfMeasErr) {
+      onNotify(cfMeasErr, 'error');
+      return;
+    }
+    const cleanMeasCustomFields = sanitizeCustomFieldValues(measLayout, measCustomFields);
 
     const empNames = measEmpIds
       .map((id) => employees.find((e) => e.id === id)?.name)
@@ -1306,6 +1396,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
       totalCost: 0,
       status: 'selesai',
       notes: measNotes.trim(),
+      ...(cleanMeasCustomFields ? { customFields: cleanMeasCustomFields } : {}),
       recordedById: editingMeasurement?.recordedById || currentUser.id,
       recordedBy: editingMeasurement?.recordedBy || currentUser.name,
       createdAt: editingMeasurement ? editingMeasurement.createdAt : new Date().toISOString(),
@@ -1335,6 +1426,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
         setMeasTotal(0);
         setMeasReject(0);
         setMeasNotes('');
+        setMeasCustomFields({});
         onDoneNavigateToData('pengukuran');
       },
     });
@@ -1393,18 +1485,27 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                   : 'Catat absensi shift atau jam kerja untuk sinkronisasi perhitungan gaji'}
               </p>
             </div>
-            {editingAttendance && (
-              <button
-                type="button"
-                onClick={onClearEditing}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${isDark ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900' : 'text-slate-500 hover:text-slate-800 border-slate-200'}`}
-              >
-                Batal Edit
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              <EditLayoutButton
+                currentUser={currentUser}
+                onClick={() => setEditLayoutFormat('kehadiran')}
+                variant={isDark ? 'cyan' : 'light'}
+              />
+              {editingAttendance && (
+                <button
+                  type="button"
+                  onClick={onClearEditing}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${isDark ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900' : 'text-slate-500 hover:text-slate-800 border-slate-200'}`}
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
           </div>
 
+          {(isFieldVisible(attLayout, 'date') || isFieldVisible(attLayout, 'employee')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {isFieldVisible(attLayout, 'date') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Kehadiran</label>
               <input
@@ -1415,7 +1516,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(attLayout, 'employee') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pegawai</label>
               {permissions.canOnlySelfAttendance ? (
@@ -1470,8 +1573,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 </select>
               )}
             </div>
+            )}
           </div>
+          )}
 
+          {isFieldVisible(attLayout, 'roles') && (
           <div>
             <label className={`block text-xs font-semibold mb-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Role Pekerjaan Saat Hadir</label>
             <div className={`grid ${availableAttRoles.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'} gap-2`}>
@@ -1847,8 +1953,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             )}
           </div>
+          )}
 
+          {(isFieldVisible(attLayout, 'hoursWorked') || isFieldVisible(attLayout, 'notes')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {isFieldVisible(attLayout, 'hoursWorked') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                 {resolvedAttComp.salaryType === 'daily'
@@ -1880,7 +1989,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 />
               )}
             </div>
+            )}
 
+            {isFieldVisible(attLayout, 'notes') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan (Opsional)</label>
               <input
@@ -1891,7 +2002,16 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
               />
             </div>
+            )}
           </div>
+          )}
+
+          <CustomLayoutFieldsInputs
+            layout={attLayout}
+            values={attCustomFields}
+            onChange={setAttCustomFields}
+            theme={theme}
+          />
 
           <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
@@ -1926,18 +2046,27 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 Catat omzet, pcs terjual, dan channel penjualan secara langsung
               </p>
             </div>
-            {editingSale && (
-              <button
-                type="button"
-                onClick={onClearEditing}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${isDark ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900' : 'text-slate-500 hover:text-slate-800 border-slate-200'}`}
-              >
-                Batal Edit
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              <EditLayoutButton
+                currentUser={currentUser}
+                onClick={() => setEditLayoutFormat('penjualan')}
+                variant={isDark ? 'cyan' : 'light'}
+              />
+              {editingSale && (
+                <button
+                  type="button"
+                  onClick={onClearEditing}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${isDark ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900' : 'text-slate-500 hover:text-slate-800 border-slate-200'}`}
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
           </div>
 
+          {(isFieldVisible(saleLayout, 'date') || isFieldVisible(saleLayout, 'salesType') || isFieldVisible(saleLayout, 'channel')) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {isFieldVisible(saleLayout, 'date') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal</label>
               <input
@@ -1948,7 +2077,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(saleLayout, 'salesType') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tipe Penjualan</label>
               <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl ${isDark ? 'bg-slate-900 border border-slate-800' : 'bg-slate-100'}`}>
@@ -1984,7 +2115,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 </button>
               </div>
             </div>
+            )}
 
+            {isFieldVisible(saleLayout, 'channel') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Channel</label>
               <select
@@ -2001,9 +2134,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 <option value="lainnya">Lainnya</option>
               </select>
             </div>
+            )}
           </div>
+          )}
 
+          {(isFieldVisible(saleLayout, 'omzet') || isFieldVisible(saleLayout, 'pcsSold') || isFieldVisible(saleLayout, 'packagesSold')) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {isFieldVisible(saleLayout, 'omzet') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Omzet (Rp)</label>
               <CommaNumberInput
@@ -2015,7 +2152,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(saleLayout, 'pcsSold') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Jumlah Pcs Terjual</label>
               <CommaNumberInput
@@ -2035,7 +2174,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(saleLayout, 'packagesSold') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Jumlah Paket / Order</label>
               <CommaNumberInput
@@ -2053,11 +2194,14 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
+            )}
           </div>
+          )}
 
-          {saleType === 'live' && (
+          {saleType === 'live' && (isFieldVisible(saleLayout, 'saleFormat') || isFieldVisible(saleLayout, 'hoursWorked')) && (
             <div className="space-y-3 pt-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {isFieldVisible(saleLayout, 'saleFormat') && (
                 <div>
                   <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Format Penjualan</label>
                   <select
@@ -2085,6 +2229,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     <option value="campuran">Campuran</option>
                   </select>
                 </div>
+                )}
+                {isFieldVisible(saleLayout, 'hoursWorked') && (
                 <div>
                   <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Durasi Live (Jam)</label>
                   <div className="relative">
@@ -2102,6 +2248,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                     </span>
                   </div>
                 </div>
+                )}
               </div>
 
               {saleFormat === 'campuran' && (
@@ -2174,8 +2321,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
           )}
 
           {/* Host & Admin chips */}
+          {(isFieldVisible(saleLayout, 'hosts') || isFieldVisible(saleLayout, 'admins')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {saleType === 'live' && (
+            {saleType === 'live' && isFieldVisible(saleLayout, 'hosts') && (
               <div>
                 <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Host Live Bertugas</label>
                 <div className="flex flex-wrap gap-1.5">
@@ -2209,6 +2357,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             )}
 
+            {isFieldVisible(saleLayout, 'admins') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Admin Toko / Kasir</label>
               <div className="flex flex-wrap gap-1.5">
@@ -2240,7 +2389,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 })}
               </div>
             </div>
+            )}
           </div>
+          )}
 
           {activeSaleTrainingParticipants.length > 0 && (
             <div className={`p-4 rounded-xl border space-y-3 ${isDark ? 'bg-orange-950/25 border-orange-900/60' : 'bg-orange-50/80 border-orange-200'}`}>
@@ -2331,7 +2482,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             </div>
           )}
 
+          {(isFieldVisible(saleLayout, 'adsUsed') || (saleType === 'live' && isFieldVisible(saleLayout, 'coinUsed')) || isFieldVisible(saleLayout, 'notes')) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {isFieldVisible(saleLayout, 'adsUsed') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Biaya Iklan (Opsional)</label>
               <CommaNumberInput
@@ -2342,8 +2495,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
+            )}
 
-            {saleType === 'live' && (
+            {saleType === 'live' && isFieldVisible(saleLayout, 'coinUsed') && (
               <div>
                 <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Koin Live (Opsional)</label>
                 <CommaNumberInput
@@ -2356,6 +2510,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             )}
 
+            {isFieldVisible(saleLayout, 'notes') && (
             <div className={saleType === 'live' ? '' : 'sm:col-span-2'}>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan (Opsional)</label>
               <input
@@ -2366,7 +2521,16 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300'}`}
               />
             </div>
+            )}
           </div>
+          )}
+
+          <CustomLayoutFieldsInputs
+            layout={saleLayout}
+            values={saleCustomFields}
+            onChange={setSaleCustomFields}
+            theme={theme}
+          />
 
           <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
@@ -2406,22 +2570,31 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 Catat pembelian ball baru, ongkir, berat (kg), dan kalkulasi HPP per pcs otomatis
               </p>
             </div>
-            {editingInventory && (
-              <button
-                type="button"
-                onClick={onClearEditing}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
-                  isDark
-                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
-                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
-                }`}
-              >
-                Batal Edit
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              <EditLayoutButton
+                currentUser={currentUser}
+                onClick={() => setEditLayoutFormat('stok')}
+                variant={isDark ? 'cyan' : 'light'}
+              />
+              {editingInventory && (
+                <button
+                  type="button"
+                  onClick={onClearEditing}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                    isDark
+                      ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
+                      : 'text-slate-500 hover:text-slate-800 border-slate-200'
+                  }`}
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
           </div>
 
+          {(isFieldVisible(stokLayout, 'date') || isFieldVisible(stokLayout, 'ballType') || isFieldVisible(stokLayout, 'unitType')) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {isFieldVisible(stokLayout, 'date') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Masuk</label>
               <input
@@ -2434,7 +2607,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(stokLayout, 'ballType') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama / Kode Ball</label>
               <input
@@ -2448,7 +2623,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(stokLayout, 'unitType') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Satuan Stok</label>
               <select
@@ -2465,9 +2642,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 ))}
               </select>
             </div>
+            )}
           </div>
+          )}
 
+          {(isFieldVisible(stokLayout, 'weightKg') || isFieldVisible(stokLayout, 'pcsCount')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            {isFieldVisible(stokLayout, 'weightKg') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Berat Ball (Kg)</label>
               <div className="flex items-center gap-2">
@@ -2503,7 +2684,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 </div>
               </div>
             </div>
+            )}
 
+            {isFieldVisible(stokLayout, 'pcsCount') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Isi Barang (Pcs)</label>
               <CommaNumberInput
@@ -2515,8 +2698,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
           </div>
+          )}
 
+          {isFieldVisible(stokLayout, 'classBreakdown') && (
           <div
             className={`p-4 rounded-xl border space-y-3 ${
               isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
@@ -2558,8 +2744,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             </div>
           </div>
+          )}
 
+          {(isFieldVisible(stokLayout, 'modalPrice') || isFieldVisible(stokLayout, 'shippingCost') || isFieldVisible(stokLayout, 'steamCost') || isFieldVisible(stokLayout, 'sortirCost')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {isFieldVisible(stokLayout, 'modalPrice') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Harga Modal Ball</label>
               <CommaNumberInput
@@ -2570,7 +2759,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
+            )}
 
+            {isFieldVisible(stokLayout, 'shippingCost') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Biaya Ongkir</label>
               <CommaNumberInput
@@ -2581,7 +2772,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
+            )}
 
+            {isFieldVisible(stokLayout, 'steamCost') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Biaya Steam (Opsional)</label>
               <CommaNumberInput
@@ -2592,7 +2785,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
+            )}
 
+            {isFieldVisible(stokLayout, 'sortirCost') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Biaya Sortir (Opsional)</label>
               <CommaNumberInput
@@ -2603,7 +2798,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
+            )}
           </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
             <div className={`px-3.5 py-2.5 rounded-xl border ${isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
@@ -2620,6 +2817,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             </div>
 
+            {isFieldVisible(stokLayout, 'notes') && (
             <div>
               <input
                 type="text"
@@ -2631,7 +2829,15 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 }`}
               />
             </div>
+            )}
           </div>
+
+          <CustomLayoutFieldsInputs
+            layout={stokLayout}
+            values={stokCustomFields}
+            onChange={setStokCustomFields}
+            theme={theme}
+          />
 
           <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
@@ -2675,22 +2881,31 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 Catat jumlah baju yang selesai di-steam, layak jual, dan reject
               </p>
             </div>
-            {editingMeasurement?.processType === 'steam' && (
-              <button
-                type="button"
-                onClick={onClearEditing}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
-                  isDark
-                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
-                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
-                }`}
-              >
-                Batal Edit
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              <EditLayoutButton
+                currentUser={currentUser}
+                onClick={() => setEditLayoutFormat('steam')}
+                variant={isDark ? 'cyan' : 'light'}
+              />
+              {editingMeasurement?.processType === 'steam' && (
+                <button
+                  type="button"
+                  onClick={onClearEditing}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                    isDark
+                      ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
+                      : 'text-slate-500 hover:text-slate-800 border-slate-200'
+                  }`}
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
           </div>
 
+          {(isFieldVisible(steamLayout, 'date') || (permissions.isOwner && inventoryList.length > 0 && isFieldVisible(steamLayout, 'ballSource')) || isFieldVisible(steamLayout, 'ballName')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {isFieldVisible(steamLayout, 'date') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Steam</label>
               <input
@@ -2703,8 +2918,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
-            {permissions.isOwner && inventoryList.length > 0 && (
+            {permissions.isOwner && inventoryList.length > 0 && isFieldVisible(steamLayout, 'ballSource') && (
               <div>
                 <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pilih dari Stok (Opsional)</label>
                 <select
@@ -2729,7 +2945,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             )}
 
-            <div className={permissions.isOwner && inventoryList.length > 0 ? 'sm:col-span-2' : ''}>
+            {isFieldVisible(steamLayout, 'ballName') && (
+            <div className={permissions.isOwner && inventoryList.length > 0 && isFieldVisible(steamLayout, 'ballSource') ? 'sm:col-span-2' : ''}>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama Barang / Ball</label>
               <input
                 type="text"
@@ -2742,9 +2959,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
           </div>
+          )}
 
+          {(isFieldVisible(steamLayout, 'pcsTotal') || isFieldVisible(steamLayout, 'pcsReject')) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {isFieldVisible(steamLayout, 'pcsTotal') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Pcs Di-Steam</label>
               <CommaNumberInput
@@ -2756,7 +2977,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(steamLayout, 'pcsReject') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Barang Reject / Rusak (Pcs)</label>
               <CommaNumberInput
@@ -2767,6 +2990,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
+            )}
 
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Layak Jual (Otomatis)</label>
@@ -2781,8 +3005,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             </div>
           </div>
+          )}
 
+          {(isFieldVisible(steamLayout, 'employees') || isFieldVisible(steamLayout, 'notes')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {isFieldVisible(steamLayout, 'employees') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Petugas Steam</label>
               <div className="flex flex-wrap gap-1.5">
@@ -2813,7 +3040,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 })}
               </div>
             </div>
+            )}
 
+            {isFieldVisible(steamLayout, 'notes') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan Steam (Opsional)</label>
               <input
@@ -2826,7 +3055,16 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 }`}
               />
             </div>
+            )}
           </div>
+          )}
+
+          <CustomLayoutFieldsInputs
+            layout={steamLayout}
+            values={steamCustomFields}
+            onChange={setSteamCustomFields}
+            theme={theme}
+          />
 
           <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
@@ -2870,22 +3108,31 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 Catat pembongkaran ball karung, berat ball, dan total isi pcs hasil bongkar
               </p>
             </div>
-            {editingMeasurement?.processType === 'bongkar_ball' && (
-              <button
-                type="button"
-                onClick={onClearEditing}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
-                  isDark
-                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
-                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
-                }`}
-              >
-                Batal Edit
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              <EditLayoutButton
+                currentUser={currentUser}
+                onClick={() => setEditLayoutFormat('bongkar_ball')}
+                variant={isDark ? 'cyan' : 'light'}
+              />
+              {editingMeasurement?.processType === 'bongkar_ball' && (
+                <button
+                  type="button"
+                  onClick={onClearEditing}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                    isDark
+                      ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
+                      : 'text-slate-500 hover:text-slate-800 border-slate-200'
+                  }`}
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
           </div>
 
+          {(isFieldVisible(bbLayout, 'date') || (permissions.isOwner && inventoryList.length > 0 && isFieldVisible(bbLayout, 'ballSource')) || isFieldVisible(bbLayout, 'ballName')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {isFieldVisible(bbLayout, 'date') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Bongkar Ball</label>
               <input
@@ -2898,8 +3145,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
-            {permissions.isOwner && inventoryList.length > 0 && (
+            {permissions.isOwner && inventoryList.length > 0 && isFieldVisible(bbLayout, 'ballSource') && (
               <div>
                 <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pilih dari Stok (Opsional)</label>
                 <select
@@ -2927,7 +3175,8 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             )}
 
-            <div className={permissions.isOwner && inventoryList.length > 0 ? 'sm:col-span-2' : ''}>
+            {isFieldVisible(bbLayout, 'ballName') && (
+            <div className={permissions.isOwner && inventoryList.length > 0 && isFieldVisible(bbLayout, 'ballSource') ? 'sm:col-span-2' : ''}>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama / Kode Ball</label>
               <input
                 type="text"
@@ -2940,8 +3189,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
           </div>
+          )}
 
+          {isFieldVisible(bbLayout, 'weightKg') && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Berat Ball (Kg)</label>
@@ -2989,7 +3241,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               Rincian kelas di bawah bersifat opsional saat bongkar karung — isi jika langsung dipisahkan saat buka ball.
             </div>
           </div>
+          )}
 
+          {isFieldVisible(bbLayout, 'classBreakdown') && (
           <div
             className={`p-4 rounded-xl border space-y-3 ${
               isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
@@ -3031,8 +3285,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             </div>
           </div>
+          )}
 
+          {(isFieldVisible(bbLayout, 'pcsTotal') || isFieldVisible(bbLayout, 'pcsReject')) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {isFieldVisible(bbLayout, 'pcsTotal') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Isi Hasil Bongkar (Pcs)</label>
               <CommaNumberInput
@@ -3044,7 +3301,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(bbLayout, 'pcsReject') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Reject / Rusak (Pcs)</label>
               <CommaNumberInput
@@ -3055,6 +3314,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
+            )}
 
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Layak Jual (Otomatis)</label>
@@ -3069,8 +3329,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             </div>
           </div>
+          )}
 
+          {(isFieldVisible(bbLayout, 'employees') || isFieldVisible(bbLayout, 'notes')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {isFieldVisible(bbLayout, 'employees') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Petugas Bongkar Ball</label>
               <div className="flex flex-wrap gap-1.5">
@@ -3101,7 +3364,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 })}
               </div>
             </div>
+            )}
 
+            {isFieldVisible(bbLayout, 'notes') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan (Opsional)</label>
               <input
@@ -3114,7 +3379,16 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 }`}
               />
             </div>
+            )}
           </div>
+          )}
+
+          <CustomLayoutFieldsInputs
+            layout={bbLayout}
+            values={bbCustomFields}
+            onChange={setBbCustomFields}
+            theme={theme}
+          />
 
           <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
@@ -3158,22 +3432,31 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 Catat barang yang diukur/sortir, rincian pekerjaan, kualitas, layak jual, dan reject
               </p>
             </div>
-            {editingMeasurement && (
-              <button
-                type="button"
-                onClick={onClearEditing}
-                className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
-                  isDark
-                    ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
-                    : 'text-slate-500 hover:text-slate-800 border-slate-200'
-                }`}
-              >
-                Batal Edit
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              <EditLayoutButton
+                currentUser={currentUser}
+                onClick={() => setEditLayoutFormat('pengukuran')}
+                variant={isDark ? 'cyan' : 'light'}
+              />
+              {editingMeasurement && (
+                <button
+                  type="button"
+                  onClick={onClearEditing}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer ${
+                    isDark
+                      ? 'text-slate-300 hover:text-white border-slate-700 bg-slate-900'
+                      : 'text-slate-500 hover:text-slate-800 border-slate-200'
+                  }`}
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
           </div>
 
+          {(isFieldVisible(measLayout, 'date') || isFieldVisible(measLayout, 'processType') || isFieldVisible(measLayout, 'weightKg')) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {isFieldVisible(measLayout, 'date') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Tanggal Pengukuran</label>
               <input
@@ -3186,7 +3469,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(measLayout, 'processType') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Jenis Proses</label>
               <select
@@ -3198,11 +3483,17 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               >
                 <option value="sortir">Pengukuran / Sortir (Ukur, Sortir, Set Up)</option>
                 <option value="sortir_dan_steam">Sortir + Steam</option>
-                <option value="steam">Steam / Finishing</option>
-                <option value="bongkar_ball">Bongkar Ball</option>
+                {editingMeasurement?.processType === 'steam' && (
+                  <option value="steam">Steam / Finishing (Data Lama)</option>
+                )}
+                {editingMeasurement?.processType === 'bongkar_ball' && (
+                  <option value="bongkar_ball">Bongkar Ball (Data Lama)</option>
+                )}
               </select>
             </div>
+            )}
 
+            {isFieldVisible(measLayout, 'weightKg') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Berat Barang / Ball (Kg)</label>
               <input
@@ -3216,9 +3507,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 }`}
               />
             </div>
+            )}
           </div>
+          )}
 
-          {(measProcess === 'sortir' || measProcess === 'sortir_dan_steam') && (() => {
+          {isFieldVisible(measLayout, 'sortirScope') && (measProcess === 'sortir' || measProcess === 'sortir_dan_steam') && (() => {
             const storeSortirCfg = StorageService.getRoleConfigs(storeId).sortir?.incentiveConfig;
             const singleSelectedEmp = measEmpIds.length === 1 ? employees.find((e) => e.id === measEmpIds[0]) : undefined;
             const activeSortirCfg = singleSelectedEmp?.incentiveConfigs?.sortir || storeSortirCfg;
@@ -3272,8 +3565,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             );
           })()}
 
-          <div className={permissions.isOwner && inventoryList.length > 0 ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : ''}>
-            {permissions.isOwner && inventoryList.length > 0 && (
+          {((permissions.isOwner && inventoryList.length > 0 && isFieldVisible(measLayout, 'ballSource')) || isFieldVisible(measLayout, 'ballName')) && (
+          <div className={permissions.isOwner && inventoryList.length > 0 && isFieldVisible(measLayout, 'ballSource') ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : ''}>
+            {permissions.isOwner && inventoryList.length > 0 && isFieldVisible(measLayout, 'ballSource') && (
               <div>
                 <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Pilih dari Stok (Opsional)</label>
                 <select
@@ -3301,6 +3595,7 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             )}
 
+            {isFieldVisible(measLayout, 'ballName') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Nama Barang / Ball</label>
               <input
@@ -3314,9 +3609,12 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
           </div>
+          )}
 
           {/* Rincian Kelas Hasil Pengukuran */}
+          {isFieldVisible(measLayout, 'classBreakdown') && (
           <div
             className={`p-4 rounded-xl border space-y-3 ${
               isDark ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-50 border-slate-200'
@@ -3358,8 +3656,11 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
               </div>
             </div>
           </div>
+          )}
 
+          {(isFieldVisible(measLayout, 'pcsTotal') || isFieldVisible(measLayout, 'pcsReject') || isFieldVisible(measLayout, 'pcsLayakJual')) && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {isFieldVisible(measLayout, 'pcsTotal') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Total Barang Diukur (Pcs)</label>
               <CommaNumberInput
@@ -3371,7 +3672,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 required
               />
             </div>
+            )}
 
+            {isFieldVisible(measLayout, 'pcsReject') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Barang Reject / Cacat (Pcs)</label>
               <CommaNumberInput
@@ -3382,7 +3685,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 className={`${isDark ? '!bg-slate-900 !text-slate-100 !border-slate-700' : '!bg-white !text-slate-900 !border-slate-300'} !text-sm !py-2.5 font-mono-num`}
               />
             </div>
+            )}
 
+            {isFieldVisible(measLayout, 'pcsLayakJual') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Layak Jual (Otomatis)</label>
               <div
@@ -3395,9 +3700,13 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 {formatNumber(measLayakJual)} pcs
               </div>
             </div>
+            )}
           </div>
+          )}
 
+          {(isFieldVisible(measLayout, 'employees') || isFieldVisible(measLayout, 'notes')) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {isFieldVisible(measLayout, 'employees') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Petugas Pengukur</label>
               <div className="flex flex-wrap gap-1.5">
@@ -3428,7 +3737,9 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 })}
               </div>
             </div>
+            )}
 
+            {isFieldVisible(measLayout, 'notes') && (
             <div>
               <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Catatan (Opsional)</label>
               <input
@@ -3441,7 +3752,16 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
                 }`}
               />
             </div>
+            )}
           </div>
+          )}
+
+          <CustomLayoutFieldsInputs
+            layout={measLayout}
+            values={measCustomFields}
+            onChange={setMeasCustomFields}
+            theme={theme}
+          />
 
           <div className={`flex items-center justify-end gap-3 pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
             <button
@@ -3464,6 +3784,18 @@ export const EmployeeInputViews: React.FC<EmployeeInputViewsProps> = ({
             </button>
           </div>
         </form>
+      )}
+
+      {editLayoutFormat && (
+        <InputLayoutEditorModal
+          isOpen={Boolean(editLayoutFormat)}
+          onClose={() => setEditLayoutFormat(null)}
+          storeId={storeId}
+          format={editLayoutFormat}
+          currentUser={currentUser}
+          theme={theme}
+          onNotify={onNotify}
+        />
       )}
 
       <EmployeeConfirmModal

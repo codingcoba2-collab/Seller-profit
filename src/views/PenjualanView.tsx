@@ -55,6 +55,18 @@ import { ConfirmModal, ConfirmActionType } from '../components/ConfirmModal';
 import { MarqueeText } from '../components/MarqueeText';
 import { ThemedSelect } from '../components/ThemedSelect';
 import { FuturisticEmployeeCard } from '../components/FuturisticEmployeeCard';
+import {
+  CustomLayoutFieldsDetails,
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 interface PenjualanViewProps {
   currentUser: CurrentUser;
@@ -185,6 +197,9 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
   // FORM STEPPERS: Standardisasi Navigasi 'Selanjutnya'
   const [liveFormStep, setLiveFormStep] = useState<number>(1);
   const [nonLiveFormStep, setNonLiveFormStep] = useState<number>(1);
+  const [penjualanLayout, setPenjualanLayout] = useStoreInputLayout(currentUser.storeId, 'penjualan');
+  const [isLayoutEditorOpen, setIsLayoutEditorOpen] = useState(false);
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
 
   const adsCoinInfo = StorageService.calculateAdsAndCoins(currentUser.storeId);
   const todayStr = getTodayString();
@@ -386,6 +401,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
     setTrainingMentorsByHost({});
     setLiveFormStep(1);
     setNonLiveFormStep(1);
+    setCustomFields({});
     setErrorMessage('');
   };
 
@@ -491,6 +507,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       setViewMode('input_live');
     }
 
+    setCustomFields(sale.customFields || {});
     setErrorMessage('');
   };
 
@@ -692,13 +709,13 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
   const handleNextLiveStep = () => {
     setErrorMessage('');
     if (liveFormStep === 1) {
-      if (selectedHostIds.length === 0) {
+      if (isFieldVisible(penjualanLayout, 'hosts') && selectedHostIds.length === 0) {
         setErrorMessage('Pilih minimal 1 host live yang bertugas!');
         return;
       }
       setLiveFormStep(2);
     } else if (liveFormStep === 2) {
-      if (omzet <= 0) {
+      if (isFieldVisible(penjualanLayout, 'omzet') && omzet <= 0) {
         setErrorMessage('Nominal omzet penjualan live harus lebih dari Rp 0!');
         return;
       }
@@ -743,10 +760,17 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       }
     }
 
-    if (effectiveHostIds.length === 0) {
+    if (isFieldVisible(penjualanLayout, 'hosts') && effectiveHostIds.length === 0) {
       setErrorMessage('Pilih minimal 1 Host Live yang bertugas!');
       return;
     }
+
+    const customFieldError = validateRequiredCustomFields(penjualanLayout, customFields);
+    if (customFieldError) {
+      setErrorMessage(customFieldError);
+      return;
+    }
+    const sanitizedCustom = sanitizeCustomFieldValues(penjualanLayout, customFields);
 
     let availableAds = adsCoinInfo.remainingAds;
     let availableCoins = adsCoinInfo.remainingCoin;
@@ -826,6 +850,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       coinUsed,
       adsUsed,
       notes,
+      ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
       recordedById: prevRecord?.recordedById || currentUser.id,
       recordedBy: prevRecord?.recordedBy || currentUser.name,
       createdAt: prevRecord?.createdAt || new Date().toISOString(),
@@ -867,10 +892,17 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
     e.preventDefault();
     setErrorMessage('');
 
-    if (omzet <= 0) {
+    if (isFieldVisible(penjualanLayout, 'omzet') && omzet <= 0) {
       setErrorMessage('Nominal omzet penjualan harus lebih dari Rp 0!');
       return;
     }
+
+    const customFieldError = validateRequiredCustomFields(penjualanLayout, customFields);
+    if (customFieldError) {
+      setErrorMessage(customFieldError);
+      return;
+    }
+    const sanitizedCustom = sanitizeCustomFieldValues(penjualanLayout, customFields);
 
     const adminNames = selectedCashierAdminIds.map(id => {
       const emp = employees.find(e => e.id === id);
@@ -915,6 +947,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       coinUsed: 0,
       paymentMethod,
       notes,
+      ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
       recordedById: prevRecord?.recordedById || currentUser.id,
       recordedBy: prevRecord?.recordedBy || currentUser.name,
       createdAt: prevRecord?.createdAt || new Date().toISOString(),
@@ -1763,24 +1796,29 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       {viewMode === 'input_live' && (
         <div className="space-y-4 max-w-4xl mx-auto">
           <div className="bg-[#161823] p-5 sm:p-7 rounded-3xl border border-white/10 shadow-2xl space-y-6">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   onClick={handleCancelEdit}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-300 hover:text-white text-xs font-bold transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-300 hover:text-white text-xs font-bold transition cursor-pointer shrink-0"
                   title="Kembali ke Riwayat Penjualan"
                 >
                   <ArrowLeft className="w-4 h-4 text-[#25F4EE]" />
                   <span>{editingId ? 'Kembali ke Riwayat' : 'Kembali'}</span>
                 </button>
-                <h3 className="text-sm font-black text-white">
+                <h3 className="text-sm font-black text-white truncate">
                   {editingId ? 'Edit Sesi Live • ' : ''}
                   {liveFormStep === 1 && 'Platform & Petugas Live Bertugas'}
                   {liveFormStep === 2 && 'Hasil Sesi Penjualan & Biaya Live'}
                   {liveFormStep === 3 && 'Rincian Ukuran Terjual & Sinkronisasi Insentif'}
                 </h3>
               </div>
+              <EditLayoutButton
+                isOwner={currentUser.isOwner}
+                onClick={() => setIsLayoutEditorOpen(true)}
+                theme="dark"
+              />
             </div>
 
             {errorMessage && (
@@ -1794,8 +1832,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
               {/* TAHAP 1: PLATFORM & PETUGAS */}
               {liveFormStep === 1 && (
                 <div className="space-y-5">
+                  {(isFieldVisible(penjualanLayout, 'date') || isFieldVisible(penjualanLayout, 'channel')) && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Tanggal */}
+                    {isFieldVisible(penjualanLayout, 'date') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Tanggal Live <span className="text-[#FE2C55]">*</span>
@@ -1809,8 +1849,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         required
                       />
                     </div>
+                    )}
 
                     {/* Channel Live */}
+                    {isFieldVisible(penjualanLayout, 'channel') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Platform Saluran Penjualan <span className="text-[#FE2C55]">*</span>
@@ -1843,9 +1885,12 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         );
                       })()}
                     </div>
+                    )}
                   </div>
+                  )}
 
                   {/* Pemilihan Host Live (Bisa Multi Host) */}
+                  {isFieldVisible(penjualanLayout, 'hosts') && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="block text-xs font-bold text-zinc-300">
@@ -1875,8 +1920,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       })}
                     </div>
                   </div>
+                  )}
 
                   {/* Pemilihan Admin Toko Pendamping */}
+                  {isFieldVisible(penjualanLayout, 'admins') && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="block text-xs font-bold text-zinc-300">
@@ -1906,6 +1953,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       })}
                     </div>
                   </div>
+                  )}
 
                   {/* Pengaturan Mentor untuk Pegawai Role Training yang Dipilih */}
                   {activeTrainingParticipants.length > 0 && (
@@ -2028,6 +2076,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                   )}
 
                   {/* Opsi Jual Satuan atau Bundling (Penentu Perhitungan Insentif) */}
+                  {isFieldVisible(penjualanLayout, 'saleFormat') && (
                   <div className="space-y-3 p-4 rounded-2xl bg-[#0b0c10] border border-white/10">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                       <label className="block text-xs font-black text-white flex items-center gap-1.5">
@@ -2182,6 +2231,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
               )}
 
@@ -2190,6 +2240,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     {/* Omzet */}
+                    {isFieldVisible(penjualanLayout, 'omzet') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Total Omzet Live (Rp) <span className="text-[#FE2C55]">*</span>
@@ -2201,8 +2252,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         placeholder="0"
                       />
                     </div>
+                    )}
 
                     {/* Pcs Terjual */}
+                    {isFieldVisible(penjualanLayout, 'pcsSold') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Jumlah Pcs Terjual <span className="text-[#FE2C55]">*</span>
@@ -2221,8 +2274,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         placeholder="0"
                       />
                     </div>
+                    )}
 
                     {/* Paket Terjual */}
+                    {isFieldVisible(penjualanLayout, 'packagesSold') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Jumlah Paket Terjual <span className="text-[#FE2C55]">*</span>
@@ -2241,8 +2296,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         placeholder="0"
                       />
                     </div>
+                    )}
 
                     {/* Durasi Jam Live */}
+                    {isFieldVisible(penjualanLayout, 'hoursWorked') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Durasi Live (Jam)
@@ -2256,8 +2313,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         className="w-full px-4 py-2.5 rounded-2xl bg-[#0b0c10] border border-white/10 text-xs font-bold text-white focus:outline-hidden focus:border-[#25F4EE]"
                       />
                     </div>
+                    )}
 
                     {/* Saldo Iklan Terpakai */}
+                    {isFieldVisible(penjualanLayout, 'adsUsed') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Biaya Iklan Live (Rp)
@@ -2272,8 +2331,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         Sisa saldo ads: {formatRupiah(adsCoinInfo.remainingAds)}
                       </div>
                     </div>
+                    )}
 
                     {/* Saldo Koin Terpakai */}
+                    {isFieldVisible(penjualanLayout, 'coinUsed') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Biaya Koin Live (Rp)
@@ -2288,6 +2349,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         Sisa saldo koin: {formatRupiah(adsCoinInfo.remainingCoin)}
                       </div>
                     </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -2296,6 +2358,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
               {liveFormStep === 3 && (
                 <div className="space-y-4">
                   {/* Varian Ukuran & Breakdown Size Terjual Live */}
+                  {isFieldVisible(penjualanLayout, 'sizeBreakdown') && (
                   <div className="p-4 rounded-2xl bg-[#0b0c10] border border-white/10 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                       <div>
@@ -2376,8 +2439,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       </span>
                     </div>
                   </div>
+                  )}
 
                   {/* Catatan Sesi */}
+                  {isFieldVisible(penjualanLayout, 'notes') && (
                   <div>
                     <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                       Catatan Sesi Live (Opsional)
@@ -2390,6 +2455,14 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       className="w-full px-4 py-2.5 rounded-2xl bg-[#0b0c10] border border-white/10 text-xs text-white placeholder-zinc-500 focus:outline-hidden focus:border-[#25F4EE]"
                     />
                   </div>
+                  )}
+
+                  <CustomLayoutFieldsInputs
+                    layout={penjualanLayout}
+                    values={customFields}
+                    onChange={setCustomFields}
+                    theme="dark"
+                  />
 
                   {/* Live Preview Estimasi Insentif Host Sinkron dengan Setting Pegawai */}
                   {liveIncentivePreview.length > 0 && (
@@ -2519,23 +2592,28 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
       {viewMode === 'input_non_live' && (
         <div className="space-y-4 max-w-4xl mx-auto">
           <div className="bg-[#161823] p-5 sm:p-7 rounded-3xl border border-white/10 shadow-2xl space-y-6">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
                   onClick={handleCancelEdit}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-300 hover:text-white text-xs font-bold transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-300 hover:text-white text-xs font-bold transition cursor-pointer shrink-0"
                   title="Kembali ke Riwayat Penjualan"
                 >
                   <ArrowLeft className="w-4 h-4 text-emerald-400" />
                   <span>{editingId ? 'Kembali ke Riwayat' : 'Kembali'}</span>
                 </button>
-                <h3 className="text-sm font-black text-white">
+                <h3 className="text-sm font-black text-white truncate">
                   {editingId ? 'Edit Penjualan Non-Live • ' : ''}
                   {nonLiveFormStep === 1 && 'Saluran Penjualan & Petugas Kasir'}
                   {nonLiveFormStep === 2 && 'Hasil Transaksi, Ukuran & Catatan'}
                 </h3>
               </div>
+              <EditLayoutButton
+                isOwner={currentUser.isOwner}
+                onClick={() => setIsLayoutEditorOpen(true)}
+                theme="dark"
+              />
             </div>
 
             {errorMessage && (
@@ -2549,8 +2627,13 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
               {/* TAHAP 1: CHANNEL & PETUGAS */}
               {nonLiveFormStep === 1 && (
                 <div className="space-y-5">
+                  {(isFieldVisible(penjualanLayout, 'date') ||
+                    isFieldVisible(penjualanLayout, 'channel') ||
+                    isFieldVisible(penjualanLayout, 'category') ||
+                    isFieldVisible(penjualanLayout, 'paymentMethod')) && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Tanggal */}
+                    {isFieldVisible(penjualanLayout, 'date') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Tanggal Transaksi <span className="text-[#FE2C55]">*</span>
@@ -2564,8 +2647,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         required
                       />
                     </div>
+                    )}
 
                     {/* Channel Non-Live */}
+                    {isFieldVisible(penjualanLayout, 'channel') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Channel Penjualan <span className="text-[#FE2C55]">*</span>
@@ -2599,8 +2684,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         );
                       })()}
                     </div>
+                    )}
 
                     {/* Kategori Fashion */}
+                    {isFieldVisible(penjualanLayout, 'category') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Kategori Produk Fashion
@@ -2617,8 +2704,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         className="w-full px-4 py-2.5 rounded-2xl bg-[#0b0c10] border border-white/10 text-xs text-white font-medium"
                       />
                     </div>
+                    )}
 
                     {/* Metode Pembayaran */}
+                    {isFieldVisible(penjualanLayout, 'paymentMethod') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Metode Pembayaran
@@ -2639,9 +2728,12 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         className="w-full px-4 py-2.5 rounded-2xl bg-[#0b0c10] border border-white/10 text-xs text-white font-medium"
                       />
                     </div>
+                    )}
                   </div>
+                  )}
 
                   {/* Admin / Kasir yang Memproses */}
+                  {isFieldVisible(penjualanLayout, 'admins') && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="block text-xs font-bold text-zinc-300">
@@ -2671,6 +2763,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       })}
                     </div>
                   </div>
+                  )}
 
                   {activeTrainingParticipants.length > 0 && (
                     <div className="p-4 rounded-2xl bg-orange-500/10 border border-orange-500/35 space-y-3">
@@ -2790,6 +2883,7 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                   {/* Metrics Form Grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     {/* Omzet */}
+                    {isFieldVisible(penjualanLayout, 'omzet') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Total Omzet Penjualan (Rp) <span className="text-[#FE2C55]">*</span>
@@ -2801,8 +2895,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         placeholder="0"
                       />
                     </div>
+                    )}
 
                     {/* Pcs Terjual */}
+                    {isFieldVisible(penjualanLayout, 'pcsSold') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Jumlah Pcs Terjual <span className="text-[#FE2C55]">*</span>
@@ -2814,8 +2910,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         placeholder="0"
                       />
                     </div>
+                    )}
 
                     {/* Paket / Resi */}
+                    {isFieldVisible(penjualanLayout, 'packagesSold') && (
                     <div>
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Jumlah Paket / Transaksi <span className="text-[#FE2C55]">*</span>
@@ -2827,8 +2925,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         placeholder="0"
                       />
                     </div>
+                    )}
 
                     {/* Biaya Iklan Marketplace Reguler */}
+                    {isFieldVisible(penjualanLayout, 'adsUsed') && (
                     <div className="sm:col-span-3">
                       <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                         Biaya Iklan / Ads Marketplace (Opsional, jika ada)
@@ -2840,9 +2940,11 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                         placeholder="0"
                       />
                     </div>
+                    )}
                   </div>
 
                   {/* Varian Ukuran & Breakdown Size Terjual Non-Live */}
+                  {isFieldVisible(penjualanLayout, 'sizeBreakdown') && (
                   <div className="p-4 rounded-2xl bg-[#0b0c10] border border-white/10 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                       <div>
@@ -2923,8 +3025,10 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       </span>
                     </div>
                   </div>
+                  )}
 
                   {/* Catatan / No Invoice */}
+                  {isFieldVisible(penjualanLayout, 'notes') && (
                   <div>
                     <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                       Catatan / Nomor Invoice / Nama Pelanggan (Opsional)
@@ -2937,6 +3041,14 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                       className="w-full px-4 py-2.5 rounded-2xl bg-[#0b0c10] border border-white/10 text-xs text-white placeholder-zinc-500 focus:outline-hidden focus:border-emerald-400"
                     />
                   </div>
+                  )}
+
+                  <CustomLayoutFieldsInputs
+                    layout={penjualanLayout}
+                    values={customFields}
+                    onChange={setCustomFields}
+                    theme="dark"
+                  />
                 </div>
               )}
 
@@ -3220,6 +3332,12 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
                     </p>
                   </div>
                 )}
+
+                <CustomLayoutFieldsDetails
+                  layout={penjualanLayout}
+                  customFields={viewingDetailSale.customFields}
+                  theme="dark"
+                />
               </div>
             </div>
 
@@ -3276,6 +3394,18 @@ export const PenjualanView: React.FC<PenjualanViewProps> = ({
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
       />
+
+      {currentUser.isOwner && (
+        <InputLayoutEditorModal
+          isOpen={isLayoutEditorOpen}
+          onClose={() => setIsLayoutEditorOpen(false)}
+          formatKey="penjualan"
+          storeId={currentUser.storeId}
+          actorName={currentUser.name || currentUser.username || 'Owner'}
+          onSaved={(nextLayout) => setPenjualanLayout(nextLayout)}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 };

@@ -34,6 +34,10 @@ import {
   isRecordInputtedByUser,
 } from '../../utils/employeePermissions';
 import {
+  CustomLayoutFieldsDetails,
+  useStoreInputLayout,
+} from '../../components/InputLayoutManager';
+import {
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -145,6 +149,13 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
   const [detailSale, setDetailSale] = useState<SalesRecord | null>(null);
   const [detailInventory, setDetailInventory] = useState<BallInventory | null>(null);
   const [detailMeasurement, setDetailMeasurement] = useState<SteamSortirRecord | null>(null);
+
+  const [attLayout] = useStoreInputLayout(storeId, 'kehadiran');
+  const [saleLayout] = useStoreInputLayout(storeId, 'penjualan');
+  const [stokLayout] = useStoreInputLayout(storeId, 'stok');
+  const [steamLayout] = useStoreInputLayout(storeId, 'steam');
+  const [bbLayout] = useStoreInputLayout(storeId, 'bongkar_ball');
+  const [measLayout] = useStoreInputLayout(storeId, 'pengukuran');
 
   const [confirmDelete, setConfirmDelete] = useState<{
     isOpen: boolean;
@@ -301,6 +312,7 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
       .filter((m) => {
         if (activeSubTab === 'steam') return m.processType === 'steam';
         if (activeSubTab === 'bongkar_ball') return m.processType === 'bongkar_ball';
+        if (activeSubTab === 'pengukuran') return m.processType !== 'steam' && m.processType !== 'bongkar_ball';
         return true;
       })
       .filter((m) => matchPeriod(m.date))
@@ -843,6 +855,10 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
             </div>
           </div>
 
+          <div className={`px-3.5 py-2.5 rounded-xl border text-[11px] font-medium ${isDark ? 'bg-blue-950/25 border-blue-800/60 text-blue-200' : 'bg-blue-50 border-blue-200 text-blue-800'}`}>
+            Stok fisik toko hanya bertambah dari input <span className="font-bold">Data Stok &amp; Modal Ball</span> ini. Data steam, bongkar ball, dan pengukuran tidak menambah jumlah stok.
+          </div>
+
           <div className={`border rounded-2xl overflow-hidden ${isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200'}`}>
             <table className="w-full text-left border-collapse table-fixed">
               <thead>
@@ -1216,6 +1232,12 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                     </div>
                   )}
                 </div>
+
+                <CustomLayoutFieldsDetails
+                  layout={attLayout}
+                  customFields={detailAttendance.customFields}
+                  theme={theme}
+                />
               </div>
 
               <div className={`px-5 py-3.5 border-t flex items-center justify-between gap-2 ${isDark ? 'border-slate-800 bg-slate-900/70' : 'border-slate-100 bg-slate-50'}`}>
@@ -1390,6 +1412,12 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                   </div>
                 )}
               </div>
+
+              <CustomLayoutFieldsDetails
+                layout={saleLayout}
+                customFields={detailSale.customFields}
+                theme={theme}
+              />
             </div>
 
             <div className={`px-5 py-3.5 border-t flex items-center justify-between gap-2 shrink-0 ${isDark ? 'border-slate-800 bg-slate-900/70' : 'border-slate-100 bg-slate-50'}`}>
@@ -1506,7 +1534,26 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                     {(detailMeasurement.employeeNames || []).join(', ') || detailMeasurement.recordedBy || '-'}
                   </span>
                 </div>
+                {detailMeasurement.notes && (
+                  <div className="py-2">
+                    <span className={`block mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Catatan</span>
+                    <p className={`p-2 rounded-lg border ${isDark ? 'text-slate-200 bg-slate-900 border-slate-800' : 'text-slate-800 bg-slate-50 border-slate-200'}`}>
+                      {detailMeasurement.notes}
+                    </p>
+                  </div>
+                )}
               </div>
+              <CustomLayoutFieldsDetails
+                layout={
+                  detailMeasurement.processType === 'steam'
+                    ? steamLayout
+                    : detailMeasurement.processType === 'bongkar_ball'
+                    ? bbLayout
+                    : measLayout
+                }
+                customFields={detailMeasurement.customFields}
+                theme={theme}
+              />
             </div>
             <div className={`px-5 py-3.5 border-t flex justify-between ${isDark ? 'border-slate-800 bg-slate-900/70' : 'border-slate-100 bg-slate-50'}`}>
               <button
@@ -1623,6 +1670,11 @@ export const EmployeeDataViews: React.FC<EmployeeDataViewsProps> = ({
                     </div>
                   )}
                 </div>
+                <CustomLayoutFieldsDetails
+                  layout={stokLayout}
+                  customFields={detailInventory.customFields}
+                  theme={theme}
+                />
               </div>
               <div className={`px-5 py-3.5 border-t flex justify-between ${isDark ? 'border-slate-800 bg-slate-900/70' : 'border-slate-100 bg-slate-50'}`}>
                 <button

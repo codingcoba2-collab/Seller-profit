@@ -14,6 +14,17 @@ import {
   PlusCircle,
   ArrowLeft
 } from 'lucide-react';
+import {
+  CustomLayoutFieldsInputs,
+  EditLayoutButton,
+  InputLayoutEditorModal,
+  isFieldVisible,
+  useStoreInputLayout,
+} from '../components/InputLayoutManager';
+import {
+  sanitizeCustomFieldValues,
+  validateRequiredCustomFields,
+} from '../utils/inputLayout';
 
 interface TopupSaldoInputViewProps {
   currentUser: CurrentUser;
@@ -33,6 +44,9 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
   const [coinAmount, setCoinAmount] = useState<number>(500000);
   const [notes, setNotes] = useState('Topup Marketplace Ads & Koin Live');
   const [isEditing, setIsEditing] = useState<boolean>(!!editId);
+  const [topupLayout, setTopupLayout] = useStoreInputLayout(currentUser.storeId, 'topup_iklan');
+  const [isLayoutEditorOpen, setIsLayoutEditorOpen] = useState(false);
+  const [customFields, setCustomFields] = useState<Record<string, string | number>>({});
 
   // Confirmation Modal State
   const [confirmModal, setConfirmModal] = useState<{
@@ -59,6 +73,7 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
         setAdsAmount(found.adsAmount);
         setCoinAmount(found.coinAmount);
         setNotes(found.notes || '');
+        setCustomFields(found.customFields || {});
         setIsEditing(true);
       }
     }
@@ -66,10 +81,19 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (adsAmount <= 0 && coinAmount <= 0) {
+    const showAdsField = isFieldVisible(topupLayout, 'adsAmount');
+    const showCoinField = isFieldVisible(topupLayout, 'coinAmount');
+    if ((showAdsField || showCoinField) && adsAmount <= 0 && coinAmount <= 0) {
       onNotify('Masukkan nominal topup iklan atau koin!', 'error');
       return;
     }
+
+    const customErr = validateRequiredCustomFields(topupLayout, customFields);
+    if (customErr) {
+      onNotify(customErr, 'error');
+      return;
+    }
+    const sanitizedCustom = sanitizeCustomFieldValues(topupLayout, customFields);
 
     // Saldo tetap yang didapat adalah sesuai yang diinput user
     // Biaya kas keluar otomatis +10% (pajak/admin) + 1000 (biaya transaksi)
@@ -83,6 +107,7 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
       adsPaymentCost, // Total kas keluar yang dibayarkan (+10% + 1000)
       coinAmount,
       notes,
+      ...(sanitizedCustom ? { customFields: sanitizedCustom } : {}),
       createdAt: new Date().toISOString(),
     };
 
@@ -125,8 +150,23 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
     <div className="max-w-4xl mx-auto px-3 sm:px-4 py-3 sm:py-4 space-y-3.5 sm:space-y-4 text-white font-sans">
       {/* Dedicated Form Input Card */}
       <div className="bg-[#161823] p-5 sm:p-6 rounded-3xl border border-white/10 shadow-2xl space-y-4">
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+          <div className="flex items-center gap-2 min-w-0">
+            <Wallet className="w-4 h-4 text-[#25F4EE] shrink-0" />
+            <h2 className="text-sm font-black text-white truncate">
+              {isEditing ? 'Edit Top-Up Saldo Iklan & Koin' : 'Input Top-Up Saldo Iklan & Koin'}
+            </h2>
+          </div>
+          <EditLayoutButton
+            currentUser={currentUser}
+            onClick={() => setIsLayoutEditorOpen(true)}
+            variant="cyan"
+          />
+        </div>
+
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Tanggal */}
+          {isFieldVisible(topupLayout, 'date') && (
           <div>
             <label className="block text-xs font-bold text-zinc-300 mb-1.5">
               Tanggal Top-Up <span className="text-[#FE2C55]">*</span>
@@ -140,9 +180,12 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
               className="w-full bg-[#0b0c10] border border-white/10 rounded-2xl px-4 py-3 text-white text-sm focus:outline-hidden focus:border-[#25F4EE] transition"
             />
           </div>
+          )}
 
+          {(isFieldVisible(topupLayout, 'adsAmount') || isFieldVisible(topupLayout, 'coinAmount')) && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Nominal Iklan */}
+            {isFieldVisible(topupLayout, 'adsAmount') && (
             <div className="bg-[#0b0c10] p-3.5 rounded-2xl border border-white/10 space-y-2">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-[#25F4EE]">
@@ -175,7 +218,7 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
                     <span>+ Biaya Admin Transaksi:</span>
                     <span className="text-amber-400">+Rp 1.000</span>
                   </div>
-                  <div className="pt-1.5 border-t border-white/10 flex items-center justify-between">
+                  <div className="pt-1 border-t border-white/10 flex items-center justify-between">
                     <span className="font-bold text-zinc-200">Total Biaya Bayar (Kas Keluar):</span>
                     <span className="font-black text-sm text-amber-400">
                       {formatRupiah(finalAdsPaymentCostPreview)}
@@ -187,8 +230,10 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Nominal Koin */}
+            {isFieldVisible(topupLayout, 'coinAmount') && (
             <div className="bg-[#0b0c10] p-3.5 rounded-2xl border border-white/10 space-y-2">
               <label className="block text-xs font-bold text-amber-400">
                 Nominal Koin Live Reward (Rp)
@@ -204,9 +249,12 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
                 Koin saweran &amp; voucher live reward penonton
               </span>
             </div>
+            )}
           </div>
+          )}
 
           {/* Catatan */}
+          {isFieldVisible(topupLayout, 'notes') && (
           <div>
             <label className="block text-xs font-bold text-zinc-300 mb-1.5">
               Catatan / Referensi Topup
@@ -220,6 +268,14 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
               className="w-full bg-[#0b0c10] border border-white/10 rounded-2xl px-4 py-3 text-white text-sm focus:outline-hidden focus:border-[#25F4EE] transition"
             />
           </div>
+          )}
+
+          <CustomLayoutFieldsInputs
+            layout={topupLayout}
+            values={customFields}
+            onChange={setCustomFields}
+            theme="dark"
+          />
 
           {/* Tombol Simpan & Batal */}
           <div className="pt-4 flex flex-col sm:flex-row gap-3">
@@ -251,6 +307,17 @@ export const TopupSaldoInputView: React.FC<TopupSaldoInputViewProps> = ({
         confirmText={confirmModal.confirmText}
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+      />
+
+      <InputLayoutEditorModal
+        isOpen={isLayoutEditorOpen}
+        onClose={() => setIsLayoutEditorOpen(false)}
+        storeId={currentUser.storeId}
+        format="topup_iklan"
+        currentUser={currentUser}
+        theme="dark"
+        onSaved={setTopupLayout}
+        onNotify={onNotify}
       />
     </div>
   );
