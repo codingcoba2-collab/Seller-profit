@@ -30,6 +30,7 @@ import {
 import {
   evaluateSalesRewardTarget,
   formatSalesRewardTargetLabel,
+  isDateEligibleForRouletteSpin,
 } from '../utils/salesReward';
 import {
   EmployeeInputSubTab,
@@ -329,11 +330,16 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
     const claims = StorageService.getSalesRewards(storeId);
     const claimedSaleIds = new Set(claims.map((c) => c.saleId).filter((id): id is string => Boolean(id)));
     const unclaimedCount = salesList.filter(
-      (s) => !s.isDeleted && !claimedSaleIds.has(s.id)
+      (s) =>
+        !s.isDeleted &&
+        isDateEligibleForRouletteSpin(s.date) &&
+        !claimedSaleIds.has(s.id) &&
+        evaluateSalesRewardTarget({ pcsSold: s.pcsSold, omzet: s.omzet }, cfg).zone !== 'neutral'
     ).length;
     const unclaimedRewardCount = salesList.filter(
       (s) =>
         !s.isDeleted &&
+        isDateEligibleForRouletteSpin(s.date) &&
         !claimedSaleIds.has(s.id) &&
         evaluateSalesRewardTarget({ pcsSold: s.pcsSold, omzet: s.omzet }, cfg).isTargetMet
     ).length;

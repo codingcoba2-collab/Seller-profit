@@ -14,28 +14,37 @@ import {
 } from '../types';
 import { StorageService } from '../services/storage';
 import { SoundFx } from '../services/soundFx';
-import { calculateSingleEmployeeSalary } from '../utils/employeeSalary';
 import {
+  calculateSingleEmployeeSalary,
+  resolveCurrentEmployeeProfile,
+} from '../utils/employeeSalary';
+import {
+  PUNISHMENT_TARGET_TYPE_LABELS,
   PUNISHMENT_TYPE_LABELS,
   PunishmentOnlyType,
   REWARD_TYPE_LABELS,
   RewardOnlyType,
+  SALES_ROULETTE_EFFECTIVE_DATE,
   TARGET_TYPE_LABELS,
   calculateRewardRupiahAmount,
   drawWeightedSalesReward,
   evaluateSalesRewardTarget,
   formatChancePercent,
+  formatPunishmentThresholdLabel,
   formatSalesRewardTargetLabel,
   getDefaultSalesRewardConfig,
   getTotalActiveChancePercent,
   getUnclaimedSalesForRoulette,
+  isDateEligibleForRouletteSpin,
   isUserOwnerForSalesReward,
 } from '../utils/salesReward';
 import { formatDateIndo, formatNumber, formatRupiah, getTodayString } from '../utils/formatters';
 import { CommaNumberInput } from '../components/CommaNumberInput';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { RouletteResultShareModal } from '../components/RouletteResultShareModal';
 import {
   AlertTriangle,
+  ArrowLeft,
   Award,
   CheckCircle2,
   Clock3,
@@ -43,6 +52,7 @@ import {
   EyeOff,
   Flame,
   Gift,
+  Image as ImageIcon,
   Lock,
   Play,
   Plus,
@@ -50,11 +60,14 @@ import {
   Save,
   Search,
   Settings,
+  Share2,
+  ShieldCheck,
   Sparkles,
   Target,
   Trash2,
   Trophy,
   Unlock,
+  UserCheck,
   Utensils,
 } from 'lucide-react';
 
@@ -64,8 +77,9 @@ interface SalesRewardViewProps {
   onNotify: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-type RewardTab = 'spin' | 'settings' | 'history';
-type SaleListFilter = 'all' | 'unclaimed' | 'reward' | 'punishment';
+type PageMode = 'hub' | 'roulette';
+type HubTab = 'overview' | 'settings' | 'history';
+type SaleListFilter = 'eligible' | 'reward' | 'punishment' | 'neutral' | 'all';
 type HistoryOutcomeFilter = 'all' | 'reward' | 'punishment';
 
 const REWARD_WHEEL_COLORS = [
@@ -85,12 +99,14 @@ const PUNISHMENT_WHEEL_COLORS = [
   '#e11d48',
   '#dc2626',
   '#ea580c',
+  '#f43f5e',
   '#be123c',
-  '#b91c1c',
+  '#d97706',
   '#9f1239',
-  '#c2410c',
-  '#991b1b',
+  '#b91c1c',
 ];
+
+const RIM_DOT_ANGLES = Array.from({ length: 12 }, (_, i) => i * 30);
 
 function parseDecimalInput(raw: string): number {
   const normalized = raw.replace(/\s+/g, '').replace(',', '.');
@@ -123,8 +139,11 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
   const storeId = currentUser.storeId;
   const isOwner = isUserOwnerForSalesReward(currentUser);
 
-  const [activeTab, setActiveTab] = useState<RewardTab>('spin');
+  // Page 1 ('hub') vs Page 2 ('roulette' bright page)
+  const [pageMode, setPageMode] = useState<PageMode>('hub');
+  const [activeHubTab, setActiveHubTab] = useState<HubTab>('overview');
   const [settingsListTab, setSettingsListTab] = useState<SalesRewardOutcomeMode>('reward');
+
   const [config, setConfig] = useState<SalesRewardConfig>(() =>
     StorageService.getSalesRewardConfig(storeId)
   );
@@ -145,23 +164,28 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     StorageService.getSteamSortir(storeId)
   );
 
-  // Spin states ('trial' = unlimited Owner simulation without saving official claim)
+  // Non-owner can ONLY use 'sale' mode; Owner can use 'trial' | 'sale' | 'manual'
   const [spinMode, setSpinMode] = useState<'trial' | 'sale' | 'manual'>(isOwner ? 'trial' : 'sale');
-  const [saleListFilter, setSaleListFilter] = useState<SaleListFilter>('unclaimed');
+  const [saleListFilter, setSaleListFilter] = useState<SaleListFilter>('eligible');
   const [selectedSaleId, setSelectedSaleId] = useState<string>('');
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
-  const [manualDate, setManualDate] = useState<string>(getTodayString());
-  const [manualPcs, setManualPcs] = useState<number>(51);
-  const [manualOmzet, setManualOmzet] = useState<number>(2500000);
+  const [manualDate, setManualDate] = useState<string>(() => {
+    const t = getTodayString();
+    return t >= SALES_ROULETTE_EFFECTIVE_DATE ? t : SALES_ROULETTE_EFFECTIVE_DATE;
+  });
+  const [manualPcs, setManualPcs] = useState<number>(Math.max(51, config.minPcsExclusive + 5));
+  const [manualOmzet, setManualOmzet] = useState<number>(
+    Math.max(2500000, config.minOmzetTarget + 500000)
+  );
 
   const [isSpinning, setIsSpinning] = useState(false);
   const [wheelRotation, setWheelRotation] = useState(0);
   const [lastSpinResult, setLastSpinResult] = useState<(SalesRewardClaim & { isTrial?: boolean }) | null>(null);
+  const [shareModalClaim, setShareModalClaim] = useState<(SalesRewardClaim & { isTrial?: boolean }) | null>(null);
   const [trialHistory, setTrialHistory] = useState<(SalesRewardClaim & { isTrial?: boolean })[]>([]);
   const [showSettingsChances, setShowSettingsChances] = useState(false);
   const spinTimerRef = useRef<number | null>(null);
 
-  // Settings decimal text buffer so typing "0.05" or "0,05" never jumps cursor
   const [chanceDraftText, setChanceDraftText] = useState<Record<string, string>>({});
 
   // History filter
@@ -169,7 +193,6 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
   const [historyFilter, setHistoryFilter] = useState<'all' | 'pending' | 'delivered'>('all');
   const [historySearch, setHistorySearch] = useState('');
 
-  // Confirm modal
   const [confirmState, setConfirmState] = useState<{
     isOpen: boolean;
     title: string;
@@ -200,14 +223,17 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     return () => unsub();
   }, [storeId]);
 
+  // Enforce non-owner restrictions: ONLY 'sale' mode, no 'settings' tab
   useEffect(() => {
-    if (!isOwner && spinMode === 'trial') {
-      setSpinMode('sale');
+    if (!isOwner) {
+      if (spinMode !== 'sale') {
+        setSpinMode('sale');
+      }
+      if (activeHubTab === 'settings') {
+        setActiveHubTab('overview');
+      }
     }
-    if (!isOwner && activeTab === 'settings') {
-      setActiveTab('spin');
-    }
-  }, [isOwner, spinMode, activeTab]);
+  }, [isOwner, spinMode, activeHubTab]);
 
   useEffect(() => {
     return () => {
@@ -217,7 +243,16 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     };
   }, []);
 
-  const targetSummaryLabel = useMemo(() => formatSalesRewardTargetLabel(config), [config]);
+  const ownEmployeeProfile = useMemo(
+    () => resolveCurrentEmployeeProfile(currentUser),
+    [currentUser]
+  );
+
+  const rewardSummaryLabel = useMemo(() => formatSalesRewardTargetLabel(config), [config]);
+  const punishmentSummaryLabel = useMemo(
+    () => formatPunishmentThresholdLabel(config),
+    [config]
+  );
 
   const claimedSaleIdSet = useMemo(
     () => new Set(claims.map((c) => c.saleId).filter((id): id is string => Boolean(id))),
@@ -227,7 +262,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
   const allSalesSorted = useMemo(
     () =>
       sales
-        .filter((s) => !s.isDeleted)
+        .filter((s) => !s.isDeleted && isDateEligibleForRouletteSpin(s.date))
         .sort(
           (a, b) =>
             (b.date || '').localeCompare(a.date || '') ||
@@ -236,34 +271,42 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     [sales]
   );
 
-  const unclaimedSalesAll = useMemo(
-    () => getUnclaimedSalesForRoulette(sales, claims),
-    [sales, claims]
+  const salesZoneCounts = useMemo(() => {
+    let reward = 0;
+    let neutral = 0;
+    let punishment = 0;
+    let unclaimedEligible = 0;
+
+    allSalesSorted.forEach((s) => {
+      const ev = evaluateSalesRewardTarget({ pcsSold: s.pcsSold, omzet: s.omzet }, config);
+      if (ev.zone === 'reward') reward += 1;
+      else if (ev.zone === 'punishment') punishment += 1;
+      else neutral += 1;
+
+      if (ev.zone !== 'neutral' && !claimedSaleIdSet.has(s.id)) {
+        unclaimedEligible += 1;
+      }
+    });
+
+    return { reward, neutral, punishment, unclaimedEligible };
+  }, [allSalesSorted, config, claimedSaleIdSet]);
+
+  const unclaimedRouletteSales = useMemo(
+    () => getUnclaimedSalesForRoulette(sales, claims, config),
+    [sales, claims, config]
   );
 
   const filteredSalesForDropdown = useMemo(() => {
     return allSalesSorted.filter((s) => {
       const isClaimed = claimedSaleIdSet.has(s.id);
-      const evalRes = evaluateSalesRewardTarget({ pcsSold: s.pcsSold, omzet: s.omzet }, config);
-      if (saleListFilter === 'unclaimed') return !isClaimed;
-      if (saleListFilter === 'reward') return evalRes.isTargetMet;
-      if (saleListFilter === 'punishment') return !evalRes.isTargetMet;
+      const ev = evaluateSalesRewardTarget({ pcsSold: s.pcsSold, omzet: s.omzet }, config);
+      if (saleListFilter === 'eligible') return !isClaimed && ev.zone !== 'neutral';
+      if (saleListFilter === 'reward') return ev.zone === 'reward';
+      if (saleListFilter === 'punishment') return ev.zone === 'punishment';
+      if (saleListFilter === 'neutral') return ev.zone === 'neutral';
       return true;
     });
   }, [allSalesSorted, claimedSaleIdSet, config, saleListFilter]);
-
-  const eligibleSalesCount = useMemo(
-    () =>
-      allSalesSorted.filter(
-        (s) => evaluateSalesRewardTarget({ pcsSold: s.pcsSold, omzet: s.omzet }, config).isTargetMet
-      ).length,
-    [allSalesSorted, config]
-  );
-
-  const missedTargetSalesCount = useMemo(
-    () => allSalesSorted.length - eligibleSalesCount,
-    [allSalesSorted.length, eligibleSalesCount]
-  );
 
   useEffect(() => {
     if (spinMode !== 'sale') return;
@@ -282,8 +325,12 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     [allSalesSorted, selectedSaleId]
   );
 
-  // Suggest default employee when selectedSale changes
+  // Suggest default employee for Owner; non-Owner always locked to ownEmployeeProfile
   useEffect(() => {
+    if (!isOwner) {
+      setSelectedEmployeeId(ownEmployeeProfile.id);
+      return;
+    }
     if (spinMode === 'sale' && selectedSale) {
       const candidateIds = [
         ...(selectedSale.hostIds || []),
@@ -301,11 +348,15 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     } else if ((spinMode === 'manual' || spinMode === 'trial') && !selectedEmployeeId && employees.length > 0) {
       setSelectedEmployeeId(employees[0].id);
     }
-  }, [spinMode, selectedSale, employees, selectedEmployeeId]);
+  }, [isOwner, ownEmployeeProfile.id, spinMode, selectedSale, employees, selectedEmployeeId]);
 
-  const activeTargetDate = spinMode === 'sale' ? selectedSale?.date || getTodayString() : manualDate;
-  const activeSessionOmzet = spinMode === 'sale' ? selectedSale?.omzet || 0 : manualOmzet;
-  const activePcsSold = spinMode === 'sale' ? selectedSale?.pcsSold || 0 : manualPcs;
+  const effectiveSpinMode = isOwner ? spinMode : 'sale';
+  const activeTargetDate =
+    effectiveSpinMode === 'sale' ? selectedSale?.date || getTodayString() : manualDate;
+  const activeSessionOmzet =
+    effectiveSpinMode === 'sale' ? selectedSale?.omzet || 0 : manualOmzet;
+  const activePcsSold =
+    effectiveSpinMode === 'sale' ? selectedSale?.pcsSold || 0 : manualPcs;
 
   const targetEvaluation = useMemo(
     () =>
@@ -316,8 +367,10 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     [activePcsSold, activeSessionOmzet, config]
   );
 
-  const activeOutcomeMode: SalesRewardOutcomeMode = targetEvaluation.mode;
-  const isPunishmentMode = activeOutcomeMode === 'punishment';
+  const activeZone = targetEvaluation.zone; // 'reward' | 'neutral' | 'punishment'
+  const isPunishmentMode = activeZone === 'punishment';
+  const isNeutralZone = activeZone === 'neutral';
+  const activeOutcomeMode: SalesRewardOutcomeMode = isPunishmentMode ? 'punishment' : 'reward';
 
   const dailyOmzetForDate = useMemo(
     () =>
@@ -327,17 +380,18 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     [sales, activeTargetDate]
   );
 
-  const selectedEmployee = useMemo(
-    () => employees.find((e) => e.id === selectedEmployeeId) || null,
-    [employees, selectedEmployeeId]
-  );
+  // For non-Owner, recipient is strictly their own account!
+  const recipientEmployee = useMemo(() => {
+    if (!isOwner) return ownEmployeeProfile;
+    return employees.find((e) => e.id === selectedEmployeeId) || null;
+  }, [isOwner, ownEmployeeProfile, employees, selectedEmployeeId]);
 
   const dailySalaryPreview = useMemo(() => {
-    if (!selectedEmployee || !activeTargetDate) return 0;
+    if (!recipientEmployee || !activeTargetDate) return 0;
     try {
       const summary = calculateSingleEmployeeSalary(
         storeId,
-        selectedEmployee,
+        recipientEmployee,
         attendance,
         sales,
         steamSortirLogs,
@@ -347,7 +401,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     } catch {
       return 0;
     }
-  }, [storeId, selectedEmployee, attendance, sales, steamSortirLogs, activeTargetDate]);
+  }, [storeId, recipientEmployee, attendance, sales, steamSortirLogs, activeTargetDate]);
 
   const activePrizes = useMemo(
     () =>
@@ -399,28 +453,28 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     [claims]
   );
 
-  // Role Lock Gate: only block non-owner when Owner explicitly locks the menu
+  // Role Lock Gate: block non-owner when Owner locks the menu
   if (!isOwner && config.lockedForNonOwner) {
     return (
-      <div className="bg-[#111827] border border-slate-800 rounded-2xl p-6 sm:p-8 text-center space-y-4">
-        <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-950/60 border border-amber-700/60 text-amber-400 flex items-center justify-center">
+      <div className="rounded-3xl bg-gradient-to-br from-amber-50 via-white to-sky-50 border border-amber-200/80 shadow-lg p-6 sm:p-8 text-center space-y-4">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-100 border border-amber-300 text-amber-600 flex items-center justify-center shadow-sm">
           <Lock className="w-7 h-7" />
         </div>
         <div className="space-y-1.5 max-w-md mx-auto">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-950/60 border border-amber-700/50 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-[11px] font-bold uppercase tracking-wider text-amber-800">
             Menu Terkunci
           </span>
-          <h2 className="text-lg font-extrabold text-slate-100">
+          <h2 className="text-lg font-extrabold text-slate-900">
             Reward &amp; Punishment Penjualan Masih Terkunci
           </h2>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            Saat ini Owner mengunci akses menu Reward &amp; Punishment ({targetSummaryLabel}) untuk role selain Owner. Hubungi Owner jika menu perlu dibuka.
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Saat ini Owner mengunci akses menu Reward &amp; Punishment untuk role selain Owner. Hubungi Owner jika menu perlu dibuka.
           </p>
         </div>
         <button
           type="button"
           onClick={onBackToDashboard}
-          className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition cursor-pointer"
+          className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition cursor-pointer"
         >
           Kembali ke Beranda
         </button>
@@ -428,34 +482,63 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     );
   }
 
+  const openRoulettePage = () => {
+    setPageMode('roulette');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const backToHubPage = (targetTab: HubTab = 'overview') => {
+    setActiveHubTab(targetTab);
+    setPageMode('hub');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleOpenSettingsTab = () => {
     if (!isOwner) return;
     const fresh = StorageService.getSalesRewardConfig(storeId);
     setDraftConfig(fresh);
     setChanceDraftText(buildChanceDraftMap(fresh));
-    setActiveTab('settings');
+    setActiveHubTab('settings');
+    setPageMode('hub');
   };
 
-  const handleQuickSimulateOutcome = (mode: SalesRewardOutcomeMode) => {
-    const targetPcs = Math.max(0, Number(config.minPcsExclusive ?? 50));
-    const targetOmzet = Math.max(0, Number(config.minOmzetTarget ?? 2000000));
-    if (mode === 'reward') {
-      setManualPcs(targetPcs + 5);
-      setManualOmzet(Math.max(targetOmzet + 250000, 500000));
+  const handleQuickSimulateZone = (zone: 'reward' | 'neutral' | 'punishment') => {
+    const rewardPcs = Math.max(1, Number(config.minPcsExclusive ?? 50));
+    const rewardOmzet = Math.max(0, Number(config.minOmzetTarget ?? 2000000));
+    const punishPcs = Math.max(0, Number(config.maxPcsForPunishment ?? 30));
+    const punishOmzet = Math.max(0, Number(config.maxOmzetForPunishment ?? 1000000));
+
+    if (zone === 'reward') {
+      setManualPcs(rewardPcs + 5);
+      setManualOmzet(Math.max(rewardOmzet + 250000, 500000));
+    } else if (zone === 'punishment') {
+      setManualPcs(Math.max(0, punishPcs > 0 ? punishPcs - 5 : 0));
+      setManualOmzet(Math.max(0, punishOmzet > 0 ? Math.floor(punishOmzet * 0.5) : 0));
     } else {
-      setManualPcs(Math.max(0, targetPcs - 10));
-      setManualOmzet(Math.max(0, Math.floor(targetOmzet * 0.5)));
+      const midPcs = Math.max(punishPcs, Math.floor((punishPcs + rewardPcs) / 2));
+      const midOmzet = Math.max(punishOmzet, Math.floor((punishOmzet + rewardOmzet) / 2));
+      setManualPcs(midPcs <= rewardPcs ? midPcs : rewardPcs);
+      setManualOmzet(midOmzet < rewardOmzet ? midOmzet : Math.max(0, rewardOmzet - 100000));
     }
   };
 
   const handleStartSpin = () => {
     if (isSpinning) return;
-    const isTrial = isOwner && spinMode === 'trial';
+    const isTrial = isOwner && effectiveSpinMode === 'trial';
 
     if (!isTrial && !config.enabled) {
       onNotify('Fitur Reward & Punishment sedang dinonaktifkan di Setting Owner.', 'error');
       return;
     }
+
+    if (isNeutralZone) {
+      onNotify(
+        'Transaksi berada di Zona Aman (tidak memenuhi target Reward dan tidak masuk batas Punishment). Tidak ada roulette yang perlu diputar.',
+        'info'
+      );
+      return;
+    }
+
     if (activeWheelItems.length === 0) {
       onNotify(
         isPunishmentMode
@@ -465,13 +548,30 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
       );
       return;
     }
-    if (!isTrial && !selectedEmployee) {
-      onNotify('Pilih pegawai terlebih dahulu.', 'error');
+
+    if (!isTrial && !recipientEmployee) {
+      onNotify('Data pegawai penerima tidak ditemukan.', 'error');
       return;
     }
-    if (spinMode === 'sale') {
+
+    if (!isTrial && !isDateEligibleForRouletteSpin(activeTargetDate)) {
+      onNotify(
+        'Spin roulette hanya berlaku untuk transaksi mulai tanggal 7 Desember 2026.',
+        'error'
+      );
+      return;
+    }
+
+    if (effectiveSpinMode === 'sale') {
       if (!selectedSale) {
-        onNotify('Belum ada transaksi penjualan yang dipilih.', 'error');
+        onNotify('Pilih transaksi penjualan terlebih dahulu.', 'error');
+        return;
+      }
+      if (!isDateEligibleForRouletteSpin(selectedSale.date)) {
+        onNotify(
+          'Spin roulette hanya berlaku untuk penjualan sejak tanggal 7 Desember 2026.',
+          'error'
+        );
         return;
       }
       if (claimedSaleIdSet.has(selectedSale.id)) {
@@ -504,7 +604,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
     setWheelRotation(nextRotation);
     SoundFx.playProcessingSound();
 
-    const recipientName = selectedEmployee?.name || 'Simulasi Trial Owner';
+    const recipientName = recipientEmployee?.name || currentUser.name || currentUser.username || 'Pegawai';
     const calculatedAmount = calculateRewardRupiahAmount(drawn.prize, {
       dailySalaryBase: dailySalaryPreview,
       sessionOmzet: activeSessionOmzet,
@@ -515,13 +615,13 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
       id: `${isTrial ? 'trial' : activeOutcomeMode}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       storeId,
       date: activeTargetDate,
-      ...(spinMode === 'sale' && selectedSale
+      ...(effectiveSpinMode === 'sale' && selectedSale
         ? {
             saleId: selectedSale.id,
             saleChannelName: selectedSale.channelName || selectedSale.salesChannel || 'Penjualan',
           }
         : { saleChannelName: isTrial ? 'Mode Trial Owner' : 'Undian Manual' }),
-      employeeId: selectedEmployee?.id || '',
+      employeeId: recipientEmployee?.id || '',
       employeeName: recipientName,
       pcsSold: activePcsSold,
       sessionOmzet: activeSessionOmzet,
@@ -529,7 +629,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
       dailySalaryBase: dailySalaryPreview,
       outcomeMode: activeOutcomeMode,
       targetMet: targetEvaluation.isTargetMet,
-      targetSummary: targetEvaluation.summaryText,
+      targetSummary: isPunishmentMode ? punishmentSummaryLabel : rewardSummaryLabel,
       prizeId: drawn.prize.id,
       prizeLabel: drawn.prize.label,
       rewardType: drawn.prize.rewardType,
@@ -585,12 +685,8 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
       order: idx + 1,
     }));
 
-    if (cleanedPrizes.length === 0) {
-      onNotify('Minimal harus ada 1 item hadiah.', 'error');
-      return;
-    }
-    if (cleanedPunishments.length === 0) {
-      onNotify('Minimal harus ada 1 item punishment.', 'error');
+    if (cleanedPrizes.length === 0 || cleanedPunishments.length === 0) {
+      onNotify('Minimal harus ada 1 item hadiah dan 1 item punishment.', 'error');
       return;
     }
 
@@ -609,6 +705,9 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
         ...draftConfig,
         minPcsExclusive: Math.max(0, Math.floor(Number(draftConfig.minPcsExclusive ?? 50))),
         minOmzetTarget: Math.max(0, Math.round(Number(draftConfig.minOmzetTarget ?? 0))),
+        punishmentEnabled: Boolean(draftConfig.punishmentEnabled),
+        maxPcsForPunishment: Math.max(0, Math.floor(Number(draftConfig.maxPcsForPunishment ?? 30))),
+        maxOmzetForPunishment: Math.max(0, Math.round(Number(draftConfig.maxOmzetForPunishment ?? 0))),
         lockedForNonOwner: Boolean(draftConfig.lockedForNonOwner),
         prizes: cleanedPrizes,
         punishments: cleanedPunishments,
@@ -814,328 +913,292 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
 
   const draftItemsBeingEdited =
     settingsListTab === 'punishment' ? draftConfig.punishments : draftConfig.prizes;
-  const showDraftPcsField =
+
+  const showDraftRewardPcs =
     draftConfig.targetType === 'pcs' ||
     draftConfig.targetType === 'pcs_or_omzet' ||
     draftConfig.targetType === 'pcs_and_omzet';
-  const showDraftOmzetField =
+  const showDraftRewardOmzet =
     draftConfig.targetType === 'omzet' ||
     draftConfig.targetType === 'pcs_or_omzet' ||
     draftConfig.targetType === 'pcs_and_omzet';
 
-  return (
-    <div className="space-y-5">
-      {/* Header Banner */}
-      <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div
-            className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${
-              isPunishmentMode
-                ? 'bg-rose-950/60 border-rose-700/50 text-rose-400'
-                : 'bg-amber-950/60 border-amber-700/50 text-amber-400'
-            }`}
-          >
-            {isPunishmentMode ? <Flame className="w-5 h-5" /> : <Gift className="w-5 h-5" />}
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-100">
-                Reward &amp; Punishment Penjualan
-              </h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-950/70 border border-blue-700/60 text-[10px] font-bold uppercase tracking-wider text-blue-300">
-                <Target className="w-3 h-3" />
-                Target: {targetSummaryLabel}
-              </span>
-              {isOwner && (
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase tracking-wider ${
-                    config.lockedForNonOwner
-                      ? 'bg-amber-950/70 border-amber-700/60 text-amber-300'
-                      : 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300'
-                  }`}
-                >
-                  {config.lockedForNonOwner ? (
-                    <>
-                      <Lock className="w-3 h-3" /> Terkunci di Role Lain
-                    </>
-                  ) : (
-                    <>
-                      <Unlock className="w-3 h-3" /> Terbuka untuk Tim
-                    </>
-                  )}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-400 mt-1">
-              Target tercapai ({targetSummaryLabel}) memutar <strong className="text-amber-300">Roulette Hadiah</strong>; jika target tidak terpenuhi otomatis beralih ke <strong className="text-rose-300">Roulette Punishment</strong>.
-            </p>
-          </div>
-        </div>
+  const showDraftPunishPcs =
+    draftConfig.punishmentTargetType === 'pcs' ||
+    draftConfig.punishmentTargetType === 'pcs_or_omzet' ||
+    draftConfig.punishmentTargetType === 'pcs_and_omzet';
+  const showDraftPunishOmzet =
+    draftConfig.punishmentTargetType === 'omzet' ||
+    draftConfig.punishmentTargetType === 'pcs_or_omzet' ||
+    draftConfig.punishmentTargetType === 'pcs_and_omzet';
 
-        {/* Sub-tab switcher */}
-        <div className="flex items-center gap-1.5 bg-[#0B0F17] border border-slate-800 rounded-xl p-1 shrink-0 self-start sm:self-center">
-          <button
-            type="button"
-            onClick={() => setActiveTab('spin')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeTab === 'spin'
-                ? isPunishmentMode
-                  ? 'bg-rose-600 text-white'
-                  : 'bg-amber-500 text-slate-950'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Undian</span>
-          </button>
-          {isOwner && (
+  // =========================================================================
+  // PAGE 2: DEDICATED BRIGHT / CERAH ROULETTE PAGE (BOTH OWNER & NON-OWNER)
+  // =========================================================================
+  if (pageMode === 'roulette') {
+    const pageBg = isPunishmentMode
+      ? 'from-rose-50 via-orange-50/70 to-amber-50 border-rose-200'
+      : isNeutralZone
+      ? 'from-sky-50 via-white to-emerald-50 border-sky-200'
+      : 'from-amber-50 via-white to-sky-50 border-amber-200';
+
+    return (
+      <div
+        className={`rounded-3xl bg-gradient-to-br ${pageBg} border shadow-xl p-4 sm:p-6 space-y-5 text-slate-900`}
+      >
+        {/* Top Bar Page 2 */}
+        <div className="bg-white/90 backdrop-blur-sm border border-white rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={handleOpenSettingsTab}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                activeTab === 'settings'
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-400 hover:text-slate-100'
-              }`}
+              onClick={() => backToHubPage('overview')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition cursor-pointer shrink-0"
             >
-              <Settings className="w-3.5 h-3.5" />
-              <span>Setting</span>
+              <ArrowLeft className="w-4 h-4" />
+              <span>Kembali</span>
             </button>
-          )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
+                  {isPunishmentMode
+                    ? 'Roulette Punishment'
+                    : isNeutralZone
+                    ? 'Roulette Reward & Punishment'
+                    : 'Roulette Hadiah (Reward)'}
+                </h1>
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider border ${
+                    isPunishmentMode
+                      ? 'bg-rose-100 border-rose-300 text-rose-700'
+                      : isNeutralZone
+                      ? 'bg-sky-100 border-sky-300 text-sky-700'
+                      : 'bg-amber-100 border-amber-300 text-amber-800'
+                  }`}
+                >
+                  {isPunishmentMode ? 'Punishment' : isNeutralZone ? 'Zona Aman' : 'Reward'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                Reward: {rewardSummaryLabel} • Punishment: {punishmentSummaryLabel}
+              </p>
+            </div>
+          </div>
+
           <button
             type="button"
-            onClick={() => setActiveTab('history')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              activeTab === 'history'
-                ? 'bg-emerald-600 text-white'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
+            onClick={() => backToHubPage('history')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold transition cursor-pointer"
           >
             <Trophy className="w-3.5 h-3.5" />
             <span>Riwayat ({claims.length})</span>
           </button>
         </div>
-      </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4">
-          <div className="text-[11px] font-medium text-slate-400">Penjualan Tercapai / Gagal</div>
-          <div className="text-xl font-extrabold text-slate-100 font-mono-num mt-1">
-            {formatNumber(eligibleSalesCount)}{' '}
-            <span className="text-xs font-semibold text-rose-400">/ {formatNumber(missedTargetSalesCount)}</span>
-          </div>
-          <div className="text-[11px] text-amber-400 mt-0.5">
-            {formatNumber(unclaimedSalesAll.length)} sesi belum diundi
-          </div>
-        </div>
-
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4">
-          <div className="text-[11px] font-medium text-slate-400">Reward / Punishment Diundi</div>
-          <div className="text-xl font-extrabold text-cyan-400 font-mono-num mt-1">
-            {formatNumber(rewardClaimsCount)}{' '}
-            <span className="text-xs font-semibold text-rose-400">/ {formatNumber(punishmentClaimsCount)}</span>
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">
-            {pendingClaimsCount} belum selesai
-          </div>
-        </div>
-
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4">
-          <div className="text-[11px] font-medium text-slate-400">Total Nominal Hadiah</div>
-          <div className="text-xl font-extrabold text-emerald-400 font-mono-num mt-1 truncate">
-            {formatRupiah(totalCashDelivered)}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Akumulasi reward uang/%</div>
-        </div>
-
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4">
-          <div className="text-[11px] font-medium text-slate-400">Item Roulette Aktif</div>
-          <div className="text-xl font-extrabold text-amber-400 font-mono-num mt-1">
-            {activePrizes.length}{' '}
-            <span className="text-xs font-semibold text-rose-400">/ {activePunishments.length} punish</span>
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">
-            {isOwner && trialHistory.length > 0
-              ? `${formatNumber(trialHistory.length)} putaran trial`
-              : isPunishmentMode
-              ? 'Mode Punishment Aktif'
-              : 'Mode Reward Aktif'}
-          </div>
-        </div>
-      </div>
-
-      {/* TAB 1: UNDIAN & KELAYAKAN */}
-      {activeTab === 'spin' && (
+        {/* Roulette & Controls Grid (Bright / Cerah Theme) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left: Wheel & Result */}
+          {/* Left Column: Bright Roulette Wheel Stage */}
           <div
-            className={`lg:col-span-7 bg-[#111827] border rounded-2xl p-5 flex flex-col items-center justify-between gap-5 transition-colors ${
-              isPunishmentMode ? 'border-rose-800/70' : 'border-slate-800'
+            className={`lg:col-span-7 bg-white rounded-3xl border p-5 sm:p-6 shadow-lg flex flex-col items-center justify-between gap-5 ${
+              isPunishmentMode
+                ? 'border-rose-200 shadow-rose-500/10'
+                : isNeutralZone
+                ? 'border-sky-200 shadow-sky-500/10'
+                : 'border-amber-200 shadow-amber-500/10'
             }`}
           >
             <div className="w-full flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-slate-100 flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold text-slate-900 flex flex-wrap items-center gap-2">
                   {isPunishmentMode ? (
-                    <Flame className="w-4 h-4 text-rose-400" />
+                    <Flame className="w-5 h-5 text-rose-500" />
+                  ) : isNeutralZone ? (
+                    <ShieldCheck className="w-5 h-5 text-sky-600" />
                   ) : (
-                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <Sparkles className="w-5 h-5 text-amber-500" />
                   )}
                   <span>
-                    {isPunishmentMode ? 'Roda Roulette Punishment' : 'Roda Undian Hadiah (Reward)'}
+                    {isPunishmentMode
+                      ? 'Putar Roda Punishment'
+                      : isNeutralZone
+                      ? 'Status Zona Aman (Netral)'
+                      : 'Putar Roda Hadiah (Reward)'}
                   </span>
-                  {isOwner && spinMode === 'trial' && (
-                    <span className="px-2 py-0.5 rounded-md bg-cyan-950/80 border border-cyan-600/50 text-[10px] font-extrabold text-cyan-300 uppercase">
+                  {isOwner && effectiveSpinMode === 'trial' && (
+                    <span className="px-2 py-0.5 rounded-md bg-cyan-100 border border-cyan-300 text-[10px] font-extrabold text-cyan-800 uppercase">
                       Mode Trial
                     </span>
                   )}
                 </h2>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   {isPunishmentMode
-                    ? `Target (${targetSummaryLabel}) belum terpenuhi — putar roulette untuk menentukan punishment.`
-                    : `Target (${targetSummaryLabel}) terpenuhi — putar roulette untuk menentukan hadiah!`}
+                    ? 'Penjualan masuk batas Punishment — putar roda untuk menentukan hasil.'
+                    : isNeutralZone
+                    ? 'Belum mencapai target Reward, namun aman di atas batas Punishment.'
+                    : 'Selamat! Target Reward tercapai — putar roda untuk klaim hadiah.'}
                 </p>
               </div>
-              <span
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase shrink-0 border ${
-                  isPunishmentMode
-                    ? 'bg-rose-950/70 border-rose-700/60 text-rose-300'
-                    : 'bg-amber-950/70 border-amber-700/60 text-amber-300'
-                }`}
-              >
-                {isPunishmentMode ? 'Punishment' : 'Reward'}
-              </span>
             </div>
 
-            {/* Target Evaluation Status Strip */}
+            {/* 3-Zone Evaluation Card */}
             <div
-              className={`w-full rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+              className={`w-full rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
                 isPunishmentMode
-                  ? 'bg-rose-950/30 border-rose-800/60 text-rose-200'
-                  : 'bg-emerald-950/25 border-emerald-800/60 text-emerald-200'
+                  ? 'bg-rose-50 border-rose-200 text-rose-900'
+                  : isNeutralZone
+                  ? 'bg-sky-50 border-sky-200 text-sky-900'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-900'
               }`}
             >
               <div className="flex items-center gap-2">
                 {isPunishmentMode ? (
-                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                ) : isNeutralZone ? (
+                  <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0" />
                 ) : (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 )}
                 <span>
                   {isPunishmentMode ? (
                     <>
-                      <strong>Target Tidak Tercapai</strong> ({formatNumber(activePcsSold)} pcs •{' '}
-                      {formatRupiah(activeSessionOmzet)}) → Roulette berubah ke <strong>Punishment</strong>
+                      <strong>Masuk Batas Punishment</strong> ({formatNumber(activePcsSold)} pcs •{' '}
+                      {formatRupiah(activeSessionOmzet)})
+                    </>
+                  ) : isNeutralZone ? (
+                    <>
+                      <strong>Zona Aman (Netral)</strong> ({formatNumber(activePcsSold)} pcs •{' '}
+                      {formatRupiah(activeSessionOmzet)}) — Tidak ada Reward maupun Punishment
                     </>
                   ) : (
                     <>
-                      <strong>Target Tercapai</strong> ({formatNumber(activePcsSold)} pcs •{' '}
-                      {formatRupiah(activeSessionOmzet)}) → Roulette <strong>Hadiah</strong>
+                      <strong>Target Reward Tercapai</strong> ({formatNumber(activePcsSold)} pcs •{' '}
+                      {formatRupiah(activeSessionOmzet)})
                     </>
                   )}
                 </span>
               </div>
-              <span className="text-[11px] font-semibold opacity-80">Syarat: {targetSummaryLabel}</span>
+              <span className="text-[11px] font-semibold opacity-75">
+                {isPunishmentMode
+                  ? `Batas: ${punishmentSummaryLabel}`
+                  : `Target: ${rewardSummaryLabel}`}
+              </span>
             </div>
 
-            {/* Interactive SVG Wheel */}
+            {/* Playful Bright Wheel Stage */}
             <div className="relative flex flex-col items-center justify-center my-1">
               {/* Top Pointer */}
               <div className="z-20 -mb-3 flex flex-col items-center pointer-events-none">
                 <div
-                  className={`w-0 h-0 border-l-[12px] border-l-transparent border-r-[12px] border-r-transparent border-t-[22px] ${
+                  className={`w-0 h-0 border-l-[13px] border-l-transparent border-r-[13px] border-r-transparent border-t-[24px] ${
                     isPunishmentMode
-                      ? 'border-t-rose-500 drop-shadow-[0_2px_8px_rgba(244,63,94,0.85)]'
-                      : 'border-t-amber-400 drop-shadow-[0_2px_8px_rgba(245,158,11,0.8)]'
+                      ? 'border-t-rose-600 drop-shadow-[0_3px_8px_rgba(225,29,72,0.55)]'
+                      : 'border-t-amber-500 drop-shadow-[0_3px_8px_rgba(245,158,11,0.55)]'
                   }`}
                 />
               </div>
 
               <div
-                className={`relative w-[290px] h-[290px] sm:w-[320px] sm:h-[320px] rounded-full p-2 bg-slate-900 border-4 transition-colors ${
+                className={`relative w-[290px] h-[290px] sm:w-[330px] sm:h-[330px] rounded-full p-3.5 transition-all ${
                   isPunishmentMode
-                    ? 'border-rose-500/60 shadow-[0_0_35px_rgba(244,63,94,0.22)]'
-                    : 'border-amber-500/40 shadow-[0_0_35px_rgba(245,158,11,0.16)]'
+                    ? 'bg-gradient-to-br from-rose-500 via-red-600 to-orange-500 shadow-[0_14px_38px_rgba(225,29,72,0.28)]'
+                    : isNeutralZone
+                    ? 'bg-gradient-to-br from-sky-300 via-cyan-400 to-teal-400 opacity-75 shadow-[0_12px_30px_rgba(14,165,233,0.18)]'
+                    : 'bg-gradient-to-br from-amber-400 via-yellow-400 to-orange-400 shadow-[0_14px_38px_rgba(245,158,11,0.3)]'
                 }`}
               >
-                <svg
-                  viewBox="0 0 320 320"
-                  className="w-full h-full rounded-full"
-                  style={{
-                    transform: `rotate(${wheelRotation}deg)`,
-                    transition: isSpinning
-                      ? `transform ${isOwner && spinMode === 'trial' ? '2.4s' : '3.5s'} cubic-bezier(0.12, 0.86, 0.16, 1)`
-                      : 'none',
-                  }}
-                >
-                  {wheelSlices.length === 0 ? (
-                    <circle cx="160" cy="160" r="152" fill="#1e293b" />
-                  ) : (
-                    wheelSlices.map((s) => (
-                      <g key={s.prize.id}>
-                        <path
-                          d={s.pathData}
-                          fill={s.color}
-                          stroke="#0B0F17"
-                          strokeWidth="2"
-                        />
-                        <text
-                          x={s.tx}
-                          y={s.ty}
-                          fill="#ffffff"
-                          fontSize={activeWheelItems.length > 8 ? '8.5' : '10'}
-                          fontWeight="700"
-                          textAnchor="middle"
-                          dominantBaseline="middle"
-                          transform={`rotate(${s.textRotate}, ${s.tx}, ${s.ty})`}
-                          style={{ textShadow: '0 1px 3px rgba(0,0,0,0.8)' }}
-                        >
-                          {truncateLabel(s.prize.label, activeWheelItems.length > 8 ? 16 : 20)}
-                        </text>
-                      </g>
-                    ))
-                  )}
-                  <circle
-                    cx="160"
-                    cy="160"
-                    r="24"
-                    fill="#0B0F17"
-                    stroke={isPunishmentMode ? '#f43f5e' : '#f59e0b'}
-                    strokeWidth="3"
+                {/* Decorative Rim Dots */}
+                {RIM_DOT_ANGLES.map((deg) => (
+                  <span
+                    key={deg}
+                    className="absolute w-2 h-2 rounded-full bg-white/95 shadow-sm pointer-events-none"
+                    style={{
+                      top: '50%',
+                      left: '50%',
+                      transform: `translate(-50%, -50%) rotate(${deg}deg) translateY(-140px)`,
+                    }}
                   />
-                </svg>
+                ))}
 
-                {/* Center Emblem */}
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  {isPunishmentMode ? (
-                    <Flame className="w-5 h-5 text-rose-400" />
-                  ) : (
-                    <Gift className="w-5 h-5 text-amber-400" />
-                  )}
+                <div className="w-full h-full rounded-full bg-white p-1 shadow-inner relative">
+                  <svg
+                    viewBox="0 0 320 320"
+                    className="w-full h-full rounded-full"
+                    style={{
+                      transform: `rotate(${wheelRotation}deg)`,
+                      transition: isSpinning
+                        ? `transform ${
+                            isOwner && effectiveSpinMode === 'trial' ? '2.4s' : '3.5s'
+                          } cubic-bezier(0.12, 0.86, 0.16, 1)`
+                        : 'none',
+                    }}
+                  >
+                    {wheelSlices.length === 0 ? (
+                      <circle cx="160" cy="160" r="152" fill="#e2e8f0" />
+                    ) : (
+                      wheelSlices.map((s) => (
+                        <g key={s.prize.id}>
+                          <path
+                            d={s.pathData}
+                            fill={s.color}
+                            stroke="#ffffff"
+                            strokeWidth="2.5"
+                          />
+                          <text
+                            x={s.tx}
+                            y={s.ty}
+                            fill="#ffffff"
+                            fontSize={activeWheelItems.length > 8 ? '8.5' : '10'}
+                            fontWeight="800"
+                            textAnchor="middle"
+                            dominantBaseline="middle"
+                            transform={`rotate(${s.textRotate}, ${s.tx}, ${s.ty})`}
+                            style={{ textShadow: '0 1px 3px rgba(0,0,0,0.65)' }}
+                          >
+                            {truncateLabel(s.prize.label, activeWheelItems.length > 8 ? 16 : 20)}
+                          </text>
+                        </g>
+                      ))
+                    )}
+                    <circle
+                      cx="160"
+                      cy="160"
+                      r="25"
+                      fill="#ffffff"
+                      stroke={isPunishmentMode ? '#e11d48' : '#f59e0b'}
+                      strokeWidth="4"
+                    />
+                  </svg>
+
+                  {/* Center Emblem */}
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    {isPunishmentMode ? (
+                      <Flame className="w-5 h-5 text-rose-600" />
+                    ) : (
+                      <Gift className="w-5 h-5 text-amber-500" />
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Spin Result Banner */}
+            {/* Spin Result Banner (Bright Theme) */}
             {lastSpinResult && !isSpinning && (
               <div
-                className={`w-full rounded-xl border p-4 space-y-2 ${
+                className={`w-full rounded-2xl border p-4 space-y-2 shadow-sm ${
                   lastSpinResult.outcomeMode === 'punishment'
-                    ? 'border-rose-500/60 bg-rose-950/30'
+                    ? 'border-rose-300 bg-rose-50'
                     : lastSpinResult.isTrial
-                    ? 'border-cyan-500/60 bg-cyan-950/25'
-                    : 'border-amber-500/60 bg-amber-950/30'
+                    ? 'border-cyan-300 bg-cyan-50'
+                    : 'border-amber-300 bg-amber-50'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider ${
+                    className={`inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider ${
                       lastSpinResult.outcomeMode === 'punishment'
-                        ? 'text-rose-300'
+                        ? 'text-rose-700'
                         : lastSpinResult.isTrial
-                        ? 'text-cyan-300'
-                        : 'text-amber-300'
+                        ? 'text-cyan-800'
+                        : 'text-amber-800'
                     }`}
                   >
                     {lastSpinResult.outcomeMode === 'punishment' ? (
@@ -1147,36 +1210,36 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                       ? `Hasil Trial (${lastSpinResult.outcomeMode === 'punishment' ? 'Punishment' : 'Reward'})`
                       : lastSpinResult.outcomeMode === 'punishment'
                       ? 'Hasil Punishment Tersimpan!'
-                      : 'Hasil Undian Hadiah Tersimpan!'}
+                      : 'Selamat! Hadiah Tersimpan!'}
                   </span>
                   {lastSpinResult.isTrial && (
-                    <span className="px-2 py-0.5 rounded bg-cyan-900/60 text-cyan-200 text-[10px] font-bold">
+                    <span className="px-2 py-0.5 rounded-md bg-cyan-200/70 text-cyan-900 text-[10px] font-bold">
                       Putaran #{trialHistory.length}
                     </span>
                   )}
                 </div>
-                <div className="text-lg font-extrabold text-white">
+                <div className="text-lg font-extrabold text-slate-900">
                   {lastSpinResult.prizeLabel}
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
                   <span>
-                    {lastSpinResult.outcomeMode === 'punishment' ? 'Tim/Pegawai' : 'Penerima'}:{' '}
-                    <strong className="text-white">{lastSpinResult.employeeName}</strong> (
+                    {lastSpinResult.outcomeMode === 'punishment' ? 'Pegawai' : 'Penerima'}:{' '}
+                    <strong className="text-slate-900">{lastSpinResult.employeeName}</strong> (
                     {formatNumber(lastSpinResult.pcsSold)} pcs • {formatRupiah(lastSpinResult.sessionOmzet)})
                   </span>
                   {lastSpinResult.calculatedAmount > 0 ? (
                     <span
-                      className={`font-bold font-mono-num ${
-                        lastSpinResult.outcomeMode === 'punishment' ? 'text-rose-300' : 'text-emerald-400'
+                      className={`font-extrabold font-mono-num ${
+                        lastSpinResult.outcomeMode === 'punishment' ? 'text-rose-700' : 'text-emerald-700'
                       }`}
                     >
-                      {lastSpinResult.outcomeMode === 'punishment' ? 'Nominal/Denda: ' : 'Nominal: '}
+                      {lastSpinResult.outcomeMode === 'punishment' ? 'Denda/Potongan: ' : 'Nominal: '}
                       {formatRupiah(lastSpinResult.calculatedAmount)}
                     </span>
                   ) : (
                     <span
-                      className={`font-semibold inline-flex items-center gap-1 ${
-                        lastSpinResult.outcomeMode === 'punishment' ? 'text-rose-300' : 'text-amber-300'
+                      className={`font-bold inline-flex items-center gap-1 ${
+                        lastSpinResult.outcomeMode === 'punishment' ? 'text-rose-700' : 'text-amber-700'
                       }`}
                     >
                       {lastSpinResult.outcomeMode === 'punishment' ? (
@@ -1192,23 +1255,38 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                   )}
                 </div>
                 {lastSpinResult.rewardType === 'salary_percent' && (
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-slate-600">
                     Dihitung dari {lastSpinResult.rewardValue}% × Gaji hari itu (
                     {formatRupiah(lastSpinResult.dailySalaryBase)})
                   </p>
                 )}
                 {lastSpinResult.rewardType === 'session_omzet_percent' && (
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-slate-600">
                     Dihitung dari {lastSpinResult.rewardValue}% × Omzet sesi (
                     {formatRupiah(lastSpinResult.sessionOmzet)})
                   </p>
                 )}
                 {lastSpinResult.rewardType === 'daily_omzet_percent' && (
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-slate-600">
                     Dihitung dari {lastSpinResult.rewardValue}% × Omzet hari itu (
                     {formatRupiah(lastSpinResult.dailyOmzet)})
                   </p>
                 )}
+
+                <div className="pt-1 flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShareModalClaim(lastSpinResult)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold text-white shadow-sm transition cursor-pointer ${
+                      lastSpinResult.outcomeMode === 'punishment'
+                        ? 'bg-rose-600 hover:bg-rose-500'
+                        : 'bg-emerald-600 hover:bg-emerald-500'
+                    }`}
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Bagikan Foto ke Grup</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1218,21 +1296,25 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
               onClick={handleStartSpin}
               disabled={
                 isSpinning ||
+                isNeutralZone ||
                 activeWheelItems.length === 0 ||
-                (!(isOwner && spinMode === 'trial') &&
+                (!(isOwner && effectiveSpinMode === 'trial') &&
                   (!config.enabled ||
-                    !selectedEmployee ||
-                    (spinMode === 'sale' && (!selectedSale || claimedSaleIdSet.has(selectedSale.id)))))
+                    !recipientEmployee ||
+                    (effectiveSpinMode === 'sale' &&
+                      (!selectedSale || claimedSaleIdSet.has(selectedSale.id)))))
               }
-              className={`w-full py-3 px-5 rounded-xl disabled:bg-slate-800 disabled:text-slate-500 font-extrabold text-sm transition cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg ${
-                isPunishmentMode
-                  ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-500/25'
-                  : isOwner && spinMode === 'trial'
-                  ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-cyan-500/20'
-                  : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/20'
+              className={`w-full py-3.5 px-5 rounded-2xl disabled:bg-slate-200 disabled:text-slate-400 font-extrabold text-sm transition cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg ${
+                isNeutralZone
+                  ? 'bg-slate-200 text-slate-500 shadow-none'
+                  : isPunishmentMode
+                  ? 'bg-gradient-to-r from-rose-600 to-orange-500 hover:from-rose-500 hover:to-orange-400 text-white shadow-rose-500/25'
+                  : isOwner && effectiveSpinMode === 'trial'
+                  ? 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-cyan-500/25'
+                  : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-amber-500/25'
               }`}
             >
-              {isOwner && spinMode === 'trial' ? (
+              {isOwner && effectiveSpinMode === 'trial' ? (
                 <Play className={`w-4 h-4 ${isSpinning ? 'animate-spin' : ''}`} />
               ) : isPunishmentMode ? (
                 <Flame className={`w-4 h-4 ${isSpinning ? 'animate-spin' : ''}`} />
@@ -1242,13 +1324,15 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
               <span>
                 {isSpinning
                   ? isPunishmentMode
-                    ? 'Memutar Punishment...'
+                    ? 'Memutar Roulette Punishment...'
                     : 'Mengundi Hadiah...'
-                  : isOwner && spinMode === 'trial'
+                  : isNeutralZone
+                  ? 'Zona Aman — Tidak Ada Undian Reward / Punishment'
+                  : isOwner && effectiveSpinMode === 'trial'
                   ? isPunishmentMode
-                    ? 'Putar Punishment (Mode Trial Unlimited)'
-                    : 'Putar Hadiah (Mode Trial Unlimited)'
-                  : spinMode === 'sale' && selectedSale && claimedSaleIdSet.has(selectedSale.id)
+                    ? 'Putar Punishment (Mode Trial)'
+                    : 'Putar Hadiah (Mode Trial)'
+                  : effectiveSpinMode === 'sale' && selectedSale && claimedSaleIdSet.has(selectedSale.id)
                   ? 'Penjualan Ini Sudah Diundi'
                   : isPunishmentMode
                   ? 'Putar Roulette Punishment'
@@ -1257,95 +1341,115 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
             </button>
           </div>
 
-          {/* Right: Target Sale / Employee Selector & Item List */}
+          {/* Right Column: Bright Controls & Item List */}
           <div className="lg:col-span-5 space-y-4">
-            {/* Target Selection Card */}
-            <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4 space-y-4">
+            <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
+              {/* Owner sees Mode Trial | Penjualan | Manual; Non-owner ONLY sees Mode Penjualan */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-100">Mode Undian</h3>
-                <div className="flex items-center bg-[#0B0F17] border border-slate-800 rounded-lg p-0.5 text-[11px] font-semibold">
-                  {isOwner && (
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  {isOwner ? 'Mode Undian' : 'Undian Penjualan'}
+                </h3>
+                {isOwner ? (
+                  <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 text-[11px] font-bold">
                     <button
                       type="button"
                       onClick={() => setSpinMode('trial')}
-                      className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
                         spinMode === 'trial'
-                          ? 'bg-cyan-500 text-slate-950 font-bold'
-                          : 'text-slate-400 hover:text-slate-200'
+                          ? 'bg-cyan-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
                       Mode Trial
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setSpinMode('sale')}
-                    className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
-                      spinMode === 'sale'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Penjualan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSpinMode('manual')}
-                    className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
-                      spinMode === 'manual'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Manual
-                  </button>
-                </div>
-              </div>
-
-              {isOwner && spinMode === 'trial' && (
-                <div className="rounded-xl border border-cyan-800/50 bg-cyan-950/25 p-3 space-y-2.5">
-                  <p className="text-xs text-cyan-200 leading-relaxed">
-                    <strong className="text-cyan-300">Mode Trial Aktif:</strong> Owner bisa menguji roda <strong>Reward</strong> maupun <strong>Punishment</strong> terus-menerus tanpa masuk riwayat resmi.
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => handleQuickSimulateOutcome('reward')}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                        !isPunishmentMode
-                          ? 'bg-amber-500 text-slate-950 border-amber-400'
-                          : 'bg-[#0B0F17] text-amber-300 border-amber-700/50 hover:bg-amber-950/40'
+                      onClick={() => setSpinMode('sale')}
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                        spinMode === 'sale'
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Simulasi Reward
+                      Penjualan
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleQuickSimulateOutcome('punishment')}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                        isPunishmentMode
-                          ? 'bg-rose-600 text-white border-rose-500'
-                          : 'bg-[#0B0F17] text-rose-300 border-rose-700/50 hover:bg-rose-950/40'
+                      onClick={() => setSpinMode('manual')}
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                        spinMode === 'manual'
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Simulasi Punishment
+                      Manual
+                    </button>
+                  </div>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-bold">
+                    Mode Penjualan
+                  </span>
+                )}
+              </div>
+
+              {/* Owner Trial Preset Helper */}
+              {isOwner && effectiveSpinMode === 'trial' && (
+                <div className="rounded-2xl border border-cyan-200 bg-cyan-50/70 p-3 space-y-2.5">
+                  <p className="text-xs text-cyan-900 leading-relaxed">
+                    <strong>Mode Trial Owner:</strong> Uji roda <strong>Reward</strong>, <strong>Zona Aman</strong>, atau <strong>Punishment</strong> tanpa masuk riwayat resmi.
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleQuickSimulateZone('reward')}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        activeZone === 'reward'
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                          : 'bg-white text-amber-700 border-amber-200 hover:bg-amber-50'
+                      }`}
+                    >
+                      Reward
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickSimulateZone('neutral')}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        activeZone === 'neutral'
+                          ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                          : 'bg-white text-sky-700 border-sky-200 hover:bg-sky-50'
+                      }`}
+                    >
+                      Zona Aman
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickSimulateZone('punishment')}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        activeZone === 'punishment'
+                          ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                          : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
+                      }`}
+                    >
+                      Punishment
                     </button>
                   </div>
                 </div>
               )}
 
-              {spinMode === 'sale' ? (
+              {/* Sale Selector vs Manual/Trial Inputs */}
+              {effectiveSpinMode === 'sale' ? (
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-slate-300">
+                    <label className="block text-xs font-bold text-slate-700">
                       Pilih Sesi Penjualan
                     </label>
-                    <div className="flex items-center gap-1 text-[10px]">
+                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
                       {(
                         [
-                          { key: 'unclaimed', label: 'Belum Diundi' },
+                          { key: 'eligible', label: 'Siap Diundi' },
                           { key: 'reward', label: 'Reward' },
                           { key: 'punishment', label: 'Punish' },
+                          { key: 'neutral', label: 'Aman' },
                           { key: 'all', label: 'Semua' },
                         ] as { key: SaleListFilter; label: string }[]
                       ).map((f) => (
@@ -1353,10 +1457,10 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                           key={f.key}
                           type="button"
                           onClick={() => setSaleListFilter(f.key)}
-                          className={`px-2 py-0.5 rounded font-bold transition cursor-pointer ${
+                          className={`px-2 py-0.5 rounded-md font-bold transition cursor-pointer border ${
                             saleListFilter === f.key
-                              ? 'bg-slate-200 text-slate-900'
-                              : 'bg-[#0B0F17] text-slate-400 hover:text-slate-200 border border-slate-800'
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-slate-50 text-slate-600 hover:text-slate-900 border-slate-200'
                           }`}
                         >
                           {f.label}
@@ -1366,30 +1470,35 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                   </div>
 
                   {filteredSalesForDropdown.length === 0 ? (
-                    <div className="rounded-xl border border-slate-800 bg-[#0B0F17] p-3.5 text-xs text-slate-400 leading-relaxed">
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 leading-relaxed">
                       Tidak ada sesi penjualan pada filter ini. Coba pilih filter{' '}
                       <button
                         type="button"
                         onClick={() => setSaleListFilter('all')}
-                        className="text-cyan-400 underline cursor-pointer"
+                        className="text-blue-600 font-bold underline cursor-pointer"
                       >
                         Semua
-                      </button>{' '}
-                      atau gunakan mode{' '}
-                      <button
-                        type="button"
-                        onClick={() => setSpinMode('manual')}
-                        className="text-amber-400 underline cursor-pointer"
-                      >
-                        Manual
                       </button>
+                      {isOwner && (
+                        <>
+                          {' '}
+                          atau gunakan mode{' '}
+                          <button
+                            type="button"
+                            onClick={() => setSpinMode('manual')}
+                            className="text-amber-600 font-bold underline cursor-pointer"
+                          >
+                            Manual
+                          </button>
+                        </>
+                      )}
                       .
                     </div>
                   ) : (
                     <select
                       value={selectedSaleId}
                       onChange={(e) => setSelectedSaleId(e.target.value)}
-                      className="w-full rounded-xl border border-slate-700 bg-[#0B0F17] px-3 py-2.5 text-xs font-semibold text-slate-100 focus:border-blue-500 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
                     >
                       {filteredSalesForDropdown.map((s) => {
                         const isClaimed = claimedSaleIdSet.has(s.id);
@@ -1397,6 +1506,12 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                           { pcsSold: s.pcsSold, omzet: s.omzet },
                           config
                         );
+                        const zoneTag =
+                          evalSale.zone === 'reward'
+                            ? '[REWARD]'
+                            : evalSale.zone === 'punishment'
+                            ? '[PUNISH]'
+                            : '[AMAN]';
                         const teamLabel = [...(s.hostNames || []), ...(s.adminNames || [])]
                           .filter(Boolean)
                           .slice(0, 2)
@@ -1404,9 +1519,8 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                         return (
                           <option key={s.id} value={s.id}>
                             {isClaimed ? '[SUDAH] ' : ''}
-                            {evalSale.isTargetMet ? '[REWARD] ' : '[PUNISH] '}
-                            {s.date} • {s.channelName || s.salesChannel || 'Live'} • {s.pcsSold} pcs •{' '}
-                            {formatRupiah(s.omzet)}
+                            {zoneTag} {s.date} • {s.channelName || s.salesChannel || 'Live'} •{' '}
+                            {s.pcsSold} pcs • {formatRupiah(s.omzet)}
                             {teamLabel ? ` (${teamLabel})` : ''}
                           </option>
                         );
@@ -1417,29 +1531,30 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
               ) : (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                      Tanggal
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Tanggal (Sejak 7 Des 2026)
                     </label>
                     <input
                       type="date"
+                      min={SALES_ROULETTE_EFFECTIVE_DATE}
                       value={manualDate}
                       onChange={(e) => setManualDate(e.target.value)}
-                      className="w-full rounded-xl border border-slate-700 bg-[#0B0F17] px-3 py-2 text-xs font-semibold text-slate-100"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
                       Pcs Terjual
                     </label>
                     <CommaNumberInput
                       value={manualPcs}
                       onChange={setManualPcs}
                       placeholder="51"
-                      className="!bg-[#0B0F17] !border-slate-700"
+                      className="!bg-white !border-slate-300 !text-slate-900 !placeholder-slate-400 focus:!border-blue-500 focus:!ring-blue-500"
                     />
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
                       Omzet Sesi (Evaluasi Target &amp; % Omzet)
                     </label>
                     <CommaNumberInput
@@ -1447,21 +1562,36 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                       onChange={setManualOmzet}
                       prefix="Rp"
                       placeholder="0"
-                      className="!bg-[#0B0F17] !border-slate-700"
+                      className="!bg-white !border-slate-300 !text-slate-900 !placeholder-slate-400 focus:!border-blue-500 focus:!ring-blue-500"
                     />
                   </div>
                 </div>
               )}
 
-              {/* Recipient Employee */}
+              {/* Recipient Employee: Owner can pick; Non-Owner strictly locked to own account */}
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  {isPunishmentMode ? 'Pegawai / Host Terkait' : 'Pegawai Penerima Hadiah'}{' '}
-                  {isOwner && spinMode === 'trial' ? '(Opsional saat Trial)' : ''}
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  {isOwner
+                    ? isPunishmentMode
+                      ? 'Pegawai / Host Terkait'
+                      : 'Pegawai Penerima Hadiah'
+                    : 'Akun Penerima (Otomatis Akun Anda)'}
                 </label>
-                {employees.length === 0 ? (
-                  <div className="text-xs text-slate-400">
-                    {isOwner && spinMode === 'trial'
+                {!isOwner ? (
+                  <div className="w-full rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <UserCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                      <span className="text-xs font-extrabold text-slate-900 truncate">
+                        {ownEmployeeProfile.name}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-bold text-blue-700 uppercase shrink-0">
+                      Akun Sendiri
+                    </span>
+                  </div>
+                ) : employees.length === 0 ? (
+                  <div className="text-xs text-slate-500">
+                    {effectiveSpinMode === 'trial'
                       ? 'Menggunakan simulasi Owner karena belum ada pegawai terdaftar.'
                       : 'Belum ada data pegawai di toko ini.'}
                   </div>
@@ -1469,7 +1599,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                   <select
                     value={selectedEmployeeId}
                     onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-700 bg-[#0B0F17] px-3 py-2.5 text-xs font-semibold text-slate-100 focus:border-blue-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
                   >
                     {employees.map((emp) => (
                       <option key={emp.id} value={emp.id}>
@@ -1481,22 +1611,22 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
               </div>
 
               {/* Calculation Reference Box */}
-              <div className="rounded-xl border border-slate-800 bg-[#0B0F17] p-3 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between text-slate-400">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between text-slate-600">
                   <span>Basis Gaji {formatDateIndo(activeTargetDate)}:</span>
-                  <span className="font-bold text-cyan-400 font-mono-num">
+                  <span className="font-extrabold text-blue-700 font-mono-num">
                     {formatRupiah(dailySalaryPreview)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-slate-400">
+                <div className="flex items-center justify-between text-slate-600">
                   <span>Omzet Sesi:</span>
-                  <span className="font-bold text-slate-200 font-mono-num">
+                  <span className="font-bold text-slate-900 font-mono-num">
                     {formatRupiah(activeSessionOmzet)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-slate-400">
+                <div className="flex items-center justify-between text-slate-600">
                   <span>Total Omzet Hari Itu:</span>
-                  <span className="font-bold text-emerald-400 font-mono-num">
+                  <span className="font-extrabold text-emerald-700 font-mono-num">
                     {formatRupiah(Math.max(dailyOmzetForDate, activeSessionOmzet))}
                   </span>
                 </div>
@@ -1504,10 +1634,10 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
             </div>
 
             {/* Session Trial Log (Owner only) */}
-            {isOwner && spinMode === 'trial' && trialHistory.length > 0 && (
-              <div className="bg-[#111827] border border-cyan-800/50 rounded-2xl p-4 space-y-3">
+            {isOwner && effectiveSpinMode === 'trial' && trialHistory.length > 0 && (
+              <div className="bg-white border border-cyan-200 rounded-3xl p-4 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-cyan-800">
                     Hasil Putaran Trial ({trialHistory.length}x)
                   </h3>
                   <button
@@ -1516,34 +1646,34 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                       setTrialHistory([]);
                       if (lastSpinResult?.isTrial) setLastSpinResult(null);
                     }}
-                    className="text-[11px] font-semibold text-slate-400 hover:text-rose-400 cursor-pointer"
+                    className="text-[11px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer"
                   >
                     Reset Trial
                   </button>
                 </div>
-                <div className="divide-y divide-slate-800/80 max-h-[180px] overflow-y-auto pr-1">
+                <div className="divide-y divide-slate-100 max-h-[180px] overflow-y-auto pr-1">
                   {trialHistory.map((item, idx) => (
                     <div
                       key={item.id}
                       className="py-2 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0 flex items-center gap-1.5">
-                        <span className="text-slate-500 font-mono-num">
+                        <span className="text-slate-400 font-mono-num">
                           #{trialHistory.length - idx}
                         </span>
                         <span
                           className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
                             item.outcomeMode === 'punishment'
-                              ? 'bg-rose-950/70 text-rose-300 border border-rose-800/60'
-                              : 'bg-amber-950/70 text-amber-300 border border-amber-800/60'
+                              ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-200'
                           }`}
                         >
                           {item.outcomeMode === 'punishment' ? 'Punish' : 'Reward'}
                         </span>
-                        <span className="font-semibold text-slate-100 truncate">{item.prizeLabel}</span>
+                        <span className="font-semibold text-slate-800 truncate">{item.prizeLabel}</span>
                       </div>
                       {item.calculatedAmount > 0 && (
-                        <span className="text-emerald-400 font-mono-num font-bold text-[11px] shrink-0">
+                        <span className="text-emerald-700 font-mono-num font-bold text-[11px] shrink-0">
                           {formatRupiah(item.calculatedAmount)}
                         </span>
                       )}
@@ -1555,14 +1685,14 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
 
             {/* Active Roulette Item List Preview (CHANCES STRICTLY HIDDEN) */}
             <div
-              className={`bg-[#111827] border rounded-2xl p-4 space-y-3 ${
-                isPunishmentMode ? 'border-rose-800/60' : 'border-slate-800'
+              className={`bg-white border rounded-3xl p-4 sm:p-5 shadow-sm space-y-3 ${
+                isPunishmentMode ? 'border-rose-200' : 'border-slate-200'
               }`}
             >
               <div className="flex items-center justify-between">
                 <h3
-                  className={`text-xs font-bold uppercase tracking-wider ${
-                    isPunishmentMode ? 'text-rose-300' : 'text-slate-300'
+                  className={`text-xs font-extrabold uppercase tracking-wider ${
+                    isPunishmentMode ? 'text-rose-700' : 'text-slate-700'
                   }`}
                 >
                   {isPunishmentMode
@@ -1576,28 +1706,28 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                       setSettingsListTab(activeOutcomeMode);
                       handleOpenSettingsTab();
                     }}
-                    className="text-[11px] font-semibold text-blue-400 hover:underline cursor-pointer"
+                    className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer"
                   >
                     {isPunishmentMode ? 'Edit Punishment' : 'Edit Hadiah'}
                   </button>
                 )}
               </div>
-              <div className="divide-y divide-slate-800/80 max-h-[300px] overflow-y-auto pr-1">
+              <div className="divide-y divide-slate-100 max-h-[280px] overflow-y-auto pr-1">
                 {activeWheelItems.map((p, idx) => (
                   <div
                     key={p.id}
                     className="py-2 flex items-center justify-between gap-2 text-xs"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        className="w-3 h-3 rounded-full shrink-0 shadow-xs"
                         style={{
                           backgroundColor: isPunishmentMode
                             ? activeWheelColors[idx % activeWheelColors.length]
                             : p.color || activeWheelColors[idx % activeWheelColors.length],
                         }}
                       />
-                      <span className="font-semibold text-slate-200 truncate">{p.label}</span>
+                      <span className="font-semibold text-slate-800 truncate">{p.label}</span>
                     </div>
                   </div>
                 ))}
@@ -1605,25 +1735,234 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
             </div>
           </div>
         </div>
+
+        <RouletteResultShareModal
+          isOpen={Boolean(shareModalClaim)}
+          onClose={() => setShareModalClaim(null)}
+          claim={shareModalClaim}
+          storeName={currentUser.storeName || 'Seller Profit'}
+          onNotify={onNotify}
+        />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // PAGE 1: BRIGHT & LIVELY REWARD HUB (OVERVIEW, SETTINGS [OWNER], HISTORY)
+  // =========================================================================
+  return (
+    <div className="rounded-3xl bg-gradient-to-br from-amber-50/90 via-white to-sky-50/90 border border-amber-200/80 shadow-xl p-4 sm:p-6 space-y-5 text-slate-900">
+      {/* Header Banner */}
+      <div className="bg-white/95 border border-amber-100 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-md shadow-amber-500/20 flex items-center justify-center shrink-0">
+            <Gift className="w-6 h-6" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                Reward &amp; Punishment Penjualan
+              </h1>
+              {isOwner && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border text-[10px] font-bold uppercase tracking-wider ${
+                    config.lockedForNonOwner
+                      ? 'bg-amber-50 border-amber-300 text-amber-800'
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                  }`}
+                >
+                  {config.lockedForNonOwner ? (
+                    <>
+                      <Lock className="w-3 h-3" /> Terkunci di Role Lain
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3 h-3" /> Terbuka untuk Tim
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              Target Reward (<strong className="text-amber-700">{rewardSummaryLabel}</strong>) • Batas Punishment (<strong className="text-rose-600">{punishmentSummaryLabel}</strong>). Di antara keduanya adalah Zona Aman.
+            </p>
+          </div>
+        </div>
+
+        {/* Sub-tab switcher */}
+        <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-xl p-1 shrink-0 self-start sm:self-center">
+          <button
+            type="button"
+            onClick={() => setActiveHubTab('overview')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              activeHubTab === 'overview'
+                ? 'bg-amber-500 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Ringkasan</span>
+          </button>
+          {isOwner && (
+            <button
+              type="button"
+              onClick={handleOpenSettingsTab}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                activeHubTab === 'settings'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Setting</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setActiveHubTab('history')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              activeHubTab === 'history'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>Riwayat ({claims.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-amber-200/80 rounded-2xl p-4 shadow-sm">
+          <div className="text-[11px] font-bold text-amber-700">Target Reward Tercapai</div>
+          <div className="text-xl font-extrabold text-slate-900 font-mono-num mt-1">
+            {formatNumber(salesZoneCounts.reward)} sesi
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {formatNumber(salesZoneCounts.unclaimedEligible)} siap diundi total
+          </div>
+        </div>
+
+        <div className="bg-white border border-sky-200/80 rounded-2xl p-4 shadow-sm">
+          <div className="text-[11px] font-bold text-sky-700">Zona Aman / Punishment</div>
+          <div className="text-xl font-extrabold text-slate-900 font-mono-num mt-1">
+            {formatNumber(salesZoneCounts.neutral)}{' '}
+            <span className="text-xs font-bold text-rose-600">/ {formatNumber(salesZoneCounts.punishment)} punish</span>
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Zona aman bebas undian</div>
+        </div>
+
+        <div className="bg-white border border-emerald-200/80 rounded-2xl p-4 shadow-sm">
+          <div className="text-[11px] font-bold text-emerald-700">Total Nominal Hadiah</div>
+          <div className="text-xl font-extrabold text-emerald-700 font-mono-num mt-1 truncate">
+            {formatRupiah(totalCashDelivered)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {rewardClaimsCount} reward • {punishmentClaimsCount} punishment
+          </div>
+        </div>
+
+        <div className="bg-white border border-violet-200/80 rounded-2xl p-4 shadow-sm">
+          <div className="text-[11px] font-bold text-violet-700">Status Undian</div>
+          <div className="text-xl font-extrabold text-slate-900 font-mono-num mt-1">
+            {activePrizes.length} hadiah{' '}
+            <span className="text-xs font-bold text-rose-600">/ {activePunishments.length} punish</span>
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {pendingClaimsCount} belum selesai
+          </div>
+        </div>
+      </div>
+
+      {/* TAB 1: RINGKASAN + SPIN NOW HERO CTA */}
+      {activeHubTab === 'overview' && (
+        <div className="space-y-4">
+          {/* Prominent Spin Now Hero Card */}
+          <div className="bg-gradient-to-r from-amber-400 via-orange-400 to-rose-400 rounded-3xl p-[2px] shadow-lg shadow-amber-500/15">
+            <div className="bg-white rounded-[22px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
+              <div className="space-y-3 max-w-2xl">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-100 text-amber-800 text-xs font-extrabold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Roulette Reward &amp; Punishment</span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight">
+                  Siap Putar Roulette Penjualan?
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                  {isOwner
+                    ? 'Masuk ke halaman Roulette bertema cerah untuk memutar undian dari data penjualan, input manual, atau Mode Trial Owner.'
+                    : 'Masuk ke halaman Roulette bertema cerah untuk memutar undian dari sesi penjualan Anda sesuai akun masing-masing.'}
+                </p>
+
+                {/* 3 Zone Rule Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2">
+                    <div className="text-[10px] font-extrabold uppercase text-amber-800">
+                      1. Target Reward
+                    </div>
+                    <div className="text-xs font-bold text-slate-900 mt-0.5">
+                      {rewardSummaryLabel}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-sky-50 border border-sky-200 px-3 py-2">
+                    <div className="text-[10px] font-extrabold uppercase text-sky-800">
+                      2. Zona Aman
+                    </div>
+                    <div className="text-xs font-bold text-slate-900 mt-0.5">
+                      Di antara target &amp; batas
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2">
+                    <div className="text-[10px] font-extrabold uppercase text-rose-700">
+                      3. Batas Punishment
+                    </div>
+                    <div className="text-xs font-bold text-slate-900 mt-0.5">
+                      {punishmentSummaryLabel}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={openRoulettePage}
+                  className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:via-orange-400 hover:to-rose-400 text-white font-extrabold text-base shadow-lg shadow-orange-500/25 transition transform hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <Play className="w-5 h-5 fill-current" />
+                  <span>Spin Now</span>
+                </button>
+                <span className="text-[11px] font-semibold text-slate-500 text-center sm:text-right">
+                  {unclaimedRouletteSales.length > 0
+                    ? `${formatNumber(unclaimedRouletteSales.length)} sesi menunggu diundi (sejak 7 Des 2026)`
+                    : isOwner
+                    ? 'Berlaku sejak 7 Des 2026 • Tersedia Mode Trial'
+                    : 'Berlaku sejak 7 Des 2026'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* TAB 2: SETTING TARGET, LOCK/UNLOCK, HADIAH & PUNISHMENT (KHUSUS OWNER) */}
-      {isOwner && activeTab === 'settings' && (
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
+      {isOwner && activeHubTab === 'settings' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
             <div>
-              <h2 className="text-base font-extrabold text-slate-100">
-                Setting Target, Akses Menu, Hadiah &amp; Punishment
+              <h2 className="text-base font-extrabold text-slate-900">
+                Setting Target Reward, Batas Punishment &amp; Akses Menu
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Atur kunci akses role lain, jenis target (pcs / omzet), daftar hadiah, punishment, serta persentase chance.
+              <p className="text-xs text-slate-500 mt-0.5">
+                Target Reward dan batas Punishment diatur terpisah agar ada Zona Aman di antaranya.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowSettingsChances((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-700/60 bg-amber-950/40 hover:bg-amber-950/70 text-amber-300 text-xs font-semibold transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold transition cursor-pointer"
               >
                 {showSettingsChances ? (
                   <>
@@ -1640,7 +1979,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
               <button
                 type="button"
                 onClick={handleResetDefaultSettings}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 text-xs font-semibold transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>
@@ -1652,7 +1991,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
               <button
                 type="button"
                 onClick={handleSaveSettings}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition cursor-pointer shadow-sm"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>Simpan Pengaturan</span>
@@ -1660,22 +1999,22 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
             </div>
           </div>
 
-          {/* Lock/Unlock & Status Controls (Owner-Only) */}
+          {/* Lock/Unlock & Status Controls */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl border border-slate-800 bg-[#0B0F17] p-3.5 flex items-center justify-between gap-3">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                   {draftConfig.lockedForNonOwner ? (
-                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    <Lock className="w-3.5 h-3.5 text-amber-600" />
                   ) : (
-                    <Unlock className="w-3.5 h-3.5 text-emerald-400" />
+                    <Unlock className="w-3.5 h-3.5 text-emerald-600" />
                   )}
                   <span>Kunci Menu untuk Role Lain (Lock / Unlock)</span>
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
+                <div className="text-[11px] text-slate-600 mt-0.5">
                   {draftConfig.lockedForNonOwner
                     ? 'Terkunci: hanya Owner yang bisa membuka menu ini.'
-                    : 'Terbuka: tim bisa memutar undian (chance & setting tetap tersembunyi).'}
+                    : 'Terbuka: tim bisa spin penjualan lewat akun masing-masing (chance & setting tetap tersembunyi).'}
                 </div>
               </div>
               <button
@@ -1686,9 +2025,9 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                     lockedForNonOwner: !prev.lockedForNonOwner,
                   }))
                 }
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 inline-flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 inline-flex items-center gap-1.5 ${
                   draftConfig.lockedForNonOwner
-                    ? 'bg-amber-600 text-slate-950'
+                    ? 'bg-amber-500 text-white'
                     : 'bg-emerald-600 text-white'
                 }`}
               >
@@ -1704,10 +2043,10 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
               </button>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-[#0B0F17] p-3.5 flex items-center justify-between gap-3">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-bold text-slate-200">Status Fitur Undian</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
+                <div className="text-xs font-extrabold text-slate-900">Status Fitur Undian</div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
                   Aktifkan atau jeda undian Reward &amp; Punishment
                 </div>
               </div>
@@ -1716,10 +2055,10 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                 onClick={() =>
                   setDraftConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
                 }
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer shrink-0 ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
                   draftConfig.enabled
                     ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-700 text-slate-300'
+                    : 'bg-slate-400 text-white'
                 }`}
               >
                 {draftConfig.enabled ? 'Aktif' : 'Nonaktif'}
@@ -1727,27 +2066,23 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
             </div>
           </div>
 
-          {/* Target Criteria Builder */}
-          <div className="rounded-xl border border-slate-800 bg-[#0B0F17] p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                  <Target className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Aturan Target Penjualan (Penentu Reward vs Punishment)</span>
+          {/* Separate Target Builders: Reward vs Punishment */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* 1. Target REWARD */}
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
+                  <Target className="w-4 h-4 text-amber-600" />
+                  <span>1. Aturan Target REWARD</span>
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Jika transaksi memenuhi target → Roulette Hadiah. Jika tidak memenuhi → Roulette Punishment.
-                </div>
+                <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900">
+                  {formatSalesRewardTargetLabel(draftConfig)}
+                </span>
               </div>
-              <span className="px-2.5 py-1 rounded-lg bg-cyan-950/60 border border-cyan-700/50 text-[11px] font-bold text-cyan-300">
-                {formatSalesRewardTargetLabel(draftConfig)}
-              </span>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                  Dasar Evaluasi Target
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Dasar Evaluasi Reward
                 </label>
                 <select
                   value={draftConfig.targetType}
@@ -1757,7 +2092,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                       targetType: e.target.value as SalesRewardTargetType,
                     }))
                   }
-                  className="w-full rounded-xl border border-slate-700 bg-[#111827] px-3 py-2 text-xs font-semibold text-slate-100 focus:border-blue-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-amber-500 focus:outline-none"
                 >
                   {(Object.keys(TARGET_TYPE_LABELS) as SalesRewardTargetType[]).map((t) => (
                     <option key={t} value={t}>
@@ -1767,56 +2102,156 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                 </select>
               </div>
 
-              {showDraftPcsField && (
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                    Minimal Pcs Terjual (&gt; Pcs)
-                  </label>
-                  <CommaNumberInput
-                    value={draftConfig.minPcsExclusive}
-                    onChange={(val) =>
-                      setDraftConfig((prev) => ({
-                        ...prev,
-                        minPcsExclusive: Math.max(0, Math.floor(val)),
-                      }))
-                    }
-                    suffix="pcs"
-                    className="!bg-[#111827] !border-slate-700"
-                  />
-                </div>
-              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {showDraftRewardPcs && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Reward Jika Pcs &gt;
+                    </label>
+                    <CommaNumberInput
+                      value={draftConfig.minPcsExclusive}
+                      onChange={(val) =>
+                        setDraftConfig((prev) => ({
+                          ...prev,
+                          minPcsExclusive: Math.max(0, Math.floor(val)),
+                        }))
+                      }
+                      suffix="pcs"
+                      className="!bg-white !border-slate-300 !text-slate-900 focus:!border-amber-500 focus:!ring-amber-500"
+                    />
+                  </div>
+                )}
 
-              {showDraftOmzetField && (
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                    Target Omzet Sesi (&gt;= Rp)
-                  </label>
-                  <CommaNumberInput
-                    value={draftConfig.minOmzetTarget}
-                    onChange={(val) =>
-                      setDraftConfig((prev) => ({
-                        ...prev,
-                        minOmzetTarget: Math.max(0, val),
-                      }))
-                    }
-                    prefix="Rp"
-                    className="!bg-[#111827] !border-slate-700"
-                  />
+                {showDraftRewardOmzet && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Reward Jika Omzet &gt;=
+                    </label>
+                    <CommaNumberInput
+                      value={draftConfig.minOmzetTarget}
+                      onChange={(val) =>
+                        setDraftConfig((prev) => ({
+                          ...prev,
+                          minOmzetTarget: Math.max(0, val),
+                        }))
+                      }
+                      prefix="Rp"
+                      className="!bg-white !border-slate-300 !text-slate-900 focus:!border-amber-500 focus:!ring-amber-500"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 2. Batas PUNISHMENT (Terpisah) */}
+            <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-rose-900 flex items-center gap-1.5">
+                  <Flame className="w-4 h-4 text-rose-600" />
+                  <span>2. Aturan Batas PUNISHMENT (Terpisah)</span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      punishmentEnabled: !prev.punishmentEnabled,
+                    }))
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    draftConfig.punishmentEnabled
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-slate-300 text-slate-700'
+                  }`}
+                >
+                  {draftConfig.punishmentEnabled ? 'Punishment Aktif' : 'Punishment Nonaktif'}
+                </button>
+              </div>
+
+              {draftConfig.punishmentEnabled ? (
+                <>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Dasar Evaluasi Punishment ({formatPunishmentThresholdLabel(draftConfig)})
+                    </label>
+                    <select
+                      value={draftConfig.punishmentTargetType}
+                      onChange={(e) =>
+                        setDraftConfig((prev) => ({
+                          ...prev,
+                          punishmentTargetType: e.target.value as SalesRewardTargetType,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-rose-500 focus:outline-none"
+                    >
+                      {(Object.keys(PUNISHMENT_TARGET_TYPE_LABELS) as SalesRewardTargetType[]).map(
+                        (t) => (
+                          <option key={t} value={t}>
+                            {PUNISHMENT_TARGET_TYPE_LABELS[t]}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {showDraftPunishPcs && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Punishment Jika Pcs &lt;
+                        </label>
+                        <CommaNumberInput
+                          value={draftConfig.maxPcsForPunishment}
+                          onChange={(val) =>
+                            setDraftConfig((prev) => ({
+                              ...prev,
+                              maxPcsForPunishment: Math.max(0, Math.floor(val)),
+                            }))
+                          }
+                          suffix="pcs"
+                          className="!bg-white !border-slate-300 !text-slate-900 focus:!border-rose-500 focus:!ring-rose-500"
+                        />
+                      </div>
+                    )}
+
+                    {showDraftPunishOmzet && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Punishment Jika Omzet &lt;
+                        </label>
+                        <CommaNumberInput
+                          value={draftConfig.maxOmzetForPunishment}
+                          onChange={(val) =>
+                            setDraftConfig((prev) => ({
+                              ...prev,
+                              maxOmzetForPunishment: Math.max(0, val),
+                            }))
+                          }
+                          prefix="Rp"
+                          className="!bg-white !border-slate-300 !text-slate-900 focus:!border-rose-500 focus:!ring-rose-500"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-slate-600 leading-relaxed pt-1">
+                  Punishment sedang dimatikan. Penjualan yang tidak mencapai target Reward tidak akan mendapat punishment.
+                </p>
               )}
             </div>
           </div>
 
           {/* Switcher between Hadiah & Punishment Editor */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-1.5 bg-[#0B0F17] border border-slate-800 rounded-xl p-1">
+            <div className="flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-xl p-1">
               <button
                 type="button"
                 onClick={() => setSettingsListTab('reward')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                   settingsListTab === 'reward'
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? 'bg-amber-500 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Gift className="w-3.5 h-3.5" />
@@ -1827,8 +2262,8 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                 onClick={() => setSettingsListTab('punishment')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                   settingsListTab === 'punishment'
-                    ? 'bg-rose-600 text-white'
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? 'bg-rose-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Flame className="w-3.5 h-3.5" />
@@ -1837,15 +2272,15 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
             </div>
 
             <div className="flex items-center gap-3">
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-slate-600">
                 Total Chance:{' '}
                 <span
                   className={`font-extrabold font-mono-num ${
                     (settingsListTab === 'punishment'
                       ? draftTotalPunishmentChance
                       : draftTotalRewardChance) > 0
-                      ? 'text-amber-300'
-                      : 'text-rose-400'
+                      ? 'text-amber-700'
+                      : 'text-rose-600'
                   }`}
                 >
                   {showSettingsChances
@@ -1863,8 +2298,8 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                 onClick={() => handleAddDraftItem(settingsListTab)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
                   settingsListTab === 'punishment'
-                    ? 'bg-rose-600/20 border-rose-600/40 hover:bg-rose-600/30 text-rose-300'
-                    : 'bg-emerald-600/20 border-emerald-600/40 hover:bg-emerald-600/30 text-emerald-300'
+                    ? 'bg-rose-50 border-rose-200 hover:bg-rose-100 text-rose-700'
+                    : 'bg-emerald-50 border-emerald-200 hover:bg-emerald-100 text-emerald-700'
                 }`}
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1898,15 +2333,15 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
               return (
                 <div
                   key={item.id}
-                  className={`rounded-xl border p-3.5 transition ${
+                  className={`rounded-2xl border p-3.5 transition ${
                     item.isActive
-                      ? 'bg-[#0B0F17] border-slate-800'
-                      : 'bg-[#0B0F17]/50 border-slate-800/50 opacity-65'
+                      ? 'bg-slate-50 border-slate-200'
+                      : 'bg-slate-50/50 border-slate-200/60 opacity-60'
                   }`}
                 >
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                     <div className="md:col-span-4">
-                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         #{idx + 1} {isPunishTab ? 'Nama Punishment' : 'Nama Hadiah'}
                       </label>
                       <input
@@ -1922,12 +2357,12 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                             ? 'Contoh: Beresin studio live'
                             : 'Contoh: 10% penghasilan hari ini (gaji)'
                         }
-                        className="w-full rounded-xl border border-slate-700 bg-[#111827] px-3 py-2 text-xs font-semibold text-slate-100 focus:border-blue-500 focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
                       />
                     </div>
 
                     <div className="md:col-span-3">
-                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         {isPunishTab ? 'Tipe Punishment' : 'Tipe Hadiah'}
                       </label>
                       <select
@@ -1941,7 +2376,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                             rewardType: e.target.value as SalesRewardType,
                           })
                         }
-                        className="w-full rounded-xl border border-slate-700 bg-[#111827] px-2.5 py-2 text-xs font-semibold text-slate-100 focus:border-blue-500 focus:outline-none"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
                       >
                         {typeKeys.map((t) => (
                           <option key={t} value={t}>
@@ -1952,7 +2387,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                     </div>
 
                     <div className="md:col-span-2">
-                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         {isPercentType
                           ? 'Persentase (%)'
                           : isNominalNeeded
@@ -1969,7 +2404,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                               value: parseDecimalInput(e.target.value),
                             })
                           }
-                          className="w-full rounded-xl border border-slate-700 bg-[#111827] px-3 py-2 text-xs font-semibold text-slate-100 focus:border-blue-500 focus:outline-none"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
                         />
                       ) : (
                         <CommaNumberInput
@@ -1978,13 +2413,13 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                             handleUpdateDraftItem(settingsListTab, item.id, { value: val })
                           }
                           prefix="Rp"
-                          className="!bg-[#111827] !border-slate-700 !py-2"
+                          className="!bg-white !border-slate-300 !text-slate-900 !py-2 focus:!border-blue-500 focus:!ring-blue-500"
                         />
                       )}
                     </div>
 
                     <div className="md:col-span-2">
-                      <label className="block text-[11px] font-semibold text-amber-300 mb-1">
+                      <label className="block text-[11px] font-bold text-amber-700 mb-1">
                         Chance (%)
                       </label>
                       {showSettingsChances ? (
@@ -2001,9 +2436,9 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                               });
                             }}
                             placeholder="10"
-                            className="w-full rounded-xl border border-slate-700 bg-[#111827] pl-3 pr-7 py-2 text-xs font-bold text-amber-300 font-mono-num focus:border-amber-500 focus:outline-none"
+                            className="w-full rounded-xl border border-amber-300 bg-white pl-3 pr-7 py-2 text-xs font-bold text-amber-800 font-mono-num focus:border-amber-500 focus:outline-none"
                           />
-                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 pointer-events-none">
+                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-500 pointer-events-none">
                             %
                           </span>
                         </div>
@@ -2011,7 +2446,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setShowSettingsChances(true)}
-                          className="w-full rounded-xl border border-slate-700 bg-[#111827] px-3 py-2 text-xs font-bold text-slate-400 hover:text-amber-300 font-mono-num text-left flex items-center justify-between cursor-pointer"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-500 hover:text-amber-700 font-mono-num text-left flex items-center justify-between cursor-pointer"
                         >
                           <span>••• %</span>
                           <Eye className="w-3.5 h-3.5" />
@@ -2030,8 +2465,8 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                         title={item.isActive ? 'Nonaktifkan' : 'Aktifkan'}
                         className={`px-2 py-2 rounded-lg text-[10px] font-bold transition cursor-pointer ${
                           item.isActive
-                            ? 'bg-emerald-950/70 border border-emerald-700/60 text-emerald-300'
-                            : 'bg-slate-800 border border-slate-700 text-slate-400'
+                            ? 'bg-emerald-100 border border-emerald-300 text-emerald-800'
+                            : 'bg-slate-200 border border-slate-300 text-slate-600'
                         }`}
                       >
                         {item.isActive ? 'ON' : 'OFF'}
@@ -2040,7 +2475,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                         type="button"
                         onClick={() => handleRemoveDraftItem(settingsListTab, item.id)}
                         title="Hapus item"
-                        className="p-2 rounded-lg bg-rose-950/50 border border-rose-800/50 hover:bg-rose-900/60 text-rose-400 transition cursor-pointer"
+                        className="p-2 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-600 transition cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -2054,11 +2489,11 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
       )}
 
       {/* TAB 3: RIWAYAT REWARD & PUNISHMENT */}
-      {activeTab === 'history' && (
-        <div className="bg-[#111827] border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      {activeHubTab === 'history' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-[#0B0F17] border border-slate-800 rounded-xl p-1">
+              <div className="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl p-1">
                 {(
                   [
                     { key: 'all', label: 'Semua Tipe' },
@@ -2075,9 +2510,9 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                         ? o.key === 'punishment'
                           ? 'bg-rose-600 text-white'
                           : o.key === 'reward'
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-slate-200 text-slate-900'
-                        : 'text-slate-400 hover:text-slate-100'
+                          ? 'bg-amber-500 text-white'
+                          : 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     {o.label}
@@ -2085,7 +2520,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                 ))}
               </div>
 
-              <div className="flex items-center gap-1 bg-[#0B0F17] border border-slate-800 rounded-xl p-1">
+              <div className="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl p-1">
                 {(
                   [
                     { key: 'all', label: 'Semua Status' },
@@ -2100,7 +2535,7 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                     className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                       historyFilter === f.key
                         ? 'bg-blue-600 text-white'
-                        : 'text-slate-400 hover:text-slate-100'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     {f.label}
@@ -2110,23 +2545,23 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
             </div>
 
             <div className="relative w-full lg:w-64">
-              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={historySearch}
                 onChange={(e) => setHistorySearch(e.target.value)}
                 placeholder="Cari pegawai, hadiah, punishment..."
-                className="w-full rounded-xl border border-slate-800 bg-[#0B0F17] pl-8 pr-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 pl-8 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
               />
             </div>
           </div>
 
           {filteredClaims.length === 0 ? (
-            <div className="rounded-xl border border-slate-800 bg-[#0B0F17] py-12 px-4 text-center space-y-2">
-              <Award className="w-8 h-8 text-slate-600 mx-auto" />
-              <div className="text-sm font-bold text-slate-300">Belum ada riwayat undian</div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 py-12 px-4 text-center space-y-2">
+              <Award className="w-8 h-8 text-slate-400 mx-auto" />
+              <div className="text-sm font-bold text-slate-700">Belum ada riwayat undian</div>
               <p className="text-xs text-slate-500">
-                Putar undian di tab Undian untuk mencatat hasil Reward atau Punishment penjualan.
+                Klik tombol Spin Now di tab Ringkasan untuk memutar Reward atau Punishment.
               </p>
             </div>
           ) : (
@@ -2136,8 +2571,10 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                 return (
                   <div
                     key={claim.id}
-                    className={`rounded-xl border bg-[#0B0F17] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      isPunishClaim ? 'border-rose-900/60' : 'border-slate-800'
+                    className={`rounded-2xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      isPunishClaim
+                        ? 'bg-rose-50/50 border-rose-200'
+                        : 'bg-amber-50/40 border-amber-200/80'
                     }`}
                   >
                     <div className="space-y-1 min-w-0">
@@ -2145,24 +2582,20 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
                             isPunishClaim
-                              ? 'bg-rose-950/80 border border-rose-700/60 text-rose-300'
-                              : 'bg-amber-950/80 border border-amber-700/60 text-amber-300'
+                              ? 'bg-rose-100 border border-rose-300 text-rose-700'
+                              : 'bg-amber-100 border border-amber-300 text-amber-800'
                           }`}
                         >
                           {isPunishClaim ? 'PUNISHMENT' : 'REWARD'}
                         </span>
-                        <span
-                          className={`text-sm font-extrabold ${
-                            isPunishClaim ? 'text-rose-300' : 'text-amber-300'
-                          }`}
-                        >
+                        <span className="text-sm font-extrabold text-slate-900">
                           {claim.prizeLabel}
                         </span>
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
                             claim.status === 'delivered'
-                              ? 'bg-emerald-950/70 border border-emerald-700/60 text-emerald-300'
-                              : 'bg-amber-950/70 border border-amber-700/60 text-amber-300'
+                              ? 'bg-emerald-100 border border-emerald-300 text-emerald-800'
+                              : 'bg-slate-100 border border-slate-300 text-slate-700'
                           }`}
                         >
                           {claim.status === 'delivered' ? (
@@ -2178,9 +2611,9 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                           )}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
                         <span>
-                          Pegawai: <strong className="text-white">{claim.employeeName}</strong>
+                          Pegawai: <strong className="text-slate-900">{claim.employeeName}</strong>
                         </span>
                         <span>• {formatDateIndo(claim.date)}</span>
                         <span>• {formatNumber(claim.pcsSold)} pcs</span>
@@ -2189,8 +2622,8 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                       </div>
                       {claim.calculatedAmount > 0 && (
                         <div
-                          className={`text-xs font-bold font-mono-num ${
-                            isPunishClaim ? 'text-rose-400' : 'text-emerald-400'
+                          className={`text-xs font-extrabold font-mono-num ${
+                            isPunishClaim ? 'text-rose-700' : 'text-emerald-700'
                           }`}
                         >
                           {isPunishClaim ? 'Nilai Denda/Potongan: ' : 'Nilai Hadiah: '}
@@ -2199,33 +2632,44 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
                       )}
                     </div>
 
-                    {isOwner && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleClaimStatus(claim)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                            claim.status === 'delivered'
-                              ? 'bg-slate-800 hover:bg-slate-700 text-slate-300'
-                              : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                          }`}
-                        >
-                          {claim.status === 'delivered'
-                            ? 'Batalkan Status'
-                            : isPunishClaim
-                            ? 'Tandai Dijalankan'
-                            : 'Tandai Diberikan'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteClaim(claim)}
-                          className="p-2 rounded-lg bg-rose-950/50 border border-rose-800/50 hover:bg-rose-900/60 text-rose-400 transition cursor-pointer"
-                          title="Hapus riwayat"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShareModalClaim(claim)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-bold transition cursor-pointer"
+                        title="Bagikan foto hasil roulette ke grup"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>Bagikan Foto</span>
+                      </button>
+                      {isOwner && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleClaimStatus(claim)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                              claim.status === 'delivered'
+                                ? 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                            }`}
+                          >
+                            {claim.status === 'delivered'
+                              ? 'Batalkan Status'
+                              : isPunishClaim
+                              ? 'Tandai Dijalankan'
+                              : 'Tandai Diberikan'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteClaim(claim)}
+                            className="p-2 rounded-xl bg-rose-100 border border-rose-200 hover:bg-rose-200 text-rose-700 transition cursor-pointer"
+                            title="Hapus riwayat"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -2242,6 +2686,14 @@ export const SalesRewardView: React.FC<SalesRewardViewProps> = ({
         confirmText={confirmState.confirmText}
         onConfirm={confirmState.onConfirm}
         onCancel={() => setConfirmState((prev) => ({ ...prev, isOpen: false }))}
+      />
+
+      <RouletteResultShareModal
+        isOpen={Boolean(shareModalClaim)}
+        onClose={() => setShareModalClaim(null)}
+        claim={shareModalClaim}
+        storeName={currentUser.storeName || 'Seller Profit'}
+        onNotify={onNotify}
       />
     </div>
   );

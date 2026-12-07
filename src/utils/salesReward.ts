@@ -7,6 +7,7 @@ import {
   SalesRewardPrizeOption,
   SalesRewardTargetType,
   SalesRewardType,
+  SalesRewardZoneStatus,
 } from '../types';
 import { formatNumber, formatRupiah } from './formatters';
 
@@ -121,7 +122,7 @@ export const DEFAULT_SALES_PUNISHMENTS: SalesRewardPrizeOption[] = [
     value: 0,
     chancePercent: 25,
     isActive: true,
-    color: '#e11d48',
+    color: '#f43f5e',
     order: 1,
   },
   {
@@ -131,7 +132,7 @@ export const DEFAULT_SALES_PUNISHMENTS: SalesRewardPrizeOption[] = [
     value: 0,
     chancePercent: 20,
     isActive: true,
-    color: '#dc2626',
+    color: '#ef4444',
     order: 2,
   },
   {
@@ -141,7 +142,7 @@ export const DEFAULT_SALES_PUNISHMENTS: SalesRewardPrizeOption[] = [
     value: 0,
     chancePercent: 20,
     isActive: true,
-    color: '#ea580c',
+    color: '#f97316',
     order: 3,
   },
   {
@@ -151,7 +152,7 @@ export const DEFAULT_SALES_PUNISHMENTS: SalesRewardPrizeOption[] = [
     value: 0,
     chancePercent: 15,
     isActive: true,
-    color: '#be123c',
+    color: '#ec4899',
     order: 4,
   },
   {
@@ -161,7 +162,7 @@ export const DEFAULT_SALES_PUNISHMENTS: SalesRewardPrizeOption[] = [
     value: 10000,
     chancePercent: 12,
     isActive: true,
-    color: '#b91c1c',
+    color: '#e11d48',
     order: 5,
   },
   {
@@ -171,7 +172,7 @@ export const DEFAULT_SALES_PUNISHMENTS: SalesRewardPrizeOption[] = [
     value: 10000,
     chancePercent: 8,
     isActive: true,
-    color: '#9f1239',
+    color: '#be123c',
     order: 6,
   },
 ];
@@ -211,12 +212,23 @@ export const TARGET_TYPE_LABELS: Record<SalesRewardTargetType, string> = {
   pcs_and_omzet: 'Pcs Terjual DAN Omzet Sesi',
 };
 
+export const PUNISHMENT_TARGET_TYPE_LABELS: Record<SalesRewardTargetType, string> = {
+  pcs: 'Pcs Terjual (< Batas Pcs)',
+  omzet: 'Omzet Sesi (< Batas Omzet)',
+  pcs_or_omzet: 'Pcs (< Batas) ATAU Omzet (< Batas)',
+  pcs_and_omzet: 'Pcs (< Batas) DAN Omzet (< Batas)',
+};
+
 export function getDefaultSalesRewardConfig(): SalesRewardConfig {
   return {
     enabled: true,
     targetType: 'pcs',
     minPcsExclusive: 50,
     minOmzetTarget: 2000000,
+    punishmentEnabled: true,
+    punishmentTargetType: 'pcs',
+    maxPcsForPunishment: 30,
+    maxOmzetForPunishment: 1000000,
     lockedForNonOwner: true,
     prizes: DEFAULT_SALES_REWARD_PRIZES.map((p) => ({ ...p })),
     punishments: DEFAULT_SALES_PUNISHMENTS.map((p) => ({ ...p })),
@@ -253,18 +265,42 @@ export function normalizeSalesRewardConfig(raw?: Partial<SalesRewardConfig> | nu
   const targetType: SalesRewardTargetType = validTargets.includes(raw.targetType as SalesRewardTargetType)
     ? (raw.targetType as SalesRewardTargetType)
     : 'pcs';
+  const punishmentTargetType: SalesRewardTargetType = validTargets.includes(
+    raw.punishmentTargetType as SalesRewardTargetType
+  )
+    ? (raw.punishmentTargetType as SalesRewardTargetType)
+    : 'pcs';
+
+  const minPcsExclusive =
+    Number.isFinite(Number(raw.minPcsExclusive)) && Number(raw.minPcsExclusive) >= 0
+      ? Math.floor(Number(raw.minPcsExclusive))
+      : 50;
+
+  const minOmzetTarget =
+    Number.isFinite(Number(raw.minOmzetTarget)) && Number(raw.minOmzetTarget) >= 0
+      ? Math.round(Number(raw.minOmzetTarget))
+      : 2000000;
+
+  const defaultPunishPcs = Math.min(30, minPcsExclusive);
+  const maxPcsForPunishment =
+    Number.isFinite(Number(raw.maxPcsForPunishment)) && Number(raw.maxPcsForPunishment) >= 0
+      ? Math.floor(Number(raw.maxPcsForPunishment))
+      : defaultPunishPcs;
+
+  const maxOmzetForPunishment =
+    Number.isFinite(Number(raw.maxOmzetForPunishment)) && Number(raw.maxOmzetForPunishment) >= 0
+      ? Math.round(Number(raw.maxOmzetForPunishment))
+      : 1000000;
 
   return {
     enabled: raw.enabled !== false,
     targetType,
-    minPcsExclusive:
-      Number.isFinite(Number(raw.minPcsExclusive)) && Number(raw.minPcsExclusive) >= 0
-        ? Math.floor(Number(raw.minPcsExclusive))
-        : 50,
-    minOmzetTarget:
-      Number.isFinite(Number(raw.minOmzetTarget)) && Number(raw.minOmzetTarget) >= 0
-        ? Math.round(Number(raw.minOmzetTarget))
-        : 2000000,
+    minPcsExclusive,
+    minOmzetTarget,
+    punishmentEnabled: raw.punishmentEnabled !== false,
+    punishmentTargetType,
+    maxPcsForPunishment,
+    maxOmzetForPunishment,
     lockedForNonOwner: raw.lockedForNonOwner !== false,
     prizes: normalizeOptionList(raw.prizes, def.prizes, 'prize', 'Hadiah', 'fixed_cash'),
     punishments: normalizeOptionList(
@@ -365,23 +401,45 @@ export function formatSalesRewardTargetLabel(config: SalesRewardConfig): string 
   }
 }
 
+export function formatPunishmentThresholdLabel(config: SalesRewardConfig): string {
+  if (!config.punishmentEnabled) return 'Punishment Nonaktif';
+  const pcsThreshold = Math.max(0, Number(config.maxPcsForPunishment ?? 30));
+  const omzetThreshold = Math.max(0, Number(config.maxOmzetForPunishment ?? 0));
+  switch (config.punishmentTargetType) {
+    case 'omzet':
+      return `Omzet < ${formatRupiah(omzetThreshold)}`;
+    case 'pcs_or_omzet':
+      return `< ${formatNumber(pcsThreshold)} Pcs atau < ${formatRupiah(omzetThreshold)}`;
+    case 'pcs_and_omzet':
+      return `< ${formatNumber(pcsThreshold)} Pcs & < ${formatRupiah(omzetThreshold)}`;
+    case 'pcs':
+    default:
+      return `< ${formatNumber(pcsThreshold)} Pcs`;
+  }
+}
+
 export function evaluateSalesRewardTarget(
   metrics: { pcsSold?: number; omzet?: number },
   config: SalesRewardConfig
 ): {
   isTargetMet: boolean;
+  punishmentTriggered: boolean;
+  zone: SalesRewardZoneStatus;
   mode: SalesRewardOutcomeMode;
   pcsMet: boolean;
   omzetMet: boolean;
   summaryText: string;
+  punishmentSummaryText: string;
 } {
   const pcs = Number(metrics.pcsSold || 0);
   const omzet = Number(metrics.omzet || 0);
-  const pcsThreshold = Math.max(0, Number(config.minPcsExclusive ?? 50));
-  const omzetThreshold = Math.max(0, Number(config.minOmzetTarget ?? 0));
 
-  const pcsMet = pcs > pcsThreshold;
-  const omzetMet = omzet >= omzetThreshold;
+  // 1. Evaluate Reward Threshold
+  const rewardPcsThreshold = Math.max(0, Number(config.minPcsExclusive ?? 50));
+  const rewardOmzetThreshold = Math.max(0, Number(config.minOmzetTarget ?? 0));
+
+  const pcsMet = pcs > rewardPcsThreshold;
+  const omzetMet = omzet >= rewardOmzetThreshold;
 
   let isTargetMet = pcsMet;
   switch (config.targetType) {
@@ -400,13 +458,55 @@ export function evaluateSalesRewardTarget(
       break;
   }
 
+  // 2. Evaluate Separate Punishment Threshold (only if reward target is NOT met)
+  const punishPcsThreshold = Math.max(0, Number(config.maxPcsForPunishment ?? 30));
+  const punishOmzetThreshold = Math.max(0, Number(config.maxOmzetForPunishment ?? 0));
+  const pcsBelowPunish = pcs < punishPcsThreshold;
+  const omzetBelowPunish = omzet < punishOmzetThreshold;
+
+  let punishmentTriggered = false;
+  if (!isTargetMet && config.punishmentEnabled) {
+    switch (config.punishmentTargetType) {
+      case 'omzet':
+        punishmentTriggered = omzetBelowPunish;
+        break;
+      case 'pcs_or_omzet':
+        punishmentTriggered = pcsBelowPunish || omzetBelowPunish;
+        break;
+      case 'pcs_and_omzet':
+        punishmentTriggered = pcsBelowPunish && omzetBelowPunish;
+        break;
+      case 'pcs':
+      default:
+        punishmentTriggered = pcsBelowPunish;
+        break;
+    }
+  }
+
+  const zone: SalesRewardZoneStatus = isTargetMet
+    ? 'reward'
+    : punishmentTriggered
+    ? 'punishment'
+    : 'neutral';
+
   return {
     isTargetMet,
-    mode: isTargetMet ? 'reward' : 'punishment',
+    punishmentTriggered,
+    zone,
+    mode: zone === 'punishment' ? 'punishment' : 'reward',
     pcsMet,
     omzetMet,
     summaryText: formatSalesRewardTargetLabel(config),
+    punishmentSummaryText: formatPunishmentThresholdLabel(config),
   };
+}
+
+export const SALES_ROULETTE_EFFECTIVE_DATE = '2026-12-07';
+
+export function isDateEligibleForRouletteSpin(dateStr?: string): boolean {
+  const normalized = (dateStr || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return false;
+  return normalized >= SALES_ROULETTE_EFFECTIVE_DATE;
 }
 
 export function isSaleEligibleForReward(
@@ -427,18 +527,35 @@ export function getUnclaimedEligibleSales(
 ): SalesRecord[] {
   const claimedSaleIds = new Set(claims.map((c) => c.saleId).filter((id): id is string => Boolean(id)));
   return sales
-    .filter((s) => !s.isDeleted && isSaleEligibleForReward(s, configOrMinPcs) && !claimedSaleIds.has(s.id))
+    .filter(
+      (s) =>
+        !s.isDeleted &&
+        isDateEligibleForRouletteSpin(s.date) &&
+        isSaleEligibleForReward(s, configOrMinPcs) &&
+        !claimedSaleIds.has(s.id)
+    )
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 
 export function getUnclaimedSalesForRoulette(
   sales: SalesRecord[],
-  claims: SalesRewardClaim[]
+  claims: SalesRewardClaim[],
+  config?: SalesRewardConfig
 ): SalesRecord[] {
   const claimedSaleIds = new Set(claims.map((c) => c.saleId).filter((id): id is string => Boolean(id)));
   return sales
-    .filter((s) => !s.isDeleted && !claimedSaleIds.has(s.id))
+    .filter((s) => {
+      if (s.isDeleted || !isDateEligibleForRouletteSpin(s.date) || claimedSaleIdHas(claimedSaleIds, s.id)) {
+        return false;
+      }
+      if (!config) return true;
+      return evaluateSalesRewardTarget({ pcsSold: s.pcsSold, omzet: s.omzet }, config).zone !== 'neutral';
+    })
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+}
+
+function claimedSaleIdHas(set: Set<string>, id: string): boolean {
+  return set.has(id);
 }
 
 export function formatChancePercent(chance: number): string {

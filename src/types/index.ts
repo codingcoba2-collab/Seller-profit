@@ -760,6 +760,8 @@ export type SalesRewardTargetType = 'pcs' | 'omzet' | 'pcs_or_omzet' | 'pcs_and_
 
 export type SalesRewardOutcomeMode = 'reward' | 'punishment';
 
+export type SalesRewardZoneStatus = 'reward' | 'neutral' | 'punishment';
+
 export interface SalesRewardPrizeOption {
   id: string;
   label: string;
@@ -776,6 +778,10 @@ export interface SalesRewardConfig {
   targetType: SalesRewardTargetType;
   minPcsExclusive: number;
   minOmzetTarget: number;
+  punishmentEnabled: boolean;
+  punishmentTargetType: SalesRewardTargetType;
+  maxPcsForPunishment: number;
+  maxOmzetForPunishment: number;
   lockedForNonOwner: boolean;
   prizes: SalesRewardPrizeOption[];
   punishments: SalesRewardPrizeOption[];
