@@ -14,7 +14,10 @@ import {
   OWNER_WA_GROUP_LINK,
   buildDailyWhatsAppReportData,
   formatDailyWhatsAppReportMessage,
+  formatFullDateIndo,
+  getLatestSalesDate,
 } from '../utils/dailyWhatsAppReport';
+import { StorageService } from '../services/storage';
 import { formatNumber, formatRupiah, getTodayString } from '../utils/formatters';
 
 interface OwnerDailyReportModalProps {
@@ -66,6 +69,7 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
   const [customMessage, setCustomMessage] = useState<string>('');
   const [isManuallyEdited, setIsManuallyEdited] = useState<boolean>(false);
   const [copiedJustNow, setCopiedJustNow] = useState<boolean>(false);
+  const [storageTick, setStorageTick] = useState<number>(0);
 
   const yesterdayStr = useMemo(() => {
     const d = new Date();
@@ -76,6 +80,25 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
     return `${y}-${m}-${dt}`;
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const unsub = StorageService.subscribe(() => setStorageTick((t) => t + 1));
+    return () => unsub();
+  }, [isOpen]);
+
+  const latestSalesDate = useMemo(() => {
+    if (!isOpen) return null;
+    return getLatestSalesDate(storeId);
+  }, [isOpen, storeId, storageTick]);
+
+  const todayHasSales = useMemo(() => {
+    if (!isOpen) return false;
+    const currentToday = getTodayString();
+    return StorageService.getSales(storeId).some(
+      (s) => !s.isDeleted && (s.date || '').trim().slice(0, 10) === currentToday
+    );
+  }, [isOpen, storeId, storageTick]);
+
   const reportSummary = useMemo(() => {
     if (!isOpen) return null;
     return buildDailyWhatsAppReportData({
@@ -84,7 +107,7 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
       ownerName,
       dateStr: selectedDate,
     });
-  }, [isOpen, storeId, storeName, ownerName, selectedDate]);
+  }, [isOpen, storeId, storeName, ownerName, selectedDate, storageTick]);
 
   const autoFormattedMessage = useMemo(() => {
     if (!reportSummary) return '';
@@ -95,11 +118,16 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setSelectedDate(getTodayString());
+      const currentToday = getTodayString();
+      const hasToday = StorageService.getSales(storeId).some(
+        (s) => !s.isDeleted && (s.date || '').trim().slice(0, 10) === currentToday
+      );
+      const latest = getLatestSalesDate(storeId);
+      setSelectedDate(hasToday ? currentToday : latest || currentToday);
       setIsManuallyEdited(false);
       setCopiedJustNow(false);
     }
-  }, [isOpen]);
+  }, [isOpen, storeId]);
 
   useEffect(() => {
     if (!isManuallyEdited && autoFormattedMessage) {
@@ -297,9 +325,41 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
             </div>
           </div>
 
-          {reportSummary.sessions.length === 0 && (
-            <div className="px-3.5 py-2.5 rounded-xl bg-amber-950/30 border border-amber-700/50 text-amber-200 text-xs">
-              Belum ada transaksi penjualan yang tercatat pada tanggal ini. Format laporan tetap siap dikirim atau diedit manual sebelum dibagikan.
+          {reportSummary.totalOmzet === 0 && reportSummary.totalPcsSold === 0 && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-amber-950/30 border border-amber-700/50 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Belum ada transaksi penjualan pada tanggal {reportSummary.formattedDate}.
+              </span>
+              {latestSalesDate && latestSalesDate !== selectedDate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(latestSalesDate);
+                    setIsManuallyEdited(false);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 font-bold text-[11px] transition cursor-pointer"
+                >
+                  Buka Data Terakhir ({formatFullDateIndo(latestSalesDate)})
+                </button>
+              )}
+            </div>
+          )}
+
+          {!todayHasSales && latestSalesDate && selectedDate === latestSalesDate && selectedDate !== todayStr && (
+            <div className="px-3.5 py-2 rounded-xl bg-blue-950/35 border border-blue-700/50 text-blue-200 text-[11px] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Penjualan hari ini ({formatFullDateIndo(todayStr)}) masih kosong, otomatis menampilkan data penjualan terakhir ({formatFullDateIndo(latestSalesDate)}).
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDate(todayStr);
+                  setIsManuallyEdited(false);
+                }}
+                className="underline font-bold text-blue-300 hover:text-blue-200 cursor-pointer"
+              >
+                Lihat Hari Ini
+              </button>
             </div>
           )}
 

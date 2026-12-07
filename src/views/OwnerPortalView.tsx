@@ -28,6 +28,10 @@ import {
   getTodayString,
 } from '../utils/formatters';
 import {
+  evaluateSalesRewardTarget,
+  formatSalesRewardTargetLabel,
+} from '../utils/salesReward';
+import {
   EmployeeInputSubTab,
   EmployeeInputViews,
 } from './employee/EmployeeInputViews';
@@ -325,11 +329,19 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
     const claims = StorageService.getSalesRewards(storeId);
     const claimedSaleIds = new Set(claims.map((c) => c.saleId).filter((id): id is string => Boolean(id)));
     const unclaimedCount = salesList.filter(
-      (s) => !s.isDeleted && (s.pcsSold || 0) > (cfg.minPcsExclusive ?? 50) && !claimedSaleIds.has(s.id)
+      (s) => !s.isDeleted && !claimedSaleIds.has(s.id)
+    ).length;
+    const unclaimedRewardCount = salesList.filter(
+      (s) =>
+        !s.isDeleted &&
+        !claimedSaleIds.has(s.id) &&
+        evaluateSalesRewardTarget({ pcsSold: s.pcsSold, omzet: s.omzet }, cfg).isTargetMet
     ).length;
     return {
-      minPcsExclusive: cfg.minPcsExclusive ?? 50,
+      targetLabel: formatSalesRewardTargetLabel(cfg),
+      lockedForNonOwner: cfg.lockedForNonOwner,
       unclaimedCount,
+      unclaimedRewardCount,
       totalClaims: claims.length,
     };
   }, [storeId, salesList, refreshTick]);
@@ -696,8 +708,10 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
         },
         {
           key: 'hadiah',
-          title: 'Hadiah > 50 Pcs Terjual',
-          subtitle: 'Undian hadiah & setting chance khusus Owner (terkunci di role lain)',
+          title: 'Reward & Punishment Penjualan',
+          subtitle: `Roulette hadiah & punishment (${rewardStats.targetLabel}) • ${
+            rewardStats.lockedForNonOwner ? 'Terkunci di role lain' : 'Terbuka untuk tim'
+          }`,
           icon: Gift,
           accentClass: 'bg-amber-950/60 text-amber-400 border border-amber-800/50',
         },
@@ -1201,7 +1215,7 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
                 </div>
               </button>
 
-              {/* HADIAH > 50 PCS TERJUAL (KHUSUS OWNER) */}
+              {/* REWARD & PUNISHMENT PENJUALAN */}
               <button
                 type="button"
                 onClick={() => openMenuHub('hadiah')}
@@ -1214,7 +1228,16 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm sm:text-base font-bold text-slate-100 group-hover:text-amber-400 transition">
-                        Hadiah &gt; {rewardStats.minPcsExclusive} Pcs Terjual
+                        Reward &amp; Punishment ({rewardStats.targetLabel})
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase border ${
+                          rewardStats.lockedForNonOwner
+                            ? 'bg-amber-950/70 border-amber-700/60 text-amber-300'
+                            : 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300'
+                        }`}
+                      >
+                        {rewardStats.lockedForNonOwner ? 'Terkunci' : 'Terbuka'}
                       </span>
                       {rewardStats.unclaimedCount > 0 && (
                         <span className="px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold">
@@ -1223,7 +1246,7 @@ export const OwnerPortalView: React.FC<OwnerPortalViewProps> = ({
                       )}
                     </div>
                     <div className="text-xs text-slate-400 mt-0.5 truncate">
-                      Mode Trial, undi &amp; setting hadiah • Terkunci di role lain selain Owner
+                      Mode Trial, target pcs/omzet, roulette hadiah &amp; punishment, serta setting lock/unlock
                     </div>
                   </div>
                 </div>

@@ -751,7 +751,14 @@ export type SalesRewardType =
   | 'session_omzet_percent'
   | 'daily_omzet_percent'
   | 'fixed_cash'
-  | 'item_reward';
+  | 'item_reward'
+  | 'punishment_task'
+  | 'punishment_extra_shift'
+  | 'punishment_cash_cut';
+
+export type SalesRewardTargetType = 'pcs' | 'omzet' | 'pcs_or_omzet' | 'pcs_and_omzet';
+
+export type SalesRewardOutcomeMode = 'reward' | 'punishment';
 
 export interface SalesRewardPrizeOption {
   id: string;
@@ -766,9 +773,12 @@ export interface SalesRewardPrizeOption {
 
 export interface SalesRewardConfig {
   enabled: boolean;
+  targetType: SalesRewardTargetType;
   minPcsExclusive: number;
+  minOmzetTarget: number;
   lockedForNonOwner: boolean;
   prizes: SalesRewardPrizeOption[];
+  punishments: SalesRewardPrizeOption[];
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -785,6 +795,9 @@ export interface SalesRewardClaim {
   sessionOmzet: number;
   dailyOmzet: number;
   dailySalaryBase: number;
+  outcomeMode?: SalesRewardOutcomeMode;
+  targetMet?: boolean;
+  targetSummary?: string;
   prizeId: string;
   prizeLabel: string;
   rewardType: SalesRewardType;

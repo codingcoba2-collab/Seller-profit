@@ -259,13 +259,13 @@ export const CATEGORIES: CategoryDefinition[] = [
       },
       {
         path: '/penjualan/hadiah',
-        title: 'Hadiah > 50 Pcs Terjual',
-        subtitle: 'Undian hadiah pencapaian > 50 pcs & setting chance (Terkunci di role lain)',
-        badgeText: 'Khusus Owner',
+        title: 'Reward & Punishment Penjualan',
+        subtitle: 'Roulette hadiah & punishment sesuai target pcs/omzet serta setting lock/unlock Owner',
+        badgeText: 'Reward & Punish',
         icon: Gift,
         iconColor: 'text-amber-400',
-        allowedRoles: ['owner'],
-        allEmployeesCanView: false,
+        allowedRoles: ['owner', 'manager', 'investor', 'admin_toko', 'host', 'sortir', 'steam', 'bongkar_ball', 'assisten', 'training'],
+        allEmployeesCanView: true,
       },
     ],
   },
@@ -580,7 +580,7 @@ export function isRouteAllowed(route: RoutePath, user: CurrentUser): boolean {
 
   // Penjualan
   if (route === '/penjualan/hadiah') {
-    return user.isOwner || user.roles?.includes('owner');
+    return true;
   }
 
   if (route === '/penjualan/kehadiran' || route === '/penjualan/statistik' || route === '/penjualan/performa' || route === '/penjualan/kalkulasi-paket' || route === '/penjualan/jadwal') {
@@ -638,7 +638,7 @@ export function getPageTitle(route: RoutePath): string {
     case '/penjualan/performa': return 'Index Performa & Efektivitas AI';
     case '/penjualan/kalkulasi-paket': return 'Kalkulasi Harga & Paket Terjual';
     case '/penjualan/jadwal': return 'Jadwal Shift & Alarm Live';
-    case '/penjualan/hadiah': return 'Hadiah > 50 Pcs Terjual';
+    case '/penjualan/hadiah': return 'Reward & Punishment Penjualan';
     case '/keuangan': return 'Keuangan';
     case '/keuangan/gaji': return 'Slip Gaji & Insentif';
     case '/keuangan/cashflow': return 'Cashflow & Arus Kas Toko';

@@ -99,6 +99,20 @@ export function calculateSalesHppPerPcs(omzet: number, pcsSold: number): number 
   return Math.round(omzet / pcsSold);
 }
 
+export function getLatestSalesDate(storeId: string): string | null {
+  const sales = StorageService.getSales(storeId);
+  let latest: string | null = null;
+  sales.forEach((s) => {
+    if (s.isDeleted) return;
+    const d = (s.date || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    if (!latest || d > latest) {
+      latest = d;
+    }
+  });
+  return latest;
+}
+
 function uniqueCleanNames(names: Array<string | undefined | null>): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -390,17 +404,6 @@ function resolveSaleShift(
   return buildShiftResult(inferred);
 }
 
-function calcSlotDurationHours(
-  slot: ShiftAssignmentSlot,
-  hoursMap: ShiftOperationalHours
-): number {
-  const cfg = hoursMap[slot.shift] || DEFAULT_OPERATIONAL_HOURS[slot.shift];
-  const startMin = parseTimeToMinutes(cfg.start, false);
-  let endMin = parseTimeToMinutes(cfg.end, true);
-  if (endMin <= startMin) endMin += 24 * 60;
-  return Math.max(0, Math.round(((endMin - startMin) / 60) * 10) / 10);
-}
-
 function getAttendanceRoleSet(att: AttendanceRecord, emp?: Employee): string[] {
   const raw = (att.role || '')
     .split(',')
@@ -450,8 +453,13 @@ export function buildDailyWhatsAppReportData(params: {
   const allSlotsLibur =
     effectiveSlotsForDay.length > 0 && effectiveSlotsForDay.every((s) => s.isLibur);
 
-  const daySales = allSales.filter((s) => !s.isDeleted && s.date === dateStr);
-  const dayAttendance = allAttendance.filter((a) => a.date === dateStr);
+  const normalizedDateStr = (dateStr || '').trim().slice(0, 10);
+  const daySales = allSales.filter(
+    (s) => !s.isDeleted && (s.date || '').trim().slice(0, 10) === normalizedDateStr
+  );
+  const dayAttendance = allAttendance.filter(
+    (a) => (a.date || '').trim().slice(0, 10) === normalizedDateStr
+  );
 
   // Group sales by shift key aligned with the app schedule on dateStr
   const salesByShift = new Map<
@@ -523,16 +531,12 @@ export function buildDailyWhatsAppReportData(params: {
           ? adminsFromSales
           : uniqueCleanNames([scheduledSlot?.adminStaffName]);
 
-      const omzet = groupSales.reduce((acc, s) => acc + (s.omzet || 0), 0);
-      const pcsSold = groupSales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
-      const packagesSold = groupSales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
-      const adsUsed = groupSales.reduce((acc, s) => acc + (s.adsUsed || 0), 0);
-      const coinUsed = groupSales.reduce((acc, s) => acc + (s.coinUsed || 0), 0);
-
-      let durationHours = groupSales.reduce((acc, s) => acc + (s.hoursWorked || 0), 0);
-      if (durationHours <= 0 && scheduledSlot && daySales.length === 0) {
-        durationHours = calcSlotDurationHours(scheduledSlot, hoursMap);
-      }
+      const omzet = groupSales.reduce((acc, s) => acc + (Number(s.omzet) || 0), 0);
+      const pcsSold = groupSales.reduce((acc, s) => acc + (Number(s.pcsSold) || 0), 0);
+      const packagesSold = groupSales.reduce((acc, s) => acc + (Number(s.packagesSold) || 0), 0);
+      const adsUsed = groupSales.reduce((acc, s) => acc + (Number(s.adsUsed) || 0), 0);
+      const coinUsed = groupSales.reduce((acc, s) => acc + (Number(s.coinUsed) || 0), 0);
+      const durationHours = groupSales.reduce((acc, s) => acc + (Number(s.hoursWorked) || 0), 0);
 
       return {
         id: `shift-${group.shiftKey}`,
@@ -555,12 +559,12 @@ export function buildDailyWhatsAppReportData(params: {
     })
     .sort((a, b) => (SHIFT_ORDER[a.shiftKey] || 9) - (SHIFT_ORDER[b.shiftKey] || 9));
 
-  const totalOmzet = daySales.reduce((acc, s) => acc + (s.omzet || 0), 0);
-  const totalPcsSold = daySales.reduce((acc, s) => acc + (s.pcsSold || 0), 0);
-  const totalPackagesSold = daySales.reduce((acc, s) => acc + (s.packagesSold || 0), 0);
+  const totalOmzet = daySales.reduce((acc, s) => acc + (Number(s.omzet) || 0), 0);
+  const totalPcsSold = daySales.reduce((acc, s) => acc + (Number(s.pcsSold) || 0), 0);
+  const totalPackagesSold = daySales.reduce((acc, s) => acc + (Number(s.packagesSold) || 0), 0);
   const totalHppPenjualan = calculateSalesHppPerPcs(totalOmzet, totalPcsSold);
-  const totalAdsUsed = daySales.reduce((acc, s) => acc + (s.adsUsed || 0), 0);
-  const totalCoinUsed = daySales.reduce((acc, s) => acc + (s.coinUsed || 0), 0);
+  const totalAdsUsed = daySales.reduce((acc, s) => acc + (Number(s.adsUsed) || 0), 0);
+  const totalCoinUsed = daySales.reduce((acc, s) => acc + (Number(s.coinUsed) || 0), 0);
   const totalAdsAndCoin = totalAdsUsed + totalCoinUsed;
 
   // Shift Summary: prioritize the app's schedule on dateStr
@@ -627,9 +631,9 @@ export function buildDailyWhatsAppReportData(params: {
     admins = uniqueCleanNames(adminFromAtt);
   }
 
-  // Duration calculation (Sales hoursWorked -> Attendance host/admin hours -> Schedule slot hours)
-  let totalDurationHours = daySales.reduce((acc, s) => acc + (s.hoursWorked || 0), 0);
-  if (totalDurationHours <= 0) {
+  // Duration calculation strictly from Sales hoursWorked (fallback to hourly attendance only if sales exist without hours)
+  let totalDurationHours = daySales.reduce((acc, s) => acc + (Number(s.hoursWorked) || 0), 0);
+  if (totalDurationHours <= 0 && daySales.length > 0) {
     totalDurationHours = dayAttendance
       .filter((att) => {
         const emp = employees.find((e) => e.id === att.employeeId);
@@ -642,13 +646,7 @@ export function buildDailyWhatsAppReportData(params: {
             roles.includes('owner'))
         );
       })
-      .reduce((acc, att) => acc + (att.hoursWorked || 0), 0);
-  }
-  if (totalDurationHours <= 0 && activeAssignedSlots.length > 0 && daySales.length === 0) {
-    totalDurationHours = activeAssignedSlots.reduce(
-      (acc, slot) => acc + calcSlotDurationHours(slot, hoursMap),
-      0
-    );
+      .reduce((acc, att) => acc + (Number(att.hoursWorked) || 0), 0);
   }
 
   return {

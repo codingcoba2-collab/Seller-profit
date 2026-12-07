@@ -3,9 +3,12 @@ import {
   SalesRecord,
   SalesRewardClaim,
   SalesRewardConfig,
+  SalesRewardOutcomeMode,
   SalesRewardPrizeOption,
+  SalesRewardTargetType,
   SalesRewardType,
 } from '../types';
+import { formatNumber, formatRupiah } from './formatters';
 
 export const DEFAULT_SALES_REWARD_PRIZES: SalesRewardPrizeOption[] = [
   {
@@ -110,7 +113,83 @@ export const DEFAULT_SALES_REWARD_PRIZES: SalesRewardPrizeOption[] = [
   },
 ];
 
-export const REWARD_TYPE_LABELS: Record<SalesRewardType, string> = {
+export const DEFAULT_SALES_PUNISHMENTS: SalesRewardPrizeOption[] = [
+  {
+    id: 'punish-studio-clean',
+    label: 'Beresin & Rapikan Studio Live',
+    rewardType: 'punishment_task',
+    value: 0,
+    chancePercent: 25,
+    isActive: true,
+    color: '#e11d48',
+    order: 1,
+  },
+  {
+    id: 'punish-extra-content',
+    label: 'Buat 3 Konten Video Tambahan',
+    rewardType: 'punishment_task',
+    value: 0,
+    chancePercent: 20,
+    isActive: true,
+    color: '#dc2626',
+    order: 2,
+  },
+  {
+    id: 'punish-extra-live',
+    label: 'Tambah Durasi Live 30 Menit',
+    rewardType: 'punishment_extra_shift',
+    value: 0,
+    chancePercent: 20,
+    isActive: true,
+    color: '#ea580c',
+    order: 3,
+  },
+  {
+    id: 'punish-squat-15',
+    label: 'Push Up / Squat 15x',
+    rewardType: 'punishment_task',
+    value: 0,
+    chancePercent: 15,
+    isActive: true,
+    color: '#be123c',
+    order: 4,
+  },
+  {
+    id: 'punish-traktir-snack',
+    label: 'Traktir Es Teh / Snack Tim',
+    rewardType: 'item_reward',
+    value: 10000,
+    chancePercent: 12,
+    isActive: true,
+    color: '#b91c1c',
+    order: 5,
+  },
+  {
+    id: 'punish-denda-10k',
+    label: 'Potongan / Denda Rp 10.000',
+    rewardType: 'punishment_cash_cut',
+    value: 10000,
+    chancePercent: 8,
+    isActive: true,
+    color: '#9f1239',
+    order: 6,
+  },
+];
+
+export type RewardOnlyType =
+  | 'salary_percent'
+  | 'session_omzet_percent'
+  | 'daily_omzet_percent'
+  | 'fixed_cash'
+  | 'item_reward';
+
+export type PunishmentOnlyType =
+  | 'punishment_task'
+  | 'punishment_extra_shift'
+  | 'punishment_cash_cut'
+  | 'item_reward';
+
+export const REWARD_TYPE_LABELS: Record<RewardOnlyType, string> = {
   salary_percent: '% Penghasilan Hari Ini (Gaji)',
   session_omzet_percent: '% Dari Omzet Sesi',
   daily_omzet_percent: '% Omzet Hari Ini',
@@ -118,41 +197,83 @@ export const REWARD_TYPE_LABELS: Record<SalesRewardType, string> = {
   item_reward: 'Hadiah Barang / Konsumsi',
 };
 
+export const PUNISHMENT_TYPE_LABELS: Record<PunishmentOnlyType, string> = {
+  punishment_task: 'Tugas / Tantangan',
+  punishment_extra_shift: 'Tambahan Tugas / Durasi Live',
+  punishment_cash_cut: 'Potongan / Denda Nominal (Rp)',
+  item_reward: 'Traktir / Barang',
+};
+
+export const TARGET_TYPE_LABELS: Record<SalesRewardTargetType, string> = {
+  pcs: 'Pcs Terjual (> Target Pcs)',
+  omzet: 'Omzet Sesi (>= Target Omzet)',
+  pcs_or_omzet: 'Pcs Terjual ATAU Omzet Sesi',
+  pcs_and_omzet: 'Pcs Terjual DAN Omzet Sesi',
+};
+
 export function getDefaultSalesRewardConfig(): SalesRewardConfig {
   return {
     enabled: true,
+    targetType: 'pcs',
     minPcsExclusive: 50,
+    minOmzetTarget: 2000000,
     lockedForNonOwner: true,
     prizes: DEFAULT_SALES_REWARD_PRIZES.map((p) => ({ ...p })),
+    punishments: DEFAULT_SALES_PUNISHMENTS.map((p) => ({ ...p })),
   };
+}
+
+function normalizeOptionList(
+  rawList: SalesRewardPrizeOption[] | undefined,
+  fallbackList: SalesRewardPrizeOption[],
+  prefix: string,
+  defaultLabelPrefix: string,
+  fallbackRewardType: SalesRewardType
+): SalesRewardPrizeOption[] {
+  const source = Array.isArray(rawList) && rawList.length > 0 ? rawList : fallbackList;
+  return source
+    .map((p, idx) => ({
+      id: p.id || `${prefix}-${idx + 1}`,
+      label: (p.label || '').trim() || `${defaultLabelPrefix} ${idx + 1}`,
+      rewardType: p.rewardType || fallbackRewardType,
+      value: Number.isFinite(Number(p.value)) ? Math.max(0, Number(p.value)) : 0,
+      chancePercent: Number.isFinite(Number(p.chancePercent)) ? Math.max(0, Number(p.chancePercent)) : 0,
+      isActive: p.isActive !== false,
+      color: p.color || fallbackList[idx % fallbackList.length].color,
+      order: Number.isFinite(Number(p.order)) ? Number(p.order) : idx + 1,
+    }))
+    .sort((a, b) => a.order - b.order);
 }
 
 export function normalizeSalesRewardConfig(raw?: Partial<SalesRewardConfig> | null): SalesRewardConfig {
   const def = getDefaultSalesRewardConfig();
   if (!raw) return def;
 
-  const rawPrizes = Array.isArray(raw.prizes) && raw.prizes.length > 0 ? raw.prizes : def.prizes;
-  const normalizedPrizes: SalesRewardPrizeOption[] = rawPrizes
-    .map((p, idx) => ({
-      id: p.id || `prize-${idx + 1}`,
-      label: (p.label || '').trim() || `Hadiah ${idx + 1}`,
-      rewardType: p.rewardType || 'fixed_cash',
-      value: Number.isFinite(Number(p.value)) ? Math.max(0, Number(p.value)) : 0,
-      chancePercent: Number.isFinite(Number(p.chancePercent)) ? Math.max(0, Number(p.chancePercent)) : 0,
-      isActive: p.isActive !== false,
-      color: p.color || DEFAULT_SALES_REWARD_PRIZES[idx % DEFAULT_SALES_REWARD_PRIZES.length].color,
-      order: Number.isFinite(Number(p.order)) ? Number(p.order) : idx + 1,
-    }))
-    .sort((a, b) => a.order - b.order);
+  const validTargets: SalesRewardTargetType[] = ['pcs', 'omzet', 'pcs_or_omzet', 'pcs_and_omzet'];
+  const targetType: SalesRewardTargetType = validTargets.includes(raw.targetType as SalesRewardTargetType)
+    ? (raw.targetType as SalesRewardTargetType)
+    : 'pcs';
 
   return {
     enabled: raw.enabled !== false,
+    targetType,
     minPcsExclusive:
       Number.isFinite(Number(raw.minPcsExclusive)) && Number(raw.minPcsExclusive) >= 0
         ? Math.floor(Number(raw.minPcsExclusive))
         : 50,
+    minOmzetTarget:
+      Number.isFinite(Number(raw.minOmzetTarget)) && Number(raw.minOmzetTarget) >= 0
+        ? Math.round(Number(raw.minOmzetTarget))
+        : 2000000,
     lockedForNonOwner: raw.lockedForNonOwner !== false,
-    prizes: normalizedPrizes,
+    prizes: normalizeOptionList(raw.prizes, def.prizes, 'prize', 'Hadiah', 'fixed_cash'),
+    punishments: normalizeOptionList(
+      raw.punishments,
+      def.punishments,
+      'punish',
+      'Punishment',
+      'punishment_task'
+    ),
     updatedAt: raw.updatedAt,
     updatedBy: raw.updatedBy,
   };
@@ -217,29 +338,106 @@ export function calculateRewardRupiahAmount(
     case 'daily_omzet_percent':
       return Math.round((val / 100) * Math.max(0, context.dailyOmzet || 0));
     case 'fixed_cash':
-      return Math.round(val);
     case 'item_reward':
+    case 'punishment_cash_cut':
       return Math.round(val);
+    case 'punishment_task':
+    case 'punishment_extra_shift':
+      return 0;
     default:
       return 0;
   }
 }
 
+export function formatSalesRewardTargetLabel(config: SalesRewardConfig): string {
+  const pcsThreshold = Math.max(0, Number(config.minPcsExclusive ?? 50));
+  const omzetThreshold = Math.max(0, Number(config.minOmzetTarget ?? 0));
+  switch (config.targetType) {
+    case 'omzet':
+      return `Omzet >= ${formatRupiah(omzetThreshold)}`;
+    case 'pcs_or_omzet':
+      return `> ${formatNumber(pcsThreshold)} Pcs atau >= ${formatRupiah(omzetThreshold)}`;
+    case 'pcs_and_omzet':
+      return `> ${formatNumber(pcsThreshold)} Pcs & >= ${formatRupiah(omzetThreshold)}`;
+    case 'pcs':
+    default:
+      return `> ${formatNumber(pcsThreshold)} Pcs`;
+  }
+}
+
+export function evaluateSalesRewardTarget(
+  metrics: { pcsSold?: number; omzet?: number },
+  config: SalesRewardConfig
+): {
+  isTargetMet: boolean;
+  mode: SalesRewardOutcomeMode;
+  pcsMet: boolean;
+  omzetMet: boolean;
+  summaryText: string;
+} {
+  const pcs = Number(metrics.pcsSold || 0);
+  const omzet = Number(metrics.omzet || 0);
+  const pcsThreshold = Math.max(0, Number(config.minPcsExclusive ?? 50));
+  const omzetThreshold = Math.max(0, Number(config.minOmzetTarget ?? 0));
+
+  const pcsMet = pcs > pcsThreshold;
+  const omzetMet = omzet >= omzetThreshold;
+
+  let isTargetMet = pcsMet;
+  switch (config.targetType) {
+    case 'omzet':
+      isTargetMet = omzetMet;
+      break;
+    case 'pcs_or_omzet':
+      isTargetMet = pcsMet || omzetMet;
+      break;
+    case 'pcs_and_omzet':
+      isTargetMet = pcsMet && omzetMet;
+      break;
+    case 'pcs':
+    default:
+      isTargetMet = pcsMet;
+      break;
+  }
+
+  return {
+    isTargetMet,
+    mode: isTargetMet ? 'reward' : 'punishment',
+    pcsMet,
+    omzetMet,
+    summaryText: formatSalesRewardTargetLabel(config),
+  };
+}
+
 export function isSaleEligibleForReward(
-  sale: Pick<SalesRecord, 'pcsSold'>,
-  minPcsExclusive: number = 50
+  sale: Pick<SalesRecord, 'pcsSold' | 'omzet'>,
+  configOrMinPcs: SalesRewardConfig | number = 50
 ): boolean {
-  return Number(sale.pcsSold || 0) > Number(minPcsExclusive || 50);
+  if (typeof configOrMinPcs === 'number') {
+    return Number(sale.pcsSold || 0) > Number(configOrMinPcs || 50);
+  }
+  return evaluateSalesRewardTarget({ pcsSold: sale.pcsSold, omzet: sale.omzet }, configOrMinPcs)
+    .isTargetMet;
 }
 
 export function getUnclaimedEligibleSales(
   sales: SalesRecord[],
   claims: SalesRewardClaim[],
-  minPcsExclusive: number = 50
+  configOrMinPcs: SalesRewardConfig | number = 50
 ): SalesRecord[] {
   const claimedSaleIds = new Set(claims.map((c) => c.saleId).filter((id): id is string => Boolean(id)));
   return sales
-    .filter((s) => !s.isDeleted && isSaleEligibleForReward(s, minPcsExclusive) && !claimedSaleIds.has(s.id))
+    .filter((s) => !s.isDeleted && isSaleEligibleForReward(s, configOrMinPcs) && !claimedSaleIds.has(s.id))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+}
+
+export function getUnclaimedSalesForRoulette(
+  sales: SalesRecord[],
+  claims: SalesRewardClaim[]
+): SalesRecord[] {
+  const claimedSaleIds = new Set(claims.map((c) => c.saleId).filter((id): id is string => Boolean(id)));
+  return sales
+    .filter((s) => !s.isDeleted && !claimedSaleIds.has(s.id))
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 
