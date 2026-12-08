@@ -171,7 +171,7 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
                 Laporan Harian ke Grup WhatsApp
               </h3>
               <p className="text-[11px] text-slate-400 truncate">
-                Khusus Owner • Ringkasan shift, tim, omzet &amp; HPP penjualan
+                Khusus Owner • Harian, Bulanan, HPP Bal (≥ 26 Nov) &amp; Keuntungan per Shift
               </p>
             </div>
           </div>
@@ -251,79 +251,146 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
             )}
           </div>
 
-          {/* 8 Required Elements Summary Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">Tanggal</span>
-              <span className="text-xs font-bold text-slate-100 line-clamp-1">
-                {reportSummary.formattedDate}
+          {/* Ringkasan Bulanan & Harian */}
+          <div className="space-y-2.5">
+            <div className="p-3 rounded-xl bg-[#0B0F17] border border-cyan-500/30">
+              <span className="text-[10px] font-semibold text-cyan-300/90 block">
+                Ringkasan Bulan Ini ({reportSummary.monthLabel})
               </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-1.5">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Total Omzet</span>
+                  <span className="text-xs font-extrabold text-white font-mono-num">
+                    {formatRupiah(reportSummary.monthlyOmzet)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Pcs Terjual</span>
+                  <span className="text-xs font-extrabold text-cyan-300 font-mono-num">
+                    {formatNumber(reportSummary.monthlyPcsSold)} pcs
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">
+                    {reportSummary.isEstimateReturn
+                      ? `Est. Return (${reportSummary.estimateReturnPct}%)`
+                      : 'Return'}
+                  </span>
+                  <span className="text-xs font-extrabold text-slate-200 font-mono-num">
+                    {formatRupiah(reportSummary.monthlyReturnAmount)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Keuntungan Bulan Ini</span>
+                  <span
+                    className={`text-xs font-black font-mono-num ${
+                      reportSummary.monthlyProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {formatRupiah(reportSummary.monthlyProfit)}
+                  </span>
+                </div>
+              </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">Shift</span>
-              <span className="text-xs font-bold text-blue-300 line-clamp-1">
-                {reportSummary.shiftSummaryText}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">Durasi</span>
-              <span className="text-xs font-bold text-cyan-300 line-clamp-1">
-                {reportSummary.durationText}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">Host</span>
-              <span className="text-xs font-bold text-pink-300 line-clamp-1">
-                {reportSummary.hostText}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">Admin</span>
-              <span className="text-xs font-bold text-sky-300 line-clamp-1">
-                {reportSummary.adminText}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">Omzet</span>
-              <span className="text-xs font-extrabold text-emerald-400 font-mono-num line-clamp-1">
-                {formatRupiah(reportSummary.totalOmzet)}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">Pcs Terjual</span>
-              <span className="text-xs font-extrabold text-white font-mono-num line-clamp-1">
-                {formatNumber(reportSummary.totalPcsSold)} pcs
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">
-                HPP Penjualan
-              </span>
-              <span className="text-xs font-extrabold text-amber-300 font-mono-num line-clamp-1">
-                {formatRupiah(reportSummary.totalHppPenjualan)}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">Iklan Harian</span>
-              <span className="text-xs font-extrabold text-rose-300 font-mono-num line-clamp-1">
-                {formatRupiah(reportSummary.totalAdsUsed)}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
-              <span className="text-[10px] font-semibold text-slate-400 block">Koin Harian</span>
-              <span className="text-xs font-extrabold text-yellow-300 font-mono-num line-clamp-1">
-                {formatRupiah(reportSummary.totalCoinUsed)}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800 col-span-2">
-              <span className="text-[10px] font-semibold text-slate-400 block">
-                Total Iklan &amp; Koin Harian
-              </span>
-              <span className="text-xs font-extrabold text-orange-300 font-mono-num line-clamp-1">
-                {formatRupiah(reportSummary.totalAdsAndCoin)}
-              </span>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-400 block">Tanggal</span>
+                <span className="text-xs font-bold text-slate-100 line-clamp-1">
+                  {reportSummary.formattedDate}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-400 block">Shift</span>
+                <span className="text-xs font-bold text-blue-300 line-clamp-1">
+                  {reportSummary.shiftSummaryText}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-400 block">Durasi</span>
+                <span className="text-xs font-bold text-cyan-300 line-clamp-1">
+                  {reportSummary.durationText}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-400 block">Host &amp; Admin</span>
+                <span className="text-xs font-bold text-pink-300 line-clamp-1">
+                  {reportSummary.hostText} • {reportSummary.adminText}
+                </span>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-400 block">Omzet Harian</span>
+                <span className="text-xs font-extrabold text-emerald-400 font-mono-num line-clamp-1">
+                  {formatRupiah(reportSummary.totalOmzet)}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-400 block">Pcs Terjual Harian</span>
+                <span className="text-xs font-extrabold text-white font-mono-num line-clamp-1">
+                  {formatNumber(reportSummary.totalPcsSold)} pcs
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-400 block">
+                  Total Iklan &amp; Koin
+                </span>
+                <span className="text-xs font-extrabold text-amber-300 font-mono-num line-clamp-1">
+                  {formatRupiah(reportSummary.totalAdsAndCoin)}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-emerald-500/30">
+                <span className="text-[10px] font-semibold text-emerald-300/90 block">
+                  Keuntungan Harian
+                </span>
+                <span
+                  className={`text-xs font-black font-mono-num line-clamp-1 ${
+                    reportSummary.dailyProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  {formatRupiah(reportSummary.dailyProfit)}
+                </span>
+                <span className="text-[10px] text-slate-400 block mt-0.5 line-clamp-1">
+                  {reportSummary.isEstimateReturn
+                    ? `Est. Return (${reportSummary.estimateReturnPct}%)`
+                    : 'Return'}
+                  : {formatRupiah(reportSummary.dailyReturnAmount)}
+                </span>
+              </div>
             </div>
           </div>
+
+          {reportSummary.sessions.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {reportSummary.sessions.map((s) => (
+                <div
+                  key={s.id}
+                  className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800/90 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-200 truncate">
+                      {s.shiftShortLabel}
+                    </span>
+                    <span
+                      className={`text-xs font-black font-mono-num ${
+                        s.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {formatRupiah(s.profit)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2">
+                    <span>
+                      {formatRupiah(s.omzet)} • {formatNumber(s.pcsSold)} pcs
+                    </span>
+                    <span className="truncate">
+                      Retur {formatRupiah(s.returnAmount)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {reportSummary.totalOmzet === 0 && reportSummary.totalPcsSold === 0 && (
             <div className="px-3.5 py-2.5 rounded-xl bg-amber-950/30 border border-amber-700/50 text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
