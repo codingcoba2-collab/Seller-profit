@@ -718,14 +718,32 @@ export function buildDailyWhatsAppReportData(params: {
     (r) => (r.date || '').trim().slice(0, 7) === monthPrefix
   );
 
-  // HPP terhitung sejak bal masuk tanggal 26 November 2026
+  // HPP terhitung sejak bal masuk tanggal 26 November 2026,
+  // dan barang yang masuk pada tanggal T baru mempengaruhi keuntungan mulai tanggal T+1 (d < saleDate)
+  const hppPerPcsCache = new Map<string, number>();
+  const getHppPerPcsForSaleDate = (saleDate: string): number => {
+    const targetDate = (saleDate || '').trim().slice(0, 10);
+    if (!targetDate || targetDate <= BALL_HPP_START_DATE) return 0;
+    const cached = hppPerPcsCache.get(targetDate);
+    if (cached !== undefined) return cached;
+
+    const data = StorageService.calculateHPP(storeId, (d: string) => {
+      const norm = (d || '').trim().slice(0, 10);
+      return Boolean(norm && norm >= BALL_HPP_START_DATE && norm < targetDate);
+    });
+    const val = data.weightedAverageHpp || 0;
+    hppPerPcsCache.set(targetDate, val);
+    return val;
+  };
+
   const ballHppFilter = (d: string) => {
     const norm = (d || '').trim().slice(0, 10);
-    return Boolean(norm && norm >= BALL_HPP_START_DATE);
+    return Boolean(norm && norm >= BALL_HPP_START_DATE && norm < normalizedDateStr);
   };
   const ballHppData = StorageService.calculateHPP(storeId, ballHppFilter);
   const ballsSinceStart = allInventory.filter((b) => ballHppFilter(b.date));
   const hppBalPerPcs = ballHppData.weightedAverageHpp || 0;
+  hppPerPcsCache.set(normalizedDateStr, hppBalPerPcs);
   const hppBalCount = ballsSinceStart.length;
   const hppBalTotalPcs = ballHppData.totalPcs || 0;
 
@@ -1086,7 +1104,12 @@ export function buildDailyWhatsAppReportData(params: {
     requireActivityForFixed: true,
   });
 
-  const monthlyModalHpp = monthlyPcsSold * hppBalPerPcs;
+  const monthlyModalHpp = monthSales.reduce((acc, s) => {
+    const saleDate = (s.date || '').trim().slice(0, 10);
+    const pcs = Number(s.pcsSold) || 0;
+    if (pcs <= 0 || !saleDate) return acc;
+    return acc + pcs * getHppPerPcsForSaleDate(saleDate);
+  }, 0);
 
   const monthlyProfit =
     monthlyOmzet -
