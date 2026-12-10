@@ -704,19 +704,17 @@ export function buildDailyWhatsAppReportData(params: {
     (r) => (r.date || '').trim().slice(0, 10) === normalizedDateStr
   );
 
-  // Monthly slices (for monthPrefix YYYY-MM)
-  const monthSales = allSales.filter(
-    (s) => (s.date || '').trim().slice(0, 7) === monthPrefix
-  );
+  // Monthly slices (month-to-date: dari tanggal 1 bulan terkait s.d. normalizedDateStr)
+  const isMonthToDate = (d?: string) => {
+    const norm = (d || '').trim().slice(0, 10);
+    return Boolean(norm && norm.slice(0, 7) === monthPrefix && norm <= normalizedDateStr);
+  };
+  const monthSales = allSales.filter((s) => isMonthToDate(s.date));
   const validMonthAttendance = allAttendance.filter(
-    (a) => (a.date || '').trim().slice(0, 7) === monthPrefix && isValidAtt(a)
+    (a) => isMonthToDate(a.date) && isValidAtt(a)
   );
-  const monthSteamSortirLogs = allSteamSortirLogs.filter(
-    (l) => (l.date || '').trim().slice(0, 7) === monthPrefix
-  );
-  const monthReturns = allReturns.filter(
-    (r) => (r.date || '').trim().slice(0, 7) === monthPrefix
-  );
+  const monthSteamSortirLogs = allSteamSortirLogs.filter((l) => isMonthToDate(l.date));
+  const monthReturns = allReturns.filter((r) => isMonthToDate(r.date));
 
   // HPP terhitung sejak bal masuk tanggal 26 November 2026,
   // dan barang yang masuk pada tanggal T baru mempengaruhi keuntungan mulai tanggal T+1 (d < saleDate)
