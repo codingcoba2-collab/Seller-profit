@@ -330,6 +330,9 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
                 <span className="text-xs font-extrabold text-white font-mono-num line-clamp-1">
                   {formatNumber(reportSummary.totalPcsSold)} pcs
                 </span>
+                <span className="text-[10px] text-amber-300/90 font-mono-num block mt-0.5 line-clamp-1">
+                  HPP: {formatRupiah(reportSummary.hppBalPerPcs)}/pcs
+                </span>
               </div>
               <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
                 <span className="text-[10px] font-semibold text-slate-400 block">

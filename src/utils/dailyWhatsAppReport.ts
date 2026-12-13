@@ -1,5 +1,6 @@
 import {
   AttendanceRecord,
+  BallInventory,
   Employee,
   RoleSalaryIncentiveConfig,
   SalesRecord,
@@ -114,6 +115,15 @@ export function parseLocalDateStart(dateStr: string): Date {
   }
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+}
+
+function addDaysToYmd(ymd: string, deltaDays: number): string {
+  const dt = parseLocalDateStart(ymd);
+  dt.setDate(dt.getDate() + deltaDays);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export function formatFullDateIndo(dateStr: string): string {
@@ -716,34 +726,160 @@ export function buildDailyWhatsAppReportData(params: {
   const monthSteamSortirLogs = allSteamSortirLogs.filter((l) => isMonthToDate(l.date));
   const monthReturns = allReturns.filter((r) => isMonthToDate(r.date));
 
-  // HPP terhitung sejak bal masuk tanggal 26 November 2026,
-  // dan barang yang masuk pada tanggal T baru mempengaruhi keuntungan mulai tanggal T+1 (d < saleDate)
-  const hppPerPcsCache = new Map<string, number>();
+  // HPP Moving Average terhitung sejak bal masuk tanggal 26 November 2026:
+  // HPP baru = ((barang sisa * HPP lama) + harga barang baru) / (barang sisa + pcs barang baru)
+  // Berlaku 1 hari setelah barang masuk (misal masuk tgl 8 -> HPP baru aktif mulai tgl 9).
+  const computeBatchCostForDate = (
+    prevInv: BallInventory[],
+    prevLogs: SteamSortirRecord[],
+    prevAtt: AttendanceRecord[]
+  ): number => {
+    const prevValidHppAtt = prevAtt.filter((att) => {
+      if (!isValidAtt(att)) return false;
+      const emp = employees.find(
+        (e) =>
+          e.id === att.employeeId ||
+          (e.name || '').trim().toLowerCase() === (att.employeeName || '').trim().toLowerCase()
+      );
+      return isSortirOrSteamAttendance(att, emp);
+    });
+
+    if (prevInv.length === 0 && prevLogs.length === 0 && prevValidHppAtt.length === 0) {
+      return 0;
+    }
+
+    const invCost = prevInv.reduce(
+      (acc, b) =>
+        acc +
+        (Number(b.modalPrice) || 0) +
+        (Number(b.shippingCost) || 0) +
+        (Number(b.steamCost) || 0) +
+        (Number(b.sortirCost) || 0),
+      0
+    );
+
+    const logsCost = prevLogs.reduce((acc, l) => acc + (Number(l.totalCost) || 0), 0);
+
+    const attCost = prevValidHppAtt.reduce((acc, att) => {
+      const emp = employees.find(
+        (e) =>
+          e.id === att.employeeId ||
+          (e.name || '').trim().toLowerCase() === (att.employeeName || '').trim().toLowerCase()
+      );
+      const comp = StorageService.resolveAttendanceCompensation(storeId, att, emp);
+      return acc + (comp.shiftCost || 0);
+    }, 0);
+
+    let incentiveCost = 0;
+    if (prevLogs.length > 0 || prevValidHppAtt.length > 0) {
+      const hppIncMap = evaluateStoreIncentivesForPeriod(
+        employees,
+        prevValidHppAtt,
+        [],
+        prevLogs,
+        {
+          requireActivityForFixedAndStoreBonus: true,
+          roleConfigs,
+        }
+      );
+      hppIncMap.forEach((res) => {
+        incentiveCost += res.hppSortirSteamIncentives || 0;
+      });
+    }
+
+    return invCost + logsCost + attCost + Math.round(incentiveCost);
+  };
+
+  const invByDate = new Map<string, BallInventory[]>();
+  allInventory.forEach((b) => {
+    const norm = (b.date || '').trim().slice(0, 10);
+    if (!norm || norm < BALL_HPP_START_DATE) return;
+    const arr = invByDate.get(norm) || [];
+    arr.push(b);
+    invByDate.set(norm, arr);
+  });
+
+  const logsByDate = new Map<string, SteamSortirRecord[]>();
+  allSteamSortirLogs.forEach((l) => {
+    const norm = (l.date || '').trim().slice(0, 10);
+    if (!norm || norm < BALL_HPP_START_DATE) return;
+    const arr = logsByDate.get(norm) || [];
+    arr.push(l);
+    logsByDate.set(norm, arr);
+  });
+
+  const attByDate = new Map<string, AttendanceRecord[]>();
+  allAttendance.forEach((a) => {
+    const norm = (a.date || '').trim().slice(0, 10);
+    if (!norm || norm < BALL_HPP_START_DATE) return;
+    const arr = attByDate.get(norm) || [];
+    arr.push(a);
+    attByDate.set(norm, arr);
+  });
+
+  const salesPcsByDate = new Map<string, number>();
+  allSales.forEach((s) => {
+    const norm = (s.date || '').trim().slice(0, 10);
+    if (!norm || norm < BALL_HPP_START_DATE) return;
+    salesPcsByDate.set(norm, (salesPcsByDate.get(norm) || 0) + (Number(s.pcsSold) || 0));
+  });
+
+  const hppByDate = new Map<string, number>();
+  const remainingStockBeforeSalesByDate = new Map<string, number>();
+
+  if (normalizedDateStr >= BALL_HPP_START_DATE) {
+    let remainingPcs = 0;
+    let currentHpp = 0;
+    let cursorDate = BALL_HPP_START_DATE;
+
+    while (cursorDate <= normalizedDateStr) {
+      const prevDate = addDaysToYmd(cursorDate, -1);
+      if (prevDate >= BALL_HPP_START_DATE) {
+        const prevInv = invByDate.get(prevDate) || [];
+        const prevLogs = logsByDate.get(prevDate) || [];
+        const prevAtt = attByDate.get(prevDate) || [];
+
+        const addedPcsRaw = prevInv.reduce(
+          (acc, b) => acc + (Number(b.pcsCount ?? b.pcsTotal) || 0),
+          0
+        );
+        const rejectPcs = prevLogs.reduce((acc, l) => acc + (Number(l.pcsReject) || 0), 0);
+        const addedCost = computeBatchCostForDate(prevInv, prevLogs, prevAtt);
+
+        if (addedPcsRaw > 0 || rejectPcs > 0 || addedCost > 0) {
+          const effectiveAddedPcs = Math.max(0, addedPcsRaw - rejectPcs);
+          const extraRejectPcs = Math.max(0, rejectPcs - addedPcsRaw);
+          const barangSisa = Math.max(0, remainingPcs - extraRejectPcs);
+          const denominator = barangSisa + effectiveAddedPcs;
+          if (denominator > 0) {
+            currentHpp = Math.round((barangSisa * currentHpp + addedCost) / denominator);
+          }
+          remainingPcs = denominator;
+        }
+      }
+
+      hppByDate.set(cursorDate, currentHpp);
+      remainingStockBeforeSalesByDate.set(cursorDate, remainingPcs);
+
+      const soldOnCursor = Math.max(0, salesPcsByDate.get(cursorDate) || 0);
+      remainingPcs = Math.max(0, remainingPcs - soldOnCursor);
+      cursorDate = addDaysToYmd(cursorDate, 1);
+    }
+  }
+
   const getHppPerPcsForSaleDate = (saleDate: string): number => {
     const targetDate = (saleDate || '').trim().slice(0, 10);
     if (!targetDate || targetDate <= BALL_HPP_START_DATE) return 0;
-    const cached = hppPerPcsCache.get(targetDate);
-    if (cached !== undefined) return cached;
-
-    const data = StorageService.calculateHPP(storeId, (d: string) => {
-      const norm = (d || '').trim().slice(0, 10);
-      return Boolean(norm && norm >= BALL_HPP_START_DATE && norm < targetDate);
-    });
-    const val = data.weightedAverageHpp || 0;
-    hppPerPcsCache.set(targetDate, val);
-    return val;
+    return hppByDate.get(targetDate) || 0;
   };
 
-  const ballHppFilter = (d: string) => {
-    const norm = (d || '').trim().slice(0, 10);
+  const ballsActivatedBeforeReport = allInventory.filter((b) => {
+    const norm = (b.date || '').trim().slice(0, 10);
     return Boolean(norm && norm >= BALL_HPP_START_DATE && norm < normalizedDateStr);
-  };
-  const ballHppData = StorageService.calculateHPP(storeId, ballHppFilter);
-  const ballsSinceStart = allInventory.filter((b) => ballHppFilter(b.date));
-  const hppBalPerPcs = ballHppData.weightedAverageHpp || 0;
-  hppPerPcsCache.set(normalizedDateStr, hppBalPerPcs);
-  const hppBalCount = ballsSinceStart.length;
-  const hppBalTotalPcs = ballHppData.totalPcs || 0;
+  });
+  const hppBalPerPcs = getHppPerPcsForSaleDate(normalizedDateStr);
+  const hppBalCount = ballsActivatedBeforeReport.length;
+  const hppBalTotalPcs = remainingStockBeforeSalesByDate.get(normalizedDateStr) || 0;
 
   // Group daily sales by shift key aligned with the app schedule on dateStr
   const salesByShift = new Map<
@@ -1282,6 +1418,7 @@ export function formatDailyWhatsAppReportMessage(
     lines.push(`Admin : ${summary.adminText}`);
     lines.push(`Omzet Total : ${formatRupiah(summary.totalOmzet)}`);
     lines.push(`Pcs Terjual : ${formatNumber(summary.totalPcsSold)} pcs`);
+    lines.push(`HPP : ${formatRupiah(summary.hppBalPerPcs)}/pcs`);
     lines.push(`Total Iklan & Koin : ${formatRupiah(summary.totalAdsAndCoin)}`);
     lines.push(`${returnLabel} : ${formatRupiah(summary.dailyReturnAmount)}`);
     lines.push(`*Keuntungan Harian : ${formatRupiah(summary.dailyProfit)}*`);
@@ -1293,6 +1430,7 @@ export function formatDailyWhatsAppReportMessage(
     lines.push(`Admin : ${summary.adminText}`);
     lines.push(`Omzet : ${formatRupiah(summary.totalOmzet)}`);
     lines.push(`Pcs Terjual : ${formatNumber(summary.totalPcsSold)} pcs`);
+    lines.push(`HPP : ${formatRupiah(summary.hppBalPerPcs)}/pcs`);
     lines.push(`Total Iklan & Koin : ${formatRupiah(summary.totalAdsAndCoin)}`);
     lines.push(`${returnLabel} : ${formatRupiah(summary.dailyReturnAmount)}`);
     if (summary.sessions.length === 1) {
