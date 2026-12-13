@@ -144,6 +144,8 @@ export interface StoreAccount {
     roleConfigs?: Partial<Record<UserRole, RoleSalaryIncentiveConfig>>;
     salesRewardConfig?: SalesRewardConfig;
     inputLayouts?: Partial<Record<InputLayoutFormatKey, InputFormatLayoutConfig>>;
+    reportHppStartBallId?: string; // ID ball awal untuk perhitungan HPP laporan WA
+    reportHppStartDate?: string;   // Tanggal (YYYY-MM-DD) ball awal laporan WA
   };
 }
 

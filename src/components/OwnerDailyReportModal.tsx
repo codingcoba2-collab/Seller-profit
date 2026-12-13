@@ -5,6 +5,7 @@ import {
   Copy,
   ExternalLink,
   MessageCircle,
+  Package,
   RotateCcw,
   Send,
   Share2,
@@ -16,6 +17,8 @@ import {
   formatDailyWhatsAppReportMessage,
   formatFullDateIndo,
   getLatestSalesDate,
+  parseLocalDateStart,
+  sortBallsChronologically,
 } from '../utils/dailyWhatsAppReport';
 import { StorageService } from '../services/storage';
 import { formatNumber, formatRupiah, getTodayString } from '../utils/formatters';
@@ -70,6 +73,7 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
   const [isManuallyEdited, setIsManuallyEdited] = useState<boolean>(false);
   const [copiedJustNow, setCopiedJustNow] = useState<boolean>(false);
   const [storageTick, setStorageTick] = useState<number>(0);
+  const [startBallId, setStartBallId] = useState<string>('');
 
   const yesterdayStr = useMemo(() => {
     const d = new Date();
@@ -85,6 +89,11 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
     const unsub = StorageService.subscribe(() => setStorageTick((t) => t + 1));
     return () => unsub();
   }, [isOpen]);
+
+  const availableBalls = useMemo(() => {
+    if (!isOpen) return [];
+    return sortBallsChronologically(StorageService.getInventory(storeId));
+  }, [isOpen, storeId, storageTick]);
 
   const latestSalesDate = useMemo(() => {
     if (!isOpen) return null;
@@ -106,8 +115,9 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
       storeName,
       ownerName,
       dateStr: selectedDate,
+      startBallId,
     });
-  }, [isOpen, storeId, storeName, ownerName, selectedDate, storageTick]);
+  }, [isOpen, storeId, storeName, ownerName, selectedDate, startBallId, storageTick]);
 
   const autoFormattedMessage = useMemo(() => {
     if (!reportSummary) return '';
@@ -123,7 +133,9 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
         (s) => !s.isDeleted && (s.date || '').trim().slice(0, 10) === currentToday
       );
       const latest = getLatestSalesDate(storeId);
+      const store = StorageService.getStoreById(storeId);
       setSelectedDate(hasToday ? currentToday : latest || currentToday);
+      setStartBallId(store?.settings?.reportHppStartBallId || '');
       setIsManuallyEdited(false);
       setCopiedJustNow(false);
     }
@@ -171,7 +183,7 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
                 Laporan Harian ke Grup WhatsApp
               </h3>
               <p className="text-[11px] text-slate-400 truncate">
-                Khusus Owner • Harian, Bulanan, HPP Bal (≥ 26 Nov) &amp; Keuntungan per Shift
+                Khusus Owner • Ringkasan Bulanan, Harian, HPP &amp; Keuntungan per Shift
               </p>
             </div>
           </div>
@@ -249,6 +261,78 @@ export const OwnerDailyReportModal: React.FC<OwnerDailyReportModalProps> = ({
                 <span>Sertakan rincian per shift</span>
               </label>
             )}
+          </div>
+
+          {/* Pengaturan Ball Awal Perhitungan HPP */}
+          <div className="p-3 rounded-2xl bg-[#0B0F17] border border-slate-800 space-y-1.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label
+                htmlFor="select-wa-hpp-start-ball"
+                className="text-xs font-bold text-slate-300 flex items-center gap-1.5 shrink-0"
+              >
+                <Package className="w-3.5 h-3.5 text-amber-400" />
+                <span>Mulai Hitung HPP Dari Ball:</span>
+              </label>
+              <select
+                id="select-wa-hpp-start-ball"
+                value={startBallId}
+                onChange={(e) => {
+                  const nextBallId = e.target.value;
+                  const chosen = availableBalls.find((b) => b.id === nextBallId);
+                  const chosenDate = chosen ? (chosen.date || '').trim().slice(0, 10) : '';
+                  setStartBallId(nextBallId);
+                  setIsManuallyEdited(false);
+                  StorageService.updateStoreSettings(storeId, {
+                    reportHppStartBallId: nextBallId,
+                    reportHppStartDate: chosenDate,
+                  });
+                  onNotify(
+                    chosen
+                      ? `HPP laporan diatur mulai dari "${chosen.ballType || 'Ball'}" (${formatFullDateIndo(chosenDate)}).`
+                      : 'HPP laporan dikembalikan ke bawaan (mulai 26 November 2026).',
+                    'success'
+                  );
+                }}
+                className="w-full sm:flex-1 sm:max-w-sm px-3 py-1.5 rounded-xl bg-[#111827] border border-slate-700 text-xs font-semibold text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+              >
+                <option value="">Default (Semua bal mulai 26 Nov 2026)</option>
+                {availableBalls.map((ball, idx) => {
+                  const shortDate = (() => {
+                    try {
+                      return new Intl.DateTimeFormat('id-ID', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      }).format(parseLocalDateStart((ball.date || '').trim().slice(0, 10)));
+                    } catch {
+                      return ball.date;
+                    }
+                  })();
+                  const pcs = Number(ball.pcsCount ?? ball.pcsTotal) || 0;
+                  const unitHpp =
+                    ball.hppPerPcs ||
+                    (pcs > 0
+                      ? Math.round(
+                          ((Number(ball.modalPrice) || 0) +
+                            (Number(ball.shippingCost) || 0) +
+                            (Number(ball.steamCost) || 0) +
+                            (Number(ball.sortirCost) || 0)) /
+                            pcs
+                        )
+                      : 0);
+                  return (
+                    <option key={ball.id} value={ball.id}>
+                      #{idx + 1} • {shortDate} • {ball.ballType || 'Ball'} ({formatNumber(pcs)} pcs • {formatRupiah(unitHpp)}/pcs)
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              {availableBalls.length === 0
+                ? 'Belum ada data stok ball yang tersimpan di toko ini.'
+                : `Menghitung HPP rata-rata bergerak mulai bal tanggal ${formatFullDateIndo(reportSummary.hppBalStartDate)} (ball baru berikutnya dihitung H+1 setelah masuk).`}
+            </p>
           </div>
 
           {/* Ringkasan Bulanan & Harian */}
